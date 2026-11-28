@@ -8305,9 +8305,16 @@ class BlockStore:
         ev, direct = {}, {}
         # The split is ev_split's: the main's EV segments (step 5, 8 Oct 2026), joined once.
         _sk, _sc = _evsplit.joined_kwh("m"), _evsplit.joined_cost("m")
-        ev_k = ("CASE WHEN " + _sk + " IS NOT NULL THEN " + _sk + " "
+        # car_first (28 Nov 2026): the split stands over the charger only where Octopus has split
+        # the half-hour (its breakdown held: slots_with_bill_split); before then the segments are
+        # EMT's dispatch estimate, and the charger's reading stands — as on the charts and Usage
+        # Stats with the EV Split on.
+        _use = ("(" + _sk + " IS NOT NULL AND (s.block_start IS NULL OR EXISTS ("
+                "SELECT 1 FROM measured_cost mc WHERE mc.slot_start = m.block_start "
+                "AND mc.direction = 'CONSUMPTION' AND mc.ev_kwh IS NOT NULL)))")
+        ev_k = ("CASE WHEN " + _use + " THEN " + _sk + " "
                 "     ELSE COALESCE(s.imp_kwh_grid, s.imp_kwh, 0) END")
-        ev_c = ("CASE WHEN " + _sk + " IS NOT NULL THEN COALESCE(" + _sc + ", 0) "
+        ev_c = ("CASE WHEN " + _use + " THEN COALESCE(" + _sc + ", 0) "
                 "     ELSE COALESCE(s.imp_cost, 0) END")
         dev_k, dev_c = "COALESCE(o.k, 0) + " + ev_k, "COALESCE(o.c, 0) + " + ev_c
         for r in self._conn.execute(

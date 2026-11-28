@@ -53,6 +53,8 @@ def _hybrid_store(rate=0.30):
             (POST, POSTe, cp, rate, round(10*rate, 6)))
         _seg(st, cp, POST, 3.5, rate, "ev", 0)
         _seg(st, cp, POST, 6.5, rate, "house", 1)
+        st._conn.execute("INSERT INTO measured_cost (slot_start, direction, home_kwh, ev_kwh) "
+                         "VALUES (?, 'CONSUMPTION', 6.5, 3.5)", (POST,))   # Octopus has split it
         st._conn.execute("INSERT INTO blocks (block_start, block_end, meter_id, config_period_id, "
             "imp_kwh, imp_kwh_grid, imp_rate, imp_cost) VALUES (?,?, 'ev_charger', ?, 3.8, 3.8, ?, ?)",
             (POST, POSTe, cp, rate, round(3.8*rate, 6)))

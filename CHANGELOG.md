@@ -14,8 +14,8 @@ internal name for everything before the first public release and never appears i
   car did, Octopus's car and the battery's meter can claim a few hundredths of a kWh more than the
   half-hour's import, and the battery is now the one cut to fit: the charts cut the car, which left it
   neither Octopus's figure nor your charger's. Off shows the car as your charger read it, the battery as its
-  meter read it, and the house the rest. The bill card always shows Octopus's split, and the import and its
-  cost are the same either way. The help's EMT-Lite link now goes to its site.
+  meter read it, and the house the rest. The Overview and Insights show the car as the switch on does. The bill
+  card always shows Octopus's split, and the import and its cost are the same either way. The help's EMT-Lite link now goes to its site.
 - **Billing's day charts: the cost on the hover.** Hovering a half-hour gave each bar's kWh only. Each now
   has its cost in brackets after it, and the hover's last line is the half-hour's total import and its cost.
   A half-hour not priced yet shows no cost.

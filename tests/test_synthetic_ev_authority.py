@@ -53,6 +53,8 @@ def _store(*, ev_metered, ev_dispatch, hp_metered, grid=10.0, rate=0.30,
                 "INSERT INTO block_segments (block_start, meter_id, channel, seq, kwh, inc_rate, "
                 "exc_rate, band, attribution) VALUES (?, 'electricity_main', 'import', ?, ?, ?, ?, ?, ?)",
                 (T, seq, kwh, rt, round(rt/1.05, 6), band, attr))
+        if ev_dispatch > 0:            # Octopus has split it: its car stands over the charger (car_first)
+            st._conn.execute("INSERT INTO measured_cost (slot_start, direction, home_kwh, ev_kwh) VALUES (?, 'CONSUMPTION', ?, ?)", (T, house_seg, ev_dispatch))
         if ev_metered is not None:
             st._conn.execute(
                 "INSERT INTO blocks (block_start, block_end, meter_id, config_period_id, imp_kwh, "

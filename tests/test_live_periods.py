@@ -90,6 +90,7 @@ def _store():
                              "inc_rate, exc_rate, band, attribution) "
                              "VALUES (?, 'electricity_main', 'import', 0, 1.0, 0.05, NULL, "
                              "'off_peak', 'ev')", (bs,))
+            st._conn.execute("INSERT INTO measured_cost (slot_start, direction, home_kwh, ev_kwh) VALUES (?, 'CONSUMPTION', ?, ?)", (bs, 1.0, 1.0))   # Octopus's breakdown
         st._conn.execute(ins, (bs, be, "ev_charger", 0.8, 0.8, 0.2, 0, 0, 0))
         st._conn.execute(ins, (bs, be, "house_battery", 0.6, 0.5, 0.125, 0, 0, 0))
         t += timedelta(minutes=30)

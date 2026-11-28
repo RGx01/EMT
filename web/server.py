@@ -8061,6 +8061,10 @@ def _aggregate_usage(store, cfg, utc_start: str, utc_end: str,
             if _r["attribution"] == "ev":
                 _ev_seg_k_by_block[_r["block_start"]] += float(_r["kwh"] or 0.0)
         _EV_SYN_ID = "ev_dispatch"
+        # car_first (28 Nov 2026): the split stands over the charger only where Octopus has split
+        # the half-hour; before then the segments are EMT's dispatch estimate, and the charger's
+        # reading stands — as on the charts and Usage Stats with the EV Split on.
+        _stated = store.slots_with_bill_split(utc_start, utc_end)
         _phys_ev_ids: set = set()
         _seg_dev: dict = {}
         _seg_house_k = _seg_house_c = 0.0
@@ -8068,14 +8072,16 @@ def _aggregate_usage(store, cfg, utc_start: str, utc_end: str,
         for _bs, _segs in _segs_by_block.items():
             _devs = []
             _phys_ev_grid = 0.0                    # H3: this block's recorded physical EV draw
+            _has_phys = False
             for (_m, _mt, _gk) in _dev_by_block.get(_bs, []):
                 if _is_ev_dev(_m, _mt):
                     _phys_ev_ids.add(_m)          # folded into the one hybrid EV row below
                     _phys_ev_grid += float(_gk or 0.0)
+                    _has_phys = True
                     continue
                 _devs.append({"meter_id": _m, "attribution": "house", "grid_kwh": _gk})
             _evk = _ev_seg_k_by_block.get(_bs, 0.0)
-            if _evk > 1e-9:                        # SYNTHETIC (dispatch) is authority for this block
+            if _evk > 1e-9 and (not _has_phys or _bs in _stated):   # SYNTHETIC: Octopus's split
                 _devs.append({"meter_id": _EV_SYN_ID, "attribution": "ev", "grid_kwh": _evk})
             elif _phys_ev_grid > 1e-9:            # H3 hybrid: pre-seam / no dispatch → RECORDED physical EV
                 _devs.append({"meter_id": _EV_SYN_ID, "attribution": "ev", "grid_kwh": _phys_ev_grid})

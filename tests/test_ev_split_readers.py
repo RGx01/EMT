@@ -46,7 +46,7 @@ SLOTS = {
 WANT = (7.5, round(7.5 * RATE, 6))               # 4.0 recorded + 3.5 dispatch
 
 
-def _store():
+def _store(stated=True):
     st = TS.BlockStore(":memory:")
     st.insert_config_period(CONFIG)
     cp = st.get_current_config_period_id()
@@ -68,7 +68,7 @@ def _store():
                     "exc_rate, band, attribution) VALUES (?, 'electricity_main', 'import', ?, ?, ?, "
                     "?, 'off_peak', ?)", (bs, seq, k, RATE, round(RATE / 1.05, 6), attr))
             ev = sum(k for k, a in segs if a == "ev")
-            if ev:                       # Octopus has split it: Usage Stats show its car (car_first)
+            if ev and stated:            # Octopus has split it: Usage Stats show its car (car_first)
                 st.upsert_measured_breakdown(bs, home_kwh=10.0 - ev, home_rate=RATE, ev_kwh=ev,
                                              ev_rate=RATE)
     return st
@@ -112,6 +112,26 @@ class EverySurfaceReadsTheSegments(unittest.TestCase):
         """GUARD: on a fully segmented range Insights already priced the EV from the segments."""
         ev = TS.server._aggregate_usage(self.st, self.cfg, DAY[0], DAY[1], "UTC")["sub_meters"]["ev_dispatch"]
         self._check((ev["imp_kwh"], ev["imp_cost"]), WANT)
+
+
+class NotSplitYet(EverySurfaceReadsTheSegments):
+    """Octopus has not split POST yet (28 Nov 2026, the user: today's figures moved with the EV Split
+    switch): its EV segment is EMT's dispatch estimate, so the charger's 3.8 stands on every surface,
+    the Overview and Insights with the charts and Usage Stats. Fails on the parent (7.5, the estimate)."""
+
+    WANT_NOW = (7.8, round(7.8 * RATE, 6))           # 4.0 + 3.8, both the charger's
+
+    @classmethod
+    def setUpClass(cls):
+        cls.st = _store(stated=False)
+        cls.cfg = cls.st.config_from_db(cls.st.get_current_config_period_id())
+
+    def _check(self, got, want):
+        super()._check(got, self.WANT_NOW)
+
+    def test_insights(self):
+        ev = TS.server._aggregate_usage(self.st, self.cfg, DAY[0], DAY[1], "UTC")["sub_meters"]["ev_dispatch"]
+        self._check((ev["imp_kwh"], ev["imp_cost"]), None)
 
 
 class TheChannelForm(unittest.TestCase):
