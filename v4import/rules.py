@@ -38,10 +38,7 @@ CARRY = (
                 "carbon_g", "imp_provisional", "source", "is_provisional",
                 "needs_pass2_rerun", "imp_kwh_api", "exp_kwh_api", "needs_review",
                 "carbon_intensity_g", "rate_corrected", "derivation_id",
-                "finalised_from_cad", "review_reason", "review_dismissed", "rate_source",
-                # v5-only (28 Nov 2026, the car's share stored design): a v4 database has none;
-                # the settle sweep after the import writes them
-                "imp_kwh_grid_oct", "imp_cost_oct", "imp_cost_exc_oct")),
+                "finalised_from_cad", "review_reason", "review_dismissed", "rate_source")),
     ("block_segments", ("id", "block_start", "meter_id", "channel", "seq", "kwh",
                         "inc_rate", "exc_rate", "band", "attribution")),
     ("measured_cost", ("slot_start", "mpan", "direction", "cost_incl", "cost_excl",
