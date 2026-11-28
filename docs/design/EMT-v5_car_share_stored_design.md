@@ -182,11 +182,13 @@ Octopus's car and the battery cut on every page.
 
 ## 7. Open
 
-- **A charger account's half-hour with the main's EV split but no charger row** (the charger set up after
-  Intelligent began, with no history brought from HA). settle() reserves the car there as it does with no
-  charger, so the stored shares are right; but the day chart and Usage Stats read the car only from the
-  charger's rows, so they show it in Direct import, while the Overview places it from the split. None of
-  the databases to hand has such a half-hour (prod, the Agile copy, the demo, 28 Nov 2026). Either the
-  readers place the car from the split there, as for an account with no charger, or the Overview stops.
+- **A charger account's half-hour with no charger row** (the charger set up after Intelligent began, its
+  sensor history not covering the whole period) — *decided and built, 28 Nov 2026 (the user): where the
+  sensor history does not reach, the car is Octopus's split* (the main's EV split: Octopus's once it has
+  split, the completed dispatch before). settle() reserves it there as it does with no charger, so the
+  other devices' stored shares leave it room; the day chart, Usage Stats and the brackets place it under
+  the charger's own series (`usage_view._split_without_charger`, `_place_split_car`; the day chart's
+  `_car_split`), as the Overview and Insights already did, with the switch on or off. None of the
+  databases to hand has such a half-hour; `test_car_share_stored` builds one.
 - **The sweep on the Pi**: measured on the prod copy (a month, 1,440 half-hours, 750 written, 0.2 s on the
   Mac); the soak measures its stalls on the SD card.

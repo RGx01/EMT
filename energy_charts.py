@@ -812,7 +812,18 @@ def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, 
             _oct = car == _car_first.OCTOPUS and any(
                 "kwh_grid_oct" in (((m or {}).get("channels") or {}).get("import") or {})
                 for m in meters.values() if ((m or {}).get("meta") or {}).get("sub_meter"))
-            _dev_k = _dev_c = 0.0
+            # A charger account's half-hour with no charger row (the charger set up later, its history
+            # not brought from HA): settle() reserved the car there as it does with no charger, so the
+            # car is the main's EV split, under the charger's own series — as the Overview and
+            # Insights place it (the car's share stored design §7, 28 Nov 2026).
+            _car_split = None
+            if ev_fold_meter and ev_fold_meter not in meters:
+                _segs = main_import.get("segments") or []
+                _ck = sum(_f(x.get("kwh")) for x in _segs if x.get("attribution") == "ev")
+                if _ck > 1e-9:
+                    _car_split = (_ck, sum(_f(x.get("kwh")) * _f(x.get("inc_rate"))
+                                           for x in _segs if x.get("attribution") == "ev"))
+            _dev_k, _dev_c = _car_split if _car_split else (0.0, 0.0)
             for meter_name, meter in meters.items():
                 if (meter or {}).get("meta", {}).get("sub_meter"):
                     sub = ((meter.get("channels", {}) or {}).get("import", {}) or {})
@@ -899,6 +910,19 @@ def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, 
                     if not ti_kwh_has_total:
                         ti_kwh += sub_kwh_grid
                     ti_cost += sub_cost
+            if _car_split:
+                _ck, _cc = _car_split
+                meter_kwh[ev_fold_meter][hh]  = _ck
+                meter_rate[ev_fold_meter][hh] = _cc / _ck
+                meter_cost[ev_fold_meter][hh] = _cc
+                summary_kwh[ev_fold_meter]   += _ck
+                summary_cost[ev_fold_meter]  += _cc
+                summary_rates[ev_fold_meter][round(_cc / _ck, 4)] += _ck
+                _meter_meta.setdefault(ev_fold_meter, {"sub_meter": True, "meter_type": "ev_charger"})
+                meter_display_name.setdefault(ev_fold_meter, ev_label or "EV")
+                if not ti_kwh_has_total:
+                    ti_kwh += _ck
+                ti_cost += _cc
 
             slot_ti_kwh[hh]  = ti_kwh
             slot_ti_cost[hh] = ti_cost

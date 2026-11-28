@@ -169,12 +169,14 @@ class EveryPage(_Engine):
     """The settled half-hour on every page that shows the car (28 Nov 2026: each page worked Octopus's
     view out for itself, and four of them disagreed)."""
 
-    def _pages(self, car, breakdown=True):
+    def _pages(self, car, breakdown=True, charger_row=True):
         import usage_view as uv
         import billing_view as bv
         sys.path.insert(0, os.path.dirname(__file__))
         import test_server as TS
         st = _store(breakdown)
+        if not charger_row:
+            st._conn.execute("DELETE FROM blocks WHERE meter_id = 'ev_charger'")
         engine.settle_half_hour(st, BS)
         cfg = st.config_from_db(st.get_current_config_period_id())
         i = 2                                                     # 01:00
@@ -213,6 +215,16 @@ class EveryPage(_Engine):
     def test_GUARD_switch_off_the_chargers_view(self):
         self._check(self._pages("meter"),
                     {"ev_charger": 1.9, "house_battery": 2.08, "electricity_main": 0.02})
+
+    def test_a_half_hour_with_no_charger_row(self):
+        """The charger set up after Intelligent began, its history not brought from HA: settle()
+        reserves the car as with no charger, and every page places it from the main's split, under
+        the charger's series, either way the switch is set (the design §7, 28 Nov 2026: the day chart
+        and Usage Stats showed it in Direct import while the Overview showed the car)."""
+        for car in ("octopus", "meter"):
+            pages = self._pages(car, charger_row=False)
+            with self.subTest(car=car):
+                self._check(pages, {"ev_charger": 1.98, "house_battery": 2.02, "electricity_main": 0.0})
 
     def test_before_octopus_splits_the_switch_moves_nothing(self):
         """Today: the main's EV segments are the completed dispatch's estimate (1.98), not Octopus's

@@ -595,6 +595,53 @@ def _ev_rows(store, cfg, meters, utc_start, utc_end):
     """, [utc_start, utc_end] + params).fetchall()
 
 
+def _split_without_charger(store, ev_mid, utc_start, utc_end) -> dict:
+    """{block_start: (kWh, £)}: a charger account's half-hours where the charger has no row and the
+    main has an EV split (the charger set up after Intelligent began, its history not brought from
+    HA). settle() reserved the car there, as with no charger, so the other devices' stored shares
+    leave it room; the car is the split (the car's share stored design §7, 28 Nov 2026) — as the
+    Overview and Insights place it."""
+    if ev_mid is None:
+        return {}
+    out = {}
+    for bs, k, c in store._conn.execute(
+            "SELECT m.block_start, " + _evsplit.sql_kwh("m") + ", " + _evsplit.sql_cost("m") + " "
+            "FROM blocks m WHERE m.meter_id = 'electricity_main' "
+            "AND m.block_start >= ? AND m.block_start < ? "
+            "AND m.block_start IN (" + _evsplit.sql_instants() + ") "
+            "AND NOT EXISTS (SELECT 1 FROM blocks s WHERE s.block_start = m.block_start "
+            "                AND s.meter_id = ?)",
+            (utc_start, utc_end, utc_start, utc_end, ev_mid)):
+        if k is not None and float(k) > 1e-9:
+            out[bs] = (float(k), float(c or 0.0))
+    return out
+
+
+def _place_split_car(rows, ev_mid, split, bucket_of, key_fn) -> None:
+    """Move each half-hour's split car (`_split_without_charger`) from Direct import into the EV
+    meter's series, bucket by bucket. In place; a bucket's totals never move."""
+    if not split:
+        return
+    acc: dict = {}
+    for bs, (k, c) in split.items():
+        a = acc.setdefault(bucket_of(bs), [0.0, 0.0])
+        a[0] += k
+        a[1] += c
+    for row in rows:
+        mv = acc.get(key_fn(row))
+        _meters = row.get("meters")
+        if not mv or _meters is None:
+            continue
+        ev = _meters.setdefault(ev_mid, {"imp_kwh": 0.0, "imp_cost": 0.0, "exp_kwh": 0.0,
+                                         "exp_cost": 0.0, "carbon_g": None})
+        ev["imp_kwh"] = round(float(ev.get("imp_kwh") or 0.0) + mv[0], 4)
+        ev["imp_cost"] = round(float(ev.get("imp_cost") or 0.0) + mv[1], 4)
+        main = _meters.get("electricity_main")
+        if main is not None:
+            main["imp_kwh"] = round(float(main.get("imp_kwh") or 0.0) - mv[0], 4)
+            main["imp_cost"] = round(float(main.get("imp_cost") or 0.0) - mv[1], 4)
+
+
 def _ev_identity(meters_list, ev_meter_id, label="EV"):
     """The EV meter's series is labelled 'EV' on every surface, keeping its own legend colour (H6c:
     its palette index, not the synthetic purple, so it stays apart from the blue house line)."""
@@ -639,8 +686,12 @@ def _apply_ev(store, cfg, raw, rows, meters, utc_start, utc_end, bucket_of, key_
                                         color=_ec.ev_dispatch_style(store)["bar"])
     else:
         # An EV meter: its rows hold the car in the view the EV Split chose (the car's share stored
-        # design §3.3) — nothing to move; the series is the one 'EV' identity.
-        _ev_identity(meters, _configured_ev_meter_id(cfg))
+        # design §3.3) — nothing to move; the series is the one 'EV' identity. Where it has no row
+        # and the main has an EV split, the split is the car (§7).
+        ev_mid = _configured_ev_meter_id(cfg)
+        _ev_identity(meters, ev_mid)
+        _place_split_car(rows, ev_mid, _split_without_charger(store, ev_mid, utc_start, utc_end),
+                         bucket_of, key_fn)
 
 
 
@@ -893,6 +944,14 @@ def _rate_brackets(store, utc_start, utc_end, bucket_of, car=_car_first.OCTOPUS)
                          (cost * x * y / sc) if abs(sc) > 1e-12 else cost * x / sk, g * x / sk)
             else:
                 _add(acc, rate_bracket(rate), k, cost, g)
+        if ev_mid is not None:
+            # a half-hour the charger has no row for: the car is the main's EV split (§7), over its
+            # slices at their own rates
+            for bs in _split_without_charger(store, ev_mid, utc_start, utc_end):
+                g_per = intensity.get(bs, 0.0)
+                acc = devs.setdefault(bs, {}).setdefault(ev_mid, {})
+                for x, y in ev_slices.get(bs) or []:
+                    _add(acc, rate_bracket(y), x, x * y, x * g_per)
     if ev_mid is None:
         # The car of an account with no EV meter, half-hour by half-hour as the Devices view splits
         # it (`_apply_ev`): its dispatches, its stored split, and whether the bill has spoken. Beside
