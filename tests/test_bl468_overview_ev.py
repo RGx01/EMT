@@ -8,11 +8,13 @@ showed a PHYSICAL sub-meter. Two disagreements with the billing chart followed:
   * an EV device  — the card showed the meter's metered draw while the bill
                     charges the grid-clipped synthetic.
 
-Both are now resolved by the rule every other surface uses: synthetic wins
-wherever the main block has an EV split (its EV segments; until step 5 the
-`imp_kwh_ev` column), else the recorded physical meter. These tests
-pin that rule as SQL, and — more importantly — pin the display-only invariant:
+With no EV device the card shows the main's EV split (its EV segments; until step 5 the
+`imp_kwh_ev` column). These tests pin that rule as SQL, and the display-only invariant:
 'Total Import' never moves, and the rows always sum back to it.
+
+With an EV device the card reads the device's own row — in Octopus's view where settle() stored
+one (the car's share stored design, 28 Nov 2026) — which test_car_share_stored.EveryPage pins on
+the card itself; the split-supersedes-the-meter rule pinned here before was retired with it.
 """
 import os
 import tempfile
@@ -23,7 +25,7 @@ from block_store import BlockStore
 
 # The aggregate the card runs, with the split read through ev_split (step 5c: the
 # EV segments; the card joins them once, sql_kwh is the same value per row), so a
-# change to the card's CASE that drifts from _hybrid_ev_by_block's rule fails here.
+# change to the card's CASE for an account with no EV device fails here.
 _EK, _EC = ev_split.sql_kwh("m"), ev_split.sql_cost("m")
 HYBRID_SQL = f"""
 SELECT COALESCE(SUM(CASE WHEN {_EK} IS NOT NULL THEN {_EK}
@@ -34,24 +36,6 @@ FROM blocks m
 LEFT JOIN blocks s ON s.block_start = m.block_start AND s.meter_id = ?
 WHERE m.meter_id = 'electricity_main' AND m.block_start >= ? AND m.block_start < ?
 """
-
-
-def _hybrid_py(main_ev_by_block, phys_ev_by_block=None):
-    """The rule as server._hybrid_ev_by_block states it, reimplemented here so the
-    SQL is checked against the SPEC rather than against itself."""
-    phys = phys_ev_by_block or {}
-    out = {}
-    for bs in set(main_ev_by_block) | set(phys):
-        syn = main_ev_by_block.get(bs)
-        if syn is not None and syn[0] is not None:
-            k, c = float(syn[0]), float(syn[1] or 0.0)
-            if k > 1e-9 or abs(c) > 1e-12:
-                out[bs] = (k, c)
-            continue                       # synthetic is authority even at 0
-        p = phys.get(bs)
-        if p is not None and float(p[0] or 0.0) > 1e-9:
-            out[bs] = (float(p[0]), float(p[1] or 0.0))
-    return round(sum(v[0] for v in out.values()), 6), round(sum(v[1] for v in out.values()), 6)
 
 
 class _Base(unittest.TestCase):
@@ -107,58 +91,6 @@ class TestNoEvDevice(_Base):
         must stay byte-identical to before."""
         self._blk("2026-03-01T00:00:00", "electricity_main", 3.0, 0.95)
         self.assertEqual(self._sql(None), (0.0, 0.0))
-
-
-class TestWithEvDevice(_Base):
-    """The second disagreement: the card showed metered draw, the bill charges clipped."""
-
-    def test_synthetic_supersedes_the_meter(self):
-        self._blk("2026-03-01T00:00:00", "electricity_main", 5.0, 1.60, kwh_ev=3.0, cost_ev=0.90)
-        self._blk("2026-03-01T00:00:00", "ev_charger", 3.4, 1.05)      # metered draw, higher
-        self.assertEqual(self._sql("ev_charger"), (3.0, 0.9),
-                         "grid-clipped synthetic must win over the meter's own draw")
-
-    def test_recorded_meter_used_where_no_synthetic(self):
-        """Pre-seam blocks: no EV split, so the physical meter is authority."""
-        self._blk("2026-03-01T00:00:00", "electricity_main", 5.0, 1.60)
-        self._blk("2026-03-01T00:00:00", "ev_charger", 3.4, 1.05)
-        self.assertEqual(self._sql("ev_charger"), (3.4, 1.05))
-
-    def test_synthetic_at_zero_blocks_the_fallback(self):
-        """'Synthetic is authority even at 0 — no fallback.' A dispatched slot where
-        the car drew nothing must NOT fall back to the meter."""
-        self._blk("2026-03-01T00:00:00", "electricity_main", 5.0, 1.60, kwh_ev=0.0, cost_ev=0.0)
-        self._blk("2026-03-01T00:00:00", "ev_charger", 3.4, 1.05)
-        self.assertEqual(self._sql("ev_charger"), (0.0, 0.0))
-
-    def test_grid_kwh_preferred_over_raw_for_the_meter(self):
-        self._blk("2026-03-01T00:00:00", "electricity_main", 5.0, 1.60)
-        self._blk("2026-03-01T00:00:00", "ev_charger", 3.4, 1.05, kwh_grid=2.9)
-        self.assertEqual(self._sql("ev_charger")[0], 2.9)
-
-
-class TestSqlMatchesTheRule(_Base):
-    """The SQL exists only as a cheap restatement of _hybrid_ev_by_block. If the two
-    ever diverge, the card silently disagrees with every other surface."""
-
-    def test_mixed_history_matches_the_python_rule(self):
-        main, phys = {}, {}
-        for i in range(24):
-            slot = "2026-04-%02dT00:00:00" % (i + 1)
-            if i % 3 == 0:            # synthetic present
-                self._blk(slot, "electricity_main", 5.0, 1.60, kwh_ev=1.5 + i / 10, cost_ev=0.4)
-                main[slot] = (1.5 + i / 10, 0.4)
-            elif i % 3 == 1:          # synthetic explicitly zero
-                self._blk(slot, "electricity_main", 5.0, 1.60, kwh_ev=0.0, cost_ev=0.0)
-                main[slot] = (0.0, 0.0)
-            else:                     # pre-seam: no synthetic
-                self._blk(slot, "electricity_main", 5.0, 1.60)
-                main[slot] = (None, None)
-            if i % 2 == 0:
-                self._blk(slot, "ev_charger", 2.0 + i / 20, 0.7)
-                phys[slot] = (2.0 + i / 20, 0.7)
-        self.assertEqual(self._sql("ev_charger", "2026-04-01", "2026-05-01"),
-                         _hybrid_py(main, phys))
 
 
 if __name__ == "__main__":

@@ -59,6 +59,11 @@ def _hybrid_store(rate=0.30):
         st._conn.execute("INSERT INTO blocks (block_start, block_end, meter_id, config_period_id, "
             "imp_kwh, imp_kwh_grid, imp_rate, imp_cost) VALUES (?,?, 'heat_pump', ?, 2.0, 2.0, ?, ?)",
             (POST, POSTe, cp, rate, round(2*rate, 6)))
+        # Octopus split POST: settle() wrote its view — the car Octopus's 3.5, the heat pump its 2.0
+        # in what that leaves (the car's share stored design, 28 Nov 2026)
+        for mid, k in (("ev_charger", 3.5), ("heat_pump", 2.0)):
+            st._conn.execute("UPDATE blocks SET imp_kwh_grid_oct = ?, imp_cost_oct = ? "
+                             "WHERE block_start = ? AND meter_id = ?", (k, round(k * rate, 6), POST, mid))
     st._conn.commit()
     return st
 
@@ -113,15 +118,6 @@ class TestHybridEvReconcile(unittest.TestCase):
         self.assertNotIn("ev_dispatch", sm)                      # no EV row invented
         self.assertNotIn("ev_charger", sm)
         self.assertAlmostEqual(r["house_imp_kwh"], 16.0, places=3)   # all grid stays house (8+8)
-
-    def test_resolver_matches_usage_split(self):
-        # the shared resolver agrees with what Usage Stats surfaced (same per-block sources)
-        H = server._hybrid_ev_by_block
-        out = H({PRE: (None, None), POST: (3.5, round(3.5*0.30, 6))},
-                {PRE: (4.0, 1.2), POST: (3.8, 1.14)})
-        self.assertEqual(out[PRE]["source"], "recorded")
-        self.assertEqual(out[POST]["source"], "synthetic")
-        self.assertAlmostEqual(out[PRE]["kwh"] + out[POST]["kwh"], 7.5, places=5)
 
 
 if __name__ == "__main__":

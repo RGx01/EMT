@@ -47,6 +47,8 @@ class Facts:
     settled_legs: dict = field(default_factory=dict)   # {'ev'|'house': band} from the buckets
     predicted: Optional[str] = None         # predicted_band, on `kwh`
     ev_kwh: float = 0.0                     # the bill's EV on IOG-SMB, else the completed dispatch
+    split: bool = False                     # ev_kwh is Octopus's: it has split the half-hour (IOG-SMB's
+                                            # breakdown held) — the car's share stored design §3.1
     capped: bool = False                    # capped_at, with the EV-device rates loaded
     ev_off: Optional[float] = None          # capped: the EV-device off-peak / peak rates (£)
     ev_peak: Optional[float] = None
@@ -85,6 +87,9 @@ class Settled:
     imp_cost_exc: Optional[float] = None
     ev_kwh: float = 0.0
     devices: list = field(default_factory=list)
+    # Octopus's view of the devices (the car's share stored design §3): on a half-hour Octopus has
+    # split, with an EV meter, each device's share with the car at Octopus's figure; else None
+    devices_oct: Optional[list] = None
 
     @property
     def two_rates(self) -> bool:
@@ -240,6 +245,37 @@ def _devices(f: Facts, legs: list) -> list:
     return [out[d.meter_id] for d in f.devices]
 
 
+def _devices_octopus(f: Facts, legs: list) -> "list | None":
+    """Octopus's view of the devices (the car's share stored design §3.2), on a half-hour Octopus has
+    split, with an EV meter; else None.
+
+    The car is Octopus's: the EV legs' kWh and £ (shared between EV meters by their readings, where
+    there are two). Every other device is the no-EV-meter rule — Octopus's car reserved, the devices
+    sharing what is left in proportion (`device_grid_shares`) — priced from the house legs as
+    `_devices` prices any device. So a battery charging beside the car is cut to what Octopus's car
+    leaves, not the car to what the battery leaves (28 Nov 2026, the user)."""
+    evs = [d for d in f.devices if d.is_ev]
+    if not f.split or not evs:
+        return None
+    ev_k = sum(k for k, _r, _b, a in legs if a == "ev" and k > _EPS)
+    ev_c = sum(k * r for k, r, _b, a in legs if a == "ev" and k > _EPS)
+    others = [Device(d.meter_id, d.kwh, False) for d in f.devices if not d.is_ev]
+    g = Facts(**{**f.__dict__, "devices": others, "ev_kwh": ev_k})
+    priced = {d.meter_id: d for d in _devices(g, legs)} if others else {}
+    read = sum(d.kwh for d in evs)
+    ev_rate = (ev_c / ev_k) if ev_k > _EPS else 0.0
+    out = []
+    for d in f.devices:
+        if not d.is_ev:
+            out.append(priced[d.meter_id])
+            continue
+        part = (d.kwh / read) if read > _EPS else 1.0 / len(evs)
+        k, c = ev_k * part, ev_c * part
+        out.append(DeviceCost(d.meter_id, round(k, 6), round(max(d.kwh - k, 0.0), 6),
+                              round(ev_rate, 6), round(c, 6)))
+    return out
+
+
 def settle(f: Facts) -> Settled:
     """The half-hour from its facts (design §3). `status` says what decided the band: settled (a
     bill), predicted (EMT's prediction), clock (a published tariff); or why nothing could be priced."""
@@ -284,4 +320,4 @@ def settle(f: Facts) -> Settled:
     return Settled(status, band=band, legs=legs, imp_rate=imp_rate, imp_cost=cost,
                    imp_cost_exc=cost_exc,
                    ev_kwh=round(sum(g.kwh for g in legs if g.attribution == "ev"), 6),
-                   devices=_devices(f, raw))
+                   devices=_devices(f, raw), devices_oct=_devices_octopus(f, raw))

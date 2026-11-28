@@ -63,6 +63,17 @@ def _store(*, ev_metered, ev_dispatch, hp_metered, grid=10.0, rate=0.30,
                 "INSERT INTO blocks (block_start, block_end, meter_id, config_period_id, imp_kwh, "
                 "imp_kwh_grid, imp_rate, imp_cost) VALUES (?,?, 'heat_pump', ?, ?, ?, ?, ?)",
                 (T, T2, cp, hp_metered, hp_metered, house_rate, round(hp_metered*house_rate, 6)))
+        if ev_metered is not None and ev_dispatch > 0:
+            # Octopus split it: settle() wrote its view — the car Octopus's, the heat pump in what
+            # that leaves (the car's share stored design, 28 Nov 2026)
+            st._conn.execute("UPDATE blocks SET imp_kwh_grid_oct = ?, imp_cost_oct = ? "
+                             "WHERE block_start = ? AND meter_id = 'ev_charger'",
+                             (ev_dispatch, round(ev_dispatch * ev_rate, 6), T))
+            if hp_metered is not None:
+                hk = min(hp_metered, grid - ev_dispatch)
+                st._conn.execute("UPDATE blocks SET imp_kwh_grid_oct = ?, imp_cost_oct = ? "
+                                 "WHERE block_start = ? AND meter_id = 'heat_pump'",
+                                 (hk, round(hk * house_rate, 6), T))
     st._conn.commit()
     return st
 

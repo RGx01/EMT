@@ -92,6 +92,10 @@ def _store():
                              "'off_peak', 'ev')", (bs,))
         st._conn.execute(ins, (bs, be, "ev_charger", 0.8, 0.8, 0.2, 0, 0, 0))
         st._conn.execute(ins, (bs, be, "house_battery", 0.6, 0.5, 0.125, 0, 0, 0))
+        if i < 2:                          # settle() wrote Octopus's view: its car, the battery in
+            for mid, k, c in (("ev_charger", 1.0, 0.05), ("house_battery", 0.5, 0.125)):   # the rest
+                st._conn.execute("UPDATE blocks SET imp_kwh_grid_oct = ?, imp_cost_oct = ? "
+                                 "WHERE block_start = ? AND meter_id = ?", (k, c, bs, mid))
         t += timedelta(minutes=30)
     st._conn.commit()
     return st

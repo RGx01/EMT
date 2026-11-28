@@ -133,10 +133,13 @@ of its own. What it brings:
 - **v4's imported API history**: no breakdown (v4 wrote no `measured_cost` row; the importer's
   transform 3c writes an `IMPORTED` bill with no split), so the `_oct` columns stay NULL and the
   charger's view is shown — there is no Octopus split to show;
-- **4.5.23's hold-back** is in the import (an `octopus_ask` 'hold' row): a held breakdown is cached in
-  `measured_cost`, its `ev_kwh` 0, but not applied, so settle() writes no Octopus view until the hold
-  ends. (The read-side fold asked `measured_cost` directly and would have taken a held half-hour as
-  split.) *To confirm in the build: where settle's facts skip a held breakdown.*
+- **4.5.23's hold-back** is in the import (an `octopus_ask` 'hold' row): a held answer is not stored
+  (`_store_bill` is skipped), so `measured_cost` has no breakdown for it and settle() writes no
+  Octopus view until the hold ends and the answer is stored.
+
+"Octopus has split" is settle's own fact (`settle_facts`): the half-hour's breakdown is held, it
+carries an EV figure, and the agreement is one Octopus splits (`split_at`, IOG-SMB) — exactly where
+`Facts.ev_kwh` is Octopus's EV rather than the completed dispatch. `Facts.split` records it.
 
 The import spec gains a line (no new transform), and the build adds an import test: a 4.5.23-shaped
 fixture with an EV meter, a battery and a breakdown that overlaps them, imported and swept, shows

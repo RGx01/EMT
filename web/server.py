@@ -2394,8 +2394,8 @@ def historical_probe_page():
 
 from usage_view import (  # noqa: E402 — moved there (C step 1); the routes and tests use these names
     _aggregate_block_rows, _bucket_to_row_values, _configured_ev_meter_id,
-    _dispatch_derived_ev_kwh, _dispatch_ev_split_by_bucket, _hybrid_ev_by_block,
-    _apply_ev_split_to_summary_rows, _apply_hybrid_ev_to_summary_rows)
+    _dispatch_derived_ev_kwh, _dispatch_ev_split_by_bucket,
+    _apply_ev_split_to_summary_rows)
 
 
 @app.route("/billing-history")
@@ -7860,11 +7860,15 @@ def _aggregate_usage(store, cfg, utc_start: str, utc_end: str,
         if (md.get("meta") or {}).get("sub_meter")
     }
 
-    # Fetch all columns needed for usage insights in one query
+    # Fetch all columns needed for usage insights in one query. A device in Octopus's view where
+    # settle() wrote one (the car's share stored design §3.3; Insights has no switch, so it is the
+    # switch on) — a main has none.
+    import usage_view as _uv
+    _gk, _gr, _gc = _uv._dev_cols(None)
     rows = store._conn.execute(
         """SELECT b.meter_id, b.block_start,
-                  b.imp_kwh, b.imp_kwh_grid,
-                  b.imp_rate, b.imp_cost,
+                  b.imp_kwh, """ + _gk + """ AS imp_kwh_grid,
+                  """ + _gr + """ AS imp_rate, """ + _gc + """ AS imp_cost,
                   b.exp_kwh, b.exp_rate, b.exp_cost,
                   b.standing_charge,
                   COALESCE(m.is_sub_meter, 0) as is_sub_meter,
@@ -8068,17 +8072,21 @@ def _aggregate_usage(store, cfg, utc_start: str, utc_end: str,
         for _bs, _segs in _segs_by_block.items():
             _devs = []
             _phys_ev_grid = 0.0                    # H3: this block's recorded physical EV draw
+            _has_phys = False
             for (_m, _mt, _gk) in _dev_by_block.get(_bs, []):
                 if _is_ev_dev(_m, _mt):
                     _phys_ev_ids.add(_m)          # folded into the one hybrid EV row below
                     _phys_ev_grid += float(_gk or 0.0)
+                    _has_phys = True
                     continue
                 _devs.append({"meter_id": _m, "attribution": "house", "grid_kwh": _gk})
             _evk = _ev_seg_k_by_block.get(_bs, 0.0)
-            if _evk > 1e-9:                        # SYNTHETIC (dispatch) is authority for this block
+            if _has_phys:                         # the EV meter's row: in Octopus's view where
+                if _phys_ev_grid > 1e-9:          # settle() wrote one, else the charger's (the
+                    _devs.append({"meter_id": _EV_SYN_ID, "attribution": "ev",   # car's share
+                                  "grid_kwh": _phys_ev_grid})                     # stored, §3.3)
+            elif _evk > 1e-9:                     # no EV meter row: the main's EV split
                 _devs.append({"meter_id": _EV_SYN_ID, "attribution": "ev", "grid_kwh": _evk})
-            elif _phys_ev_grid > 1e-9:            # H3 hybrid: pre-seam / no dispatch → RECORDED physical EV
-                _devs.append({"meter_id": _EV_SYN_ID, "attribution": "ev", "grid_kwh": _phys_ev_grid})
             _res = _ps.price_devices_hybrid(_segs, _devs)
             for _m, _v in _res["devices"].items():
                 if _m == _EV_SYN_ID:
