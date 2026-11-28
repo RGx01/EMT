@@ -179,3 +179,14 @@ Octopus's car and the battery cut on every page.
   "3 is just wrong because it's neither the zappi or octopus value for the car").
 - The bill card always shows Octopus's split, whatever the switch.
 - Stored, written by settle(), not worked out on read (28 Nov 2026, the user).
+
+## 7. Open
+
+- **A charger account's half-hour with the main's EV split but no charger row** (the charger set up after
+  Intelligent began, with no history brought from HA). settle() reserves the car there as it does with no
+  charger, so the stored shares are right; but the day chart and Usage Stats read the car only from the
+  charger's rows, so they show it in Direct import, while the Overview places it from the split. None of
+  the databases to hand has such a half-hour (prod, the Agile copy, the demo, 28 Nov 2026). Either the
+  readers place the car from the split there, as for an account with no charger, or the Overview stops.
+- **The sweep on the Pi**: measured on the prod copy (a month, 1,440 half-hours, 750 written, 0.2 s on the
+  Mac); the soak measures its stalls on the SD card.
