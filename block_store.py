@@ -8248,7 +8248,11 @@ class BlockStore:
             "       ROUND(COALESCE(SUM(exp_kwh), 0), 3) AS ek, ROUND(COALESCE(SUM(exp_cost), 0), 2) AS ec, "
             "       ROUND(COALESCE(SUM(carbon_g), 0), 0) AS cg, "
             "       ROUND(COALESCE(SUM(imp_cost_exc), 0), 4) AS xx, ROUND(COALESCE(SUM(imp_kwh_grid), 0), 4) AS xg, "
-            "       ROUND(COALESCE(SUM(standing_charge), 0), 4) AS xs "
+            "       ROUND(COALESCE(SUM(standing_charge), 0), 4) AS xs, "
+            # Octopus's view of the devices (the car's share stored design): the sweep fills it
+            # without moving anything else
+            "       ROUND(COALESCE(SUM(imp_kwh_grid_oct), 0), 4) AS xo, "
+            "       ROUND(COALESCE(SUM(imp_cost_oct), 0), 4) AS xp "
             # NOT INDEXED: the window is nearly every row, and walking the block_start index
             # with a row lookup each is far slower than one scan (0.28 s vs ~0.05 s, 138k).
             "FROM blocks NOT INDEXED WHERE block_start < ?", (before_utc,)).fetchone()
@@ -8408,6 +8412,10 @@ class BlockStore:
             "       ROUND(COALESCE(SUM(b.imp_cost_exc), 0), 4) AS xx, "
             "       ROUND(COALESCE(SUM(b.imp_kwh_grid), 0), 4) AS xg, "
             "       ROUND(COALESCE(SUM(b.standing_charge), 0), 4) AS xs, "
+            # Octopus's view of the devices (the car's share stored design): the settle sweep fills
+            # it without moving anything else, so a day kept in the browser would not redraw
+            "       ROUND(COALESCE(SUM(b.imp_kwh_grid_oct), 0), 4) AS xo, "
+            "       ROUND(COALESCE(SUM(b.imp_cost_oct), 0), 4) AS xp, "
             # The settlement state (18 Oct 2026, the Pi): a bill applied where it agrees with
             # EMT's estimate moves the cost by under a penny, but turns the half-hour settled —
             # amber to green on the heatmap — and that moved nothing here, so nothing redrew.
@@ -8436,10 +8444,11 @@ class BlockStore:
         bill = {r["day"]: "%s:%s:%s" % (r["n"], r["c"], r["e"]) for r in bills}
         # Not the stored remainder (step 5, 8 Oct 2026): no surface reads it, and the main's import
         # and the grid shares it was derived from (ik, xg) are already here.
-        return {r["day"]: "%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s" % (
+        return {r["day"]: "%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s" % (
                     r["n"], r["newest"] or "", r["ik"], r["ic"],
                     r["ek"], r["ec"], r["cg"], r["xx"], r["xg"],
-                    r["xs"], seg.get(r["day"], "0"), r["st"], r["rc"], bill.get(r["day"], "0"))
+                    r["xs"], seg.get(r["day"], "0"), r["st"], r["rc"], bill.get(r["day"], "0"),
+                    r["xo"], r["xp"])
                 for r in rows}
 
     def get_block_bounds(self, meter_id: str = "electricity_main") -> dict:

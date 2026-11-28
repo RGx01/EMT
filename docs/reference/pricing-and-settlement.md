@@ -165,28 +165,34 @@ rows are the meter's, shows a **?** on Agile ([api.md](api.md)); Today and This 
 
 ## The car's share on the charts
 
-EMT stores each device's share of a half-hour's grid import as the meters measured it, the car first
-by the charger's own reading, then the other devices (a battery) from what is left, Direct import the
-rest (`settle.device_grid_shares`). On Intelligent, Octopus later splits the half-hour's import between
-the car and the house; the block's EV segments hold it (or, before then, the dispatch's), and the bill
-card's breakdown shows it.
+Octopus splits each Intelligent half-hour's grid import between the car and the house, a day or two
+later (IOG-SMB's breakdown, cached in `measured_cost`); the bill card's breakdown always shows that
+split. Each device's share of the import is stored by settle() (`settle.device_grid_shares`, written
+with the main in one transaction):
 
-The Billing day charts and Usage Stats (Devices, HH, Rate brackets, Flow) show the car one of two ways,
-chosen on the Charts page (`car=meter` on `/api/energy`; [api.md](api.md)), on an account with an EV
-charger set up:
+- **an account with no EV charger**: the car is reserved first — Octopus's EV once it has split the
+  half-hour, else the completed dispatch — and every device shares what is left. That is Octopus's view;
+  the pages place the car beside the devices from the main's EV split (`_dispatch_ev_slot_map`,
+  `_ev_slot_share`), and there is no switch;
+- **an account with an EV charger**: the charger's reading first, then the other devices from what is
+  left (`imp_kwh_grid`, the charger's view) — and, on a half-hour Octopus has split (`Facts.split`: its
+  breakdown held, the agreement IOG-SMB), Octopus's view beside it (`imp_kwh_grid_oct`, `imp_cost_oct`,
+  `imp_cost_exc_oct`): the car at Octopus's EV, the other devices by the same rule with Octopus's car
+  reserved (`settle._devices_octopus`). Where the battery charged from the grid beside the car and the two
+  meters overlap, the battery is cut, in proportion, to what Octopus's car leaves.
 
-- **Octopus's split** (the default): the car is the EV segments' kWh and £ wherever they exist. What it
-  gains on the charger's reading comes out of Direct import, then — where the battery and the car together
-  claim more than the import, the two meters overlapping by a few hundredths of a kWh — out of the other
-  devices, clipped in proportion at their own price (`car_first.fold`). Until 28 Nov 2026 the car was cut
-  to fit instead, which showed neither Octopus's figure nor the charger's. The charts then match the bill
-  card and EMT-Lite half-hour by half-hour, where Octopus has split.
-- **The charger's meter**: the stored shares as they are wherever the charger has a block; the split
-  only where it has none.
+The **EV Split** switch on the Charts page (`car=meter` when off; [api.md](api.md)) chooses which the
+Billing day charts and Usage Stats (Devices, HH, Rate brackets, Flow) read: on (the default),
+`COALESCE(imp_kwh_grid_oct, imp_kwh_grid)`; off, `imp_kwh_grid` (`usage_view._dev_cols`,
+`energy_charts.day_chart_data`). Before Octopus splits a half-hour there is no Octopus view, so the switch
+moves nothing on today's half-hours: the main's EV segments then hold EMT's dispatch estimate, which no
+page reads for an account with a charger. The Overview card and Insights have no switch and read it on.
+Direct import is the main less the devices in whichever view is read (`direct_import`); the half-hour's
+kWh and £ are the same in both. In the rate brackets the car in Octopus's view goes over the main's EV
+legs' rates, and a device that overshoots one of the main's brackets gives it up from the half-hour's
+others (`usage_view._house_brackets`).
 
-The half-hour's import and £ never move. The day chart folds in `energy_charts.day_chart_data`; Usage
-Stats in `usage_view._apply_hybrid_ev_to_summary_rows`, which every coarser view sums half-hour by
-half-hour (`_hybrid_ev_slot_moves`), the brackets included. An account with no EV charger has only
-Octopus's split (or the dispatch), with no choice to make; there the car is still held to what the
-other devices leave of the import (`_dispatch_ev_slot_map`'s carve in the day chart, `_ev_slot_share` in Usage Stats),
-not the battery cut — a follow-up.
+The settle sweep (version 3) writes Octopus's view over history: on an upgrade, a restored backup and
+an imported v4 database. A whole-row rewrite of a device row (a device history rebuild) is re-settled
+straight after it (`_settle_written`), which writes both views again. The design and why it is stored,
+not worked out on read: [the car's share stored design](../design/EMT-v5_car_share_stored_design.md).

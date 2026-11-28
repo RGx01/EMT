@@ -85,9 +85,11 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   device, `export`, and on an account with no EV meter the car (`ev_series`, `ev_dispatch`) by the Devices
   view's split. `g` is grams of CO₂ (since 4 Nov 2026, for Flow).
 - `car=meter` (28 Nov 2026): on an account with an EV charger set up as a device, the day charts
-  (`include=billing` at `day`), the stats rows and the brackets show the car as the charger's own reading
-  wherever it has one (`car_first`). Without it, Octopus's split. The Charts page sends it from its
-  **EV: Octopus / Charger** toggle; the bill card's breakdown is always Octopus's split.
+  (`include=billing` at `day`), the stats rows and the brackets read each device's stored share in the
+  charger's view (`imp_kwh_grid`). Without it, Octopus's view where settle() stored one (a half-hour
+  Octopus has split), else the charger's ([pricing-and-settlement.md](pricing-and-settlement.md#the-cars-share-on-the-charts)).
+  The Charts page sends it when its **EV Split** switch is off; the bill card's breakdown is always
+  Octopus's split.
 - Capped: 31 days at `block`, 366 at `period` (`_ENERGY_MAX_DAYS`).
 - `/api/periods` lists the periods to choose from (`kind` = billing, month, quarter, year, live).
   With `include=net_cost`, each period's total is each local day's net to the penny, summed — except

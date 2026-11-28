@@ -81,6 +81,9 @@ def _rows(st):
                 "WHERE block_start = ? AND meter_id != 'electricity_main'", (BS,))}
 
 
+A, B = "2026-08-01T00:00:00", "2026-08-02T00:00:00"
+
+
 class _Engine(unittest.TestCase):
     SPLIT = True
 
@@ -162,9 +165,6 @@ class NotSplitAgreement(_Engine):
             self.assertEqual((v[2], v[3]), (None, None), m)
 
 
-A, B = "2026-08-01T00:00:00", "2026-08-02T00:00:00"
-
-
 class EveryPage(_Engine):
     """The settled half-hour on every page that shows the car (28 Nov 2026: each page worked Octopus's
     view out for itself, and four of them disagreed)."""
@@ -223,6 +223,46 @@ class EveryPage(_Engine):
         self._check(segs, {"ev_charger": 1.9, "house_battery": 2.08, "electricity_main": 0.02})
 
 
+class NoCharger(_Engine):
+    """No EV charger set up: settle() stores Octopus's view already (its car — or, before it splits,
+    the completed dispatch — reserved, the battery in what is left), and every page shows it. GUARD:
+    the parent stored it so too; written because the 28 Nov check, with shares written by hand,
+    claimed the pages cut the car."""
+
+    def _pages(self, breakdown):
+        import copy
+        import usage_view as uv
+        import billing_view as bv
+        cfg0 = copy.deepcopy(CONFIG)
+        cfg0["meters"].pop("ev_charger")
+        with mock.patch.dict(globals(), {"CONFIG": cfg0}):
+            st = _store(breakdown)
+        st._conn.execute("DELETE FROM blocks WHERE meter_id = 'ev_charger'")
+        engine.settle_half_hour(st, BS)
+        cfg = st.config_from_db(st.get_current_config_period_id())
+        day = bv.day_billing(st, cfg, "UTC", A, B)["days"][0]["chart"]["meters"]
+        out = {"day chart": {m: round(v["y"][2], 4) for m, v in day.items() if not m.endswith("_export")}}
+        out["usage day"] = {m: round(v["imp_kwh"], 4)
+                            for m, v in uv.day_stats(st, cfg, "UTC", A, B)["rows"][0]["meters"].items()}
+        hh = next(r for r in uv.slot_stats(st, cfg, "UTC", A, B)["rows"] if r["slot"] == BS)
+        out["usage half-hour"] = {m: round(v["imp_kwh"], 4) for m, v in hh["meters"].items()}
+        br = uv.day_brackets(st, "UTC", A, B)["rows"][0]["b"]
+        out["brackets"] = {m: round(sum(v[0] for v in nb.values()), 4) for m, nb in br.items() if m != "meter"}
+        out["brackets"].setdefault("electricity_main", 0.0)
+        lv = st.get_day_live_rollups(A, B, "UTC", None)
+        out["overview"] = {"ev_dispatch": round(lv["ev"][A[:10]]["kwh"], 4),
+                           "house_battery": round(lv["meters"][A[:10]]["house_battery"]["grid_kwh"], 4),
+                           "electricity_main": round(lv["direct"][A[:10]]["kwh"], 4)}
+        return out
+
+    def test_GUARD_every_page_octopus_car_battery_cut(self):
+        for bd in (True, "today"):
+            for page, got in self._pages(bd).items():
+                with self.subTest(breakdown=bd, page=page):
+                    self.assertEqual(got, {"ev_dispatch": 1.98, "house_battery": 2.02,
+                                           "electricity_main": 0.0})
+
+
 class TheRule(unittest.TestCase):
 
     def _settle(self, devices, split=True):
@@ -246,6 +286,24 @@ class TheRule(unittest.TestCase):
         s = self._settle([_st.Device("bat", BATTERY, False)])
         self.assertIsNone(s.devices_oct)
         self.assertEqual(round(s.devices[0].kwh_grid, 4), 2.02)
+
+
+class TheDayRedraws(_Engine):
+    """The sweep fills Octopus's view and moves nothing else; a day kept in the browser is checked
+    against its fingerprint, so the fingerprint must move with it, or the day keeps the old figures."""
+
+    def test_the_fingerprints_move(self):
+        sys.path.insert(0, os.path.dirname(__file__))
+        import test_server as TS
+        st = _store()
+        engine.settle_half_hour(st, BS)
+        before = (st.day_fingerprints(A, B), st.history_token(B), TS.server._blocks_data_version(st))
+        st._conn.execute("UPDATE blocks SET imp_kwh_grid_oct = NULL, imp_cost_oct = NULL WHERE "
+                         "block_start = ?", (BS,))
+        after = (st.day_fingerprints(A, B), st.history_token(B), TS.server._blocks_data_version(st))
+        for name, x, y in zip(("day", "history", "data version"), before, after):
+            with self.subTest(name):
+                self.assertNotEqual(x, y)
 
 
 if __name__ == "__main__":
