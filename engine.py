@@ -8015,6 +8015,12 @@ def settle_history_in_progress() -> bool:
         return False
     if _settle_history_running:
         return True
+    # Not scheduled without Octopus's API (`_maybe_settle_history`): a restore whose account stamp
+    # differs from the credentials leaves the API off, and the schedule loaded before it in memory —
+    # the banner read "(31 days of history left)" for good, and the daily share copy waited on a
+    # sweep that could not run (the soak, 28 Nov 2026). Once the API is on, it is scheduled.
+    if not kraken_available():
+        return False
     _isched = _kraken_rate_schedules.get("import")
     if _isched is None or _isched.is_empty():
         return False

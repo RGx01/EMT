@@ -102,7 +102,8 @@ class EngineAccessorsFromARequestThread(_EngineOnThisThread):
 
         class _S:
             def is_empty(self): return False
-        with mock.patch.object(engine, "_kraken_rate_schedules", {"import": _S()}):
+        with mock.patch.object(engine, "_kraken_rate_schedules", {"import": _S()}), \
+                mock.patch.object(engine, "kraken_available", lambda: True):   # Octopus's API on
             self.assertIs(self.on_web(engine.settle_history_in_progress), True)
 
     def test_import_gaps_does_not_write_from_a_request_thread(self):
