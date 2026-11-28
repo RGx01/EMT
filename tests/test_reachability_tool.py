@@ -99,11 +99,10 @@ class TestAgreesWithHandEstablishedCases(unittest.TestCase):
     # (a fourth copy of the Direct-import subtraction, architecture §4).
 
     def test_conditionally_live_code_is_not_called_dead(self):
-        """`_hybrid_ev_by_block` is the EV rule for accounts WITH a physical
-        meter; `_dispatch_ev_split_by_bucket` serves accounts without one. A
-        4.5.13 bug was misdiagnosed against the first on the belief it was
-        unreferenced. Both are live."""
-        self._live("_hybrid_ev_by_block", "_dispatch_ev_split_by_bucket")
+        """`_dispatch_ev_split_by_bucket` serves only accounts without an EV meter. A 4.5.13 bug
+        was misdiagnosed against its sibling for accounts with one (`_hybrid_ev_by_block`,
+        retired 28 Nov 2026 with the car's share stored) on the belief it was unreferenced."""
+        self._live("_dispatch_ev_split_by_bucket")
 
     def test_a_name_imported_under_an_alias_is_live(self):
         """`from block_store import utc_to_local_label as _lbl` in the gaps route, then

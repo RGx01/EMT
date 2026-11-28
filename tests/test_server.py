@@ -3756,7 +3756,7 @@ class TestAggregateUsage(unittest.TestCase):
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 block_start TEXT, block_end TEXT,
                 meter_id TEXT, config_period_id INTEGER,
-                imp_kwh REAL, imp_kwh_grid REAL,
+                imp_kwh REAL, imp_kwh_grid REAL, imp_kwh_grid_oct REAL, imp_cost_oct REAL, imp_cost_exc_oct REAL,
                 imp_rate REAL, imp_cost REAL,
                 imp_read_start REAL, imp_read_end REAL,
                 exp_kwh REAL, exp_rate REAL, exp_cost REAL,
@@ -4988,7 +4988,7 @@ class TestDispatchDerivedEVWiring(unittest.TestCase):
             CREATE TABLE blocks (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 block_start TEXT, block_end TEXT, meter_id TEXT, config_period_id INTEGER,
-                imp_kwh REAL, imp_kwh_grid REAL,
+                imp_kwh REAL, imp_kwh_grid REAL, imp_kwh_grid_oct REAL, imp_cost_oct REAL, imp_cost_exc_oct REAL,
                 imp_rate REAL, imp_cost REAL,
                 exp_kwh REAL, exp_rate REAL, exp_cost REAL, standing_charge REAL,
                 carbon_g REAL, interpolated INTEGER DEFAULT 0
@@ -6519,7 +6519,8 @@ class TestBlocksDataVersion(unittest.TestCase):
         conn.execute(
             "CREATE TABLE blocks (block_start TEXT, imp_kwh REAL, imp_cost REAL, "
             "exp_kwh REAL, exp_cost REAL, carbon_g REAL, "
-            "imp_cost_exc REAL, imp_kwh_grid REAL, standing_charge REAL)")
+            "imp_cost_exc REAL, imp_kwh_grid REAL, standing_charge REAL, "
+            "imp_kwh_grid_oct REAL, imp_cost_oct REAL)")
         conn.execute(
             "CREATE TABLE block_segments (block_start TEXT, meter_id TEXT, channel TEXT, "
             "seq INTEGER, kwh REAL, inc_rate REAL, exc_rate REAL, band TEXT, attribution TEXT)")

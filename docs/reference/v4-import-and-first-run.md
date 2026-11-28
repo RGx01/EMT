@@ -58,5 +58,7 @@ In order; the first that fails refuses the backup, with its reason:
   (reported, not changed). v4's `off_peak` band is kept as it is — no relabel.
 - **Not carried:** tariff agreements and prices start empty and fill from Octopus after discovery.
 - **The import replaces** the live database; it never merges. A `pre_restore` backup is taken first.
-- After it, the settle sweep prices the history by EMT's rule, and the asker asks Octopus for what has
-  no bill.
+- After it, the settle sweep prices the history by EMT's rule — and, with an EV charger, writes
+  Octopus's view of the devices wherever v4 cached IOG-SMB's breakdown
+  ([pricing-and-settlement.md](pricing-and-settlement.md#the-cars-share-on-the-charts)) — and the asker
+  asks Octopus for what has no bill.

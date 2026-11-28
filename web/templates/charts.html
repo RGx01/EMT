@@ -146,6 +146,19 @@
   .bar-toggles { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-left: auto; }
   .bar-toggles label { text-transform: none; letter-spacing: normal; margin: 0; }
 
+  /* An on/off switch, as Home Assistant draws one (the EV Split, car_first) */
+  .emt-switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 12px;
+                color: var(--muted); text-transform: none; letter-spacing: normal; margin: 0; user-select: none; }
+  .emt-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+  .emt-switch-track { position: relative; width: 34px; height: 14px; border-radius: 7px; flex-shrink: 0;
+                      background: var(--border); transition: background .15s; }
+  .emt-switch-thumb { position: absolute; top: -3px; left: -2px; width: 20px; height: 20px; border-radius: 50%;
+                      background: #fafafa; box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: left .15s, background .15s; }
+  .emt-switch input:checked + .emt-switch-track { background: color-mix(in srgb, var(--accent) 50%, transparent); }
+  .emt-switch input:checked + .emt-switch-track .emt-switch-thumb { left: 16px; background: var(--accent); }
+  .emt-switch input:focus-visible + .emt-switch-track { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .emt-switch:hover { color: var(--text); }
+
   /* Bar chart controls */
   .bar-seg {
     display: inline-flex;
@@ -495,9 +508,21 @@ EMT.setCarFigure = function (v) {
   try { localStorage.setItem(EMT.lsKey('emt_car_figure'), v === 'meter' ? 'meter' : 'octopus'); } catch (e) {}
   location.reload();
 };
-EMT.CAR_TITLE = 'The EV on the charts. Octopus: the car\u2019s share of each half-hour as Octopus split it, ' +
-  'as the bill card and EMT-Lite show it. Charger: as your charger\u2019s own meter read it. ' +
-  'The half-hour\u2019s import and cost are the same either way.';
+EMT.CAR_TITLE = 'EV Split \u2014 how the charts and Usage Stats give the car its share.\n' +
+  'On: as Octopus split each half-hour, once Octopus has (a day or two after); until then, as your ' +
+  'charger\u2019s meter read it.\n' +
+  'Off: as your charger\u2019s meter read it, throughout.\n' +
+  'The bill card always shows Octopus\u2019s split. The half-hour\u2019s import and cost are the same either way.';
+// The switch (on: Octopus's split), for the Charts page and the Billing tab alike.
+EMT.carSwitchHTML = function (id) {
+  var t = EMT.CAR_TITLE.replace(/"/g, '&quot;');
+  return '<label class="emt-switch"' + (id ? ' id="' + id + '"' : '') + ' title="' + t + '">' +
+    '<span class="emt-switch-label">EV Split</span>' +
+    '<input type="checkbox" role="switch" aria-label="EV Split"' +
+    (EMT.carFigure() === 'meter' ? '' : ' checked') +
+    ' onchange="EMT.setCarFigure(this.checked ? \'octopus\' : \'meter\')">' +
+    '<span class="emt-switch-track"><span class="emt-switch-thumb"></span></span></label>';
+};
 </script>
 <script>
 // ── Every local day's Usage Stats row, kept by day (C, 2 Oct 2026) ──────────────────
@@ -517,9 +542,13 @@ EMT.CAR_TITLE = 'The EV on the charts. Octopus: the car\u2019s share of each hal
 window.EMTDayRows = (function () {
   var RECENT = 35, RECENT_MAX = 60;
   var mem = null, inflight = null;
-  // one cache per car choice, so switching is a whole fetch the first time and instant after
-  function key() { var n = 'emt_day_rows' + (EMT.carFigure() === 'meter' ? '_meter' : '');
+  // one cache per car choice, so switching is a whole fetch the first time and instant after.
+  // `2` (28 Nov 2026): the car's share changed for days whose data did not move, so rows kept
+  // before it are dropped, not served — a day's fingerprint follows its data, not the code.
+  function key() { var n = 'emt_day_rows2' + (EMT.carFigure() === 'meter' ? '_meter' : '');
     try { return EMT.lsKey(n); } catch (e) { return n; } }
+  try { localStorage.removeItem(EMT.lsKey('emt_day_rows')); localStorage.removeItem(EMT.lsKey('emt_day_rows_meter')); }
+  catch (e) {}
   function read() {
     if (mem) return mem;
     try { mem = JSON.parse(localStorage.getItem(key()) || 'null'); } catch (e) { mem = null; }
@@ -701,10 +730,7 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
         <input type="checkbox" id="bar-eras-cb" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
         Eras
       </label>
-      <span id="bar-car-seg" class="bar-seg" style="display:none;">
-        <button class="bar-seg-btn" data-car="octopus" onclick="EMT.setCarFigure('octopus')" style="font-size:11px;">EV: Octopus</button>
-        <button class="bar-seg-btn" data-car="meter" onclick="EMT.setCarFigure('meter')" style="font-size:11px;">Charger</button>
-      </span>
+      <span id="bar-car-seg" style="display:none;"></span>
       <button class="bar-seg-btn" id="bar-sort-btn" onclick="barToggleSort()" style="font-size:11px;">↑ Oldest first</button>
     </div>
   </div>
@@ -713,9 +739,7 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
   (function () {
     var seg = document.getElementById('bar-car-seg');
     if (!seg || !EMT.hasEvMeter) return;
-    seg.style.display = 'inline-flex'; seg.title = EMT.CAR_TITLE;
-    seg.querySelectorAll('[data-car]').forEach(function (b) {
-      b.classList.toggle('active', b.dataset.car === EMT.carFigure()); });
+    seg.style.display = 'inline-flex'; seg.innerHTML = EMT.carSwitchHTML();
   })();
   </script>
 

@@ -806,17 +806,39 @@ def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, 
             # main's kWh and £ less every device's grid share and £, floored, a plunge credit
             # kept. It was the stored remainder in kWh (its own subtraction in £), or the same
             # subtraction where no remainder was stored: a fifth copy of the rule.
-            _dev_k = _dev_c = 0.0
+            # The car's share stored design §3.3: with the EV Split on, a half-hour Octopus has
+            # split reads every device's share in Octopus's view (settle() wrote it); else, and with
+            # the switch off, the stored shares — the charger's view.
+            _oct = car == _car_first.OCTOPUS and any(
+                "kwh_grid_oct" in (((m or {}).get("channels") or {}).get("import") or {})
+                for m in meters.values() if ((m or {}).get("meta") or {}).get("sub_meter"))
+            # A charger account's half-hour with no charger row (the charger set up later, its history
+            # not brought from HA): settle() reserved the car there as it does with no charger, so the
+            # car is the main's EV split, under the charger's own series — as the Overview and
+            # Insights place it (the car's share stored design §7, 28 Nov 2026).
+            _car_split = None
+            if ev_fold_meter and ev_fold_meter not in meters:
+                _segs = main_import.get("segments") or []
+                _ck = sum(_f(x.get("kwh")) for x in _segs if x.get("attribution") == "ev")
+                if _ck > 1e-9:
+                    _car_split = (_ck, sum(_f(x.get("kwh")) * _f(x.get("inc_rate"))
+                                           for x in _segs if x.get("attribution") == "ev"))
+            _dev_k, _dev_c = _car_split if _car_split else (0.0, 0.0)
             for meter_name, meter in meters.items():
                 if (meter or {}).get("meta", {}).get("sub_meter"):
                     sub = ((meter.get("channels", {}) or {}).get("import", {}) or {})
+                    if _oct and "kwh_grid_oct" in sub:
+                        _dev_k += _f(sub.get("kwh_grid_oct"))
+                        _dev_c += _f(sub.get("cost_oct"))
+                        continue
                     _dev_k += _f(sub.get("kwh_grid", sub.get("kwh")))
                     _dev_c += _f(sub.get("cost"))
             main_kwh, main_cost = _direct.direct(
                 _f(main_import.get("kwh_total", main_import.get("kwh"))),
                 _f(main_import.get("cost")), _dev_k, _dev_c)
             main_rate = _f(main_import.get("rate_used", main_import.get("rate")))
-            _seg_split = _day_segment_split(main_import, meters)  # BL-27: applied after exc
+            # BL-27: applied after exc; not in Octopus's view, which settle() priced by its legs
+            _seg_split = None if _oct else _day_segment_split(main_import, meters)
 
             # Per-slot ex-VAT ratio for the opt-in data-table Cost (exc) column.
             if bill_rounding:
@@ -855,53 +877,22 @@ def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, 
             ti_kwh  = _f(main_import.get("kwh_total")) if ti_kwh_has_total else main_kwh
             ti_cost = main_cost  # remainder cost; sub-meter costs added below
 
-            # Each device's grid share as stored (BL-27: on a capped block, the EV on the dispatch
-            # bands and the house devices on the house band).
+            # Each device's grid share as stored, or in Octopus's view (`_oct`; BL-27: on a capped
+            # block in the charger's view, the EV on the dispatch bands and the house devices on
+            # the house band).
             _subs = {}
             for meter_name, meter in meters.items():
                 if (meter or {}).get("meta", {}).get("sub_meter"):
                     sub = ((meter.get("channels", {}) or {}).get("import", {}) or {})
                     _sk = _f(sub.get("kwh_grid", _f(sub.get("kwh"))))
                     _sc, _sr = _f(sub.get("cost")), _f(sub.get("rate"))
-                    if _seg_split is not None and meter_name in _seg_split:
+                    if _oct and "kwh_grid_oct" in sub:
+                        _sk, _sc = _f(sub.get("kwh_grid_oct")), _f(sub.get("cost_oct"))
+                        _sr = (_sc / _sk) if _sk > 1e-9 else _sr
+                    elif _seg_split is not None and meter_name in _seg_split:
                         _sv = _seg_split[meter_name]
                         _sk, _sc, _sr = _sv["kwh"], _sv["cost"], _sv["rate"]
                     _subs[meter_name] = [_sk, _sc, _sr]
-            # H6b: on Octopus's split (the default; car_first), the EV shows the car's share as the
-            # block's EV segments hold it — Octopus's split, or the dispatch — wherever it has one;
-            # with no segment (pre-seam) the charger's own reading stands, as it does throughout on
-            # the charger's meter. The car's gain comes out of Direct import first, then the other
-            # devices (a battery charging beside the car), clipped in proportion: the car was cut to
-            # fit instead until 28 Nov 2026, which showed neither Octopus's figure nor the charger's.
-            # Display only; the half-hour's import and £, and the bill, never move.
-            if ev_fold_meter and ev_fold_meter in _subs and car == _car_first.OCTOPUS:
-                _segs = main_import.get("segments") or []
-                _syn_k = sum(_f(x.get("kwh")) for x in _segs if x.get("attribution") == "ev")
-                if _syn_k > 1e-9:
-                    _syn_c = sum(_f(x.get("kwh")) * _f(x.get("inc_rate")) for x in _segs
-                                 if x.get("attribution") == "ev")
-                    _dir0 = (meter_kwh["electricity_main"][hh], meter_cost["electricity_main"][hh])
-                    _ev0 = _subs[ev_fold_meter]
-                    _dir1, _ev1, _oth1 = _car_first.fold(
-                        _dir0, (_ev0[0], _ev0[1]),
-                        {m: (v[0], v[1]) for m, v in _subs.items() if m != ev_fold_meter},
-                        (_syn_k, _syn_c))
-                    _d_k, _d_c = _dir1[0] - _dir0[0], _dir1[1] - _dir0[1]
-                    meter_kwh["electricity_main"][hh]  += _d_k
-                    meter_cost["electricity_main"][hh] += _d_c
-                    summary_kwh["electricity_main"]    += _d_k
-                    summary_cost["electricity_main"]   += _d_c
-                    summary_rates["electricity_main"][round(main_rate, 4)] += _d_k
-                    # The slot's Total Import started from Direct BEFORE this fold and adds the
-                    # devices AFTER it (below), so it takes Direct's difference too (3 Oct 2026).
-                    if not ti_kwh_has_total:
-                        ti_kwh += _d_k
-                    ti_cost += _d_c
-                    _subs[ev_fold_meter] = [_ev1[0], _ev1[1],
-                                            (_ev1[1] / _ev1[0]) if _ev1[0] > 1e-9 else _ev0[2]]
-                    for m, (k, c) in _oth1.items():
-                        _subs[m] = [k, c, _subs[m][2]]
-
             for meter_name, meter in meters.items():
                 _meter_meta.setdefault(meter_name, (meter or {}).get("meta") or {})
                 if meter_name in _subs:
@@ -919,6 +910,19 @@ def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, 
                     if not ti_kwh_has_total:
                         ti_kwh += sub_kwh_grid
                     ti_cost += sub_cost
+            if _car_split:
+                _ck, _cc = _car_split
+                meter_kwh[ev_fold_meter][hh]  = _ck
+                meter_rate[ev_fold_meter][hh] = _cc / _ck
+                meter_cost[ev_fold_meter][hh] = _cc
+                summary_kwh[ev_fold_meter]   += _ck
+                summary_cost[ev_fold_meter]  += _cc
+                summary_rates[ev_fold_meter][round(_cc / _ck, 4)] += _ck
+                _meter_meta.setdefault(ev_fold_meter, {"sub_meter": True, "meter_type": "ev_charger"})
+                meter_display_name.setdefault(ev_fold_meter, ev_label or "EV")
+                if not ti_kwh_has_total:
+                    ti_kwh += _ck
+                ti_cost += _cc
 
             slot_ti_kwh[hh]  = ti_kwh
             slot_ti_cost[hh] = ti_cost

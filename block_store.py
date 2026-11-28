@@ -240,6 +240,12 @@ CREATE TABLE IF NOT EXISTS blocks (
     -- ── device sensors design §7: the sensor entry that recorded a live block's channel
     imp_sensor_id       INTEGER,                    -- FK → device_sensors.id (NULL: imported, rebuilt, no sensor)
     exp_sensor_id       INTEGER,
+    -- ── the car's share stored design §3.1 (28 Nov 2026): a device's share in Octopus's view, the
+    -- car at Octopus's figure — written by settle() on a half-hour Octopus has split, with an EV
+    -- meter; NULL elsewhere (read as the stored share, the charger's view)
+    imp_kwh_grid_oct    REAL,
+    imp_cost_oct        REAL,
+    imp_cost_exc_oct    REAL,
     FOREIGN KEY (config_period_id) REFERENCES config_periods(id),
     UNIQUE (block_start, meter_id)
 );
@@ -1580,6 +1586,10 @@ class BlockStore:
             # ── device sensors design §7: the entry that recorded a live block (19 Oct 2026)
             ("imp_sensor_id",      "blocks",        "INTEGER",                    _b_cols),
             ("exp_sensor_id",      "blocks",        "INTEGER",                    _b_cols),
+            # ── the car's share stored design §3.1 (28 Nov 2026): Octopus's view of a device
+            ("imp_kwh_grid_oct",   "blocks",        "REAL",                       _b_cols),
+            ("imp_cost_oct",       "blocks",        "REAL",                       _b_cols),
+            ("imp_cost_exc_oct",   "blocks",        "REAL",                       _b_cols),
             # (4.2's ex-VAT rate/standing/provenance and 4.3's BL-9 EV-split columns were
             # dropped in step 5, 10 Oct 2026: derived where read / the EV segments.)
             ("carbon_gco2_min",  "power_history",   "REAL",              _ph_cols),
@@ -5221,7 +5231,7 @@ class BlockStore:
         subs: dict = {}
         for r in self._conn.execute(
                 "SELECT b.block_start, b.meter_id, b.imp_kwh, b.imp_kwh_grid, b.imp_rate, b.imp_cost, "
-                "       m.meter_type "
+                "       b.imp_kwh_grid_oct, b.imp_cost_oct, m.meter_type "
                 "FROM blocks b JOIN meters m ON m.meter_id = b.meter_id "
                 "     AND m.config_period_id = b.config_period_id "
                 "WHERE m.is_sub_meter = 1 AND m.parent_meter_id = ? "
@@ -7536,6 +7546,7 @@ class BlockStore:
                        b.exp_read_start, b.exp_read_end,
                        b.standing_charge, b.carbon_g, b.carbon_intensity_g, b.interpolated,
                        b.rate_corrected,
+                       b.imp_kwh_grid_oct, b.imp_cost_oct, b.imp_cost_exc_oct,
                        m.is_sub_meter, m.parent_meter_id, m.device_label,
                        m.inverter_possible, m.meter_type,
                        cp.billing_day, cp.block_minutes, cp.timezone,
@@ -7566,6 +7577,7 @@ class BlockStore:
              r_exp_read_start, r_exp_read_end,
              r_standing_charge, r_carbon_g, r_carbon_intensity_g, r_interpolated,
              r_rate_corrected,
+             r_kwh_grid_oct, r_cost_oct, r_cost_exc_oct,
              r_is_sub_meter, r_parent_meter_id, r_device_label,
              r_inverter_possible, r_meter_type,
              r_billing_day, r_block_minutes, r_timezone,
@@ -7622,6 +7634,14 @@ class BlockStore:
             # standing charge's ex-VAT and exc_source are derived where read, not carried.
             if r_imp_cost_exc is not None:
                 imp_channel["cost_exc"] = float(r_imp_cost_exc)
+            # The car's share stored design §3.3: a device's share in Octopus's view, where settle()
+            # wrote one (a half-hour Octopus has split, with an EV meter) — the day chart reads it
+            # with the EV Split on; nothing else here does.
+            if r_kwh_grid_oct is not None:
+                imp_channel["kwh_grid_oct"] = float(r_kwh_grid_oct)
+                imp_channel["cost_oct"] = float(r_cost_oct or 0.0)
+                if r_cost_exc_oct is not None:
+                    imp_channel["cost_exc_oct"] = float(r_cost_exc_oct)
             # BL-9: the IOG house/EV split is read from the segments attached below (5c).
 
             exp_channel = {
@@ -8228,7 +8248,11 @@ class BlockStore:
             "       ROUND(COALESCE(SUM(exp_kwh), 0), 3) AS ek, ROUND(COALESCE(SUM(exp_cost), 0), 2) AS ec, "
             "       ROUND(COALESCE(SUM(carbon_g), 0), 0) AS cg, "
             "       ROUND(COALESCE(SUM(imp_cost_exc), 0), 4) AS xx, ROUND(COALESCE(SUM(imp_kwh_grid), 0), 4) AS xg, "
-            "       ROUND(COALESCE(SUM(standing_charge), 0), 4) AS xs "
+            "       ROUND(COALESCE(SUM(standing_charge), 0), 4) AS xs, "
+            # Octopus's view of the devices (the car's share stored design): the sweep fills it
+            # without moving anything else
+            "       ROUND(COALESCE(SUM(imp_kwh_grid_oct), 0), 4) AS xo, "
+            "       ROUND(COALESCE(SUM(imp_cost_oct), 0), 4) AS xp "
             # NOT INDEXED: the window is nearly every row, and walking the block_start index
             # with a row lookup each is far slower than one scan (0.28 s vs ~0.05 s, 138k).
             "FROM blocks NOT INDEXED WHERE block_start < ?", (before_utc,)).fetchone()
@@ -8249,9 +8273,10 @@ class BlockStore:
         standing}}} — the device flag from the ACTIVE config period, kWh grid-attributed
         (`COALESCE(imp_kwh_grid, imp_kwh)`), the standing charge the day's earliest
         non-zero one; meters with no row in the active period are left out, as the card
-        always left them. `ev`: {day: {kwh, cost}} — the hybrid EV (#468): the main
-        meter's EV split (ev_split: its EV segments) wherever it has one, else the physical EV
-        meter's grid kWh (`ev_meter_id`, None for an account without one). `direct`:
+        always left them; a device in Octopus's view where settle() wrote one (the car's share
+        stored design §3.3 — the card has no switch). `ev`: {day: {kwh, cost}} — the car: the EV
+        meter's row (`ev_meter_id`, None for an account without one) where it has one, in the same
+        view; else the main's EV split (ev_split: its EV segments). `direct`:
         {day: {kwh, cost}} — the Direct import, direct_import's rule on each half-hour over the
         card's devices (every other sub-meter, and the hybrid EV in the EV meter's place).
         Unrounded, so a window's sum is the card's to the last digit. Two queries over the
@@ -8284,8 +8309,12 @@ class BlockStore:
         for r in self._conn.execute(
                 cte +
                 "SELECT d.day AS day, b.meter_id, m.is_sub_meter AS is_sub, "
-                "       COALESCE(SUM(COALESCE(b.imp_kwh_grid, b.imp_kwh)), 0) AS grid_kwh, "
-                "       COALESCE(SUM(b.imp_cost), 0) AS imp_cost, "
+                # a device in Octopus's view where settle() wrote one (the car's share stored
+                # design §3.3: the card has no switch, so it is the switch on); a main has none
+                "       COALESCE(SUM(COALESCE(b.imp_kwh_grid_oct, b.imp_kwh_grid, b.imp_kwh)), 0) "
+                "         AS grid_kwh, "
+                "       COALESCE(SUM(CASE WHEN b.imp_kwh_grid_oct IS NOT NULL THEN b.imp_cost_oct "
+                "                         ELSE b.imp_cost END), 0) AS imp_cost, "
                 "       COALESCE(SUM(b.exp_kwh), 0) AS exp_kwh, "
                 "       COALESCE(SUM(b.exp_cost), 0) AS exp_cost, "
                 "       COALESCE((SELECT b2.standing_charge FROM blocks b2 "
@@ -8300,15 +8329,20 @@ class BlockStore:
                 "is_sub": bool(r["is_sub"]), "grid_kwh": float(r["grid_kwh"]),
                 "imp_cost": float(r["imp_cost"]), "exp_kwh": float(r["exp_kwh"]),
                 "exp_cost": float(r["exp_cost"]), "standing": float(r["standing"])}
-        # The hybrid EV, and the Direct import by direct_import's per-half-hour rule over the
-        # card's devices: every other sub-meter, plus the hybrid EV in the EV meter's place.
+        # The car, and the Direct import by direct_import's per-half-hour rule over the card's
+        # devices: every other sub-meter, plus the car in the EV meter's place. The car is the EV
+        # meter's row where it has one — in Octopus's view where settle() wrote it, else the
+        # charger's (the car's share stored design §3.3) — and the main's EV split (ev_split: its EV
+        # segments) where it has none: an account with no EV meter, or a half-hour before it.
         ev, direct = {}, {}
-        # The split is ev_split's: the main's EV segments (step 5, 8 Oct 2026), joined once.
         _sk, _sc = _evsplit.joined_kwh("m"), _evsplit.joined_cost("m")
-        ev_k = ("CASE WHEN " + _sk + " IS NOT NULL THEN " + _sk + " "
-                "     ELSE COALESCE(s.imp_kwh_grid, s.imp_kwh, 0) END")
-        ev_c = ("CASE WHEN " + _sk + " IS NOT NULL THEN COALESCE(" + _sc + ", 0) "
-                "     ELSE COALESCE(s.imp_cost, 0) END")
+        ev_k = ("CASE WHEN s.block_start IS NOT NULL "
+                "     THEN COALESCE(s.imp_kwh_grid_oct, s.imp_kwh_grid, s.imp_kwh, 0) "
+                "     ELSE COALESCE(" + _sk + ", 0) END")
+        ev_c = ("CASE WHEN s.block_start IS NOT NULL "
+                "     THEN COALESCE(CASE WHEN s.imp_kwh_grid_oct IS NOT NULL THEN s.imp_cost_oct "
+                "                        ELSE s.imp_cost END, 0) "
+                "     ELSE COALESCE(" + _sc + ", 0) END")
         dev_k, dev_c = "COALESCE(o.k, 0) + " + ev_k, "COALESCE(o.c, 0) + " + ev_c
         for r in self._conn.execute(
                 cte +
@@ -8324,8 +8358,9 @@ class BlockStore:
                 "LEFT JOIN blocks s ON s.block_start = m.block_start AND s.meter_id = ? "
                 + _evsplit.sql_join() + " ON _g.block_start = m.block_start AND _g.meter_id = m.meter_id "
                 "LEFT JOIN (SELECT b.block_start, "
-                "                  SUM(COALESCE(b.imp_kwh_grid, b.imp_kwh, 0)) AS k, "
-                "                  SUM(COALESCE(b.imp_cost, 0)) AS c "
+                "                  SUM(COALESCE(b.imp_kwh_grid_oct, b.imp_kwh_grid, b.imp_kwh, 0)) AS k, "
+                "                  SUM(COALESCE(CASE WHEN b.imp_kwh_grid_oct IS NOT NULL "
+                "                               THEN b.imp_cost_oct ELSE b.imp_cost END, 0)) AS c "
                 "           FROM blocks b JOIN meters sm ON sm.meter_id = b.meter_id "
                 "                AND sm.config_period_id = (" + active + ") AND sm.is_sub_meter = 1 "
                 "           WHERE b.block_start >= ? AND b.block_start < ? "
@@ -8377,6 +8412,10 @@ class BlockStore:
             "       ROUND(COALESCE(SUM(b.imp_cost_exc), 0), 4) AS xx, "
             "       ROUND(COALESCE(SUM(b.imp_kwh_grid), 0), 4) AS xg, "
             "       ROUND(COALESCE(SUM(b.standing_charge), 0), 4) AS xs, "
+            # Octopus's view of the devices (the car's share stored design): the settle sweep fills
+            # it without moving anything else, so a day kept in the browser would not redraw
+            "       ROUND(COALESCE(SUM(b.imp_kwh_grid_oct), 0), 4) AS xo, "
+            "       ROUND(COALESCE(SUM(b.imp_cost_oct), 0), 4) AS xp, "
             # The settlement state (18 Oct 2026, the Pi): a bill applied where it agrees with
             # EMT's estimate moves the cost by under a penny, but turns the half-hour settled —
             # amber to green on the heatmap — and that moved nothing here, so nothing redrew.
@@ -8405,10 +8444,11 @@ class BlockStore:
         bill = {r["day"]: "%s:%s:%s" % (r["n"], r["c"], r["e"]) for r in bills}
         # Not the stored remainder (step 5, 8 Oct 2026): no surface reads it, and the main's import
         # and the grid shares it was derived from (ik, xg) are already here.
-        return {r["day"]: "%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s" % (
+        return {r["day"]: "%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s" % (
                     r["n"], r["newest"] or "", r["ik"], r["ic"],
                     r["ek"], r["ec"], r["cg"], r["xx"], r["xg"],
-                    r["xs"], seg.get(r["day"], "0"), r["st"], r["rc"], bill.get(r["day"], "0"))
+                    r["xs"], seg.get(r["day"], "0"), r["st"], r["rc"], bill.get(r["day"], "0"),
+                    r["xo"], r["xp"])
                 for r in rows}
 
     def get_block_bounds(self, meter_id: str = "electricity_main") -> dict:
@@ -8499,7 +8539,7 @@ class BlockStore:
 
     def apply_measured_to_main(self, block_start: str, *, rate, cost, cost_exc,
                                meter_id: str = "electricity_main", segments=None, devices=None,
-                               replace_correction: bool = False) -> int:
+                               replace_correction: bool = False, devices_oct=None) -> int:
         """Stamp Octopus's billed figure onto a main block. Returns rows changed.
 
         **Keyword-only after `block_start`, deliberately.** Three values, of
@@ -8529,10 +8569,12 @@ class BlockStore:
         """
         return self._write_half_hour(block_start, rate=rate, cost=cost, cost_exc=cost_exc,
                                      meter_id=meter_id, segments=segments, devices=devices,
-                                     stamp="settled", replace_correction=replace_correction)
+                                     stamp="settled", replace_correction=replace_correction,
+                                     devices_oct=devices_oct)
 
     def write_predicted(self, block_start: str, *, rate, cost, cost_exc,
-                        meter_id: str = "electricity_main", segments=None, devices=None) -> int:
+                        meter_id: str = "electricity_main", segments=None, devices=None,
+                        devices_oct=None) -> int:
         """settle()'s answer for a half-hour no bill has settled — EMT's prediction, or a published
         tariff's clock — written as `apply_measured_to_main` writes a bill's: the main, its segments
         and its devices in one transaction (engine step 4c: the carve's and the reconcile's write).
@@ -8540,12 +8582,15 @@ class BlockStore:
         corrected block is never written (its correction is the user's)."""
         return self._write_half_hour(block_start, rate=rate, cost=cost, cost_exc=cost_exc,
                                      meter_id=meter_id, segments=segments, devices=devices,
-                                     stamp=None, skip_corrected=True)
+                                     stamp=None, skip_corrected=True, devices_oct=devices_oct)
 
     def _write_half_hour(self, block_start, *, rate, cost, cost_exc, meter_id, segments, devices,
-                         stamp, replace_correction=False, skip_corrected=False) -> int:
+                         stamp, replace_correction=False, skip_corrected=False,
+                         devices_oct=None) -> int:
         """The one write of a settled half-hour: the main row, then its segments and devices, in one
-        transaction. `stamp` sets rate_source; None leaves it."""
+        transaction. `stamp` sets rate_source; None leaves it. `devices_oct` (the car's share stored
+        design §3): {meter_id: (grid kWh, £, ex-VAT £)}, Octopus's view of the devices; a device not
+        in it has none (NULL), so a half-hour Octopus has not split reads as the stored share."""
         with self._tx():
             cur = self._conn.execute(
                 "UPDATE blocks SET imp_rate = ?, imp_cost = ?, imp_cost_exc = ?"
@@ -8565,6 +8610,12 @@ class BlockStore:
                     "UPDATE blocks SET imp_kwh_grid = ?, imp_rate = ?, imp_cost = ?, imp_cost_exc = ? "
                     "WHERE block_start = ? AND meter_id = ?",
                     [(k, r, c, ce, block_start, mid) for (mid, k, r, c, ce) in devices])
+                oct_ = devices_oct or {}
+                self._conn.executemany(
+                    "UPDATE blocks SET imp_kwh_grid_oct = ?, imp_cost_oct = ?, imp_cost_exc_oct = ? "
+                    "WHERE block_start = ? AND meter_id = ?",
+                    [tuple(oct_.get(mid) or (None, None, None)) + (block_start, mid)
+                     for (mid, _k, _r, _c, _ce) in devices])
         return cur.rowcount
 
     def get_reconcile_candidates(self, before_iso: str,
