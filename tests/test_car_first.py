@@ -127,6 +127,32 @@ class OctopusSplit(unittest.TestCase):
         self.assertNotIn("electricity_main", self.br)
 
 
+class TheOverview(unittest.TestCase):
+    """The Overview card has no switch: it shows the car as the switch on does, the battery cut to
+    what the car leaves, so its rows add up to its Total Import (28 Nov 2026; the battery kept its
+    2.08 beside Octopus's 1.98, 0.06 kWh over the meter). Fails on the parent."""
+
+    def _live(self, stated):
+        st = _store(stated)
+        return st.get_day_live_rollups(A, B, "UTC", "ev_charger")
+
+    def test_the_battery_is_cut(self):
+        live = self._live(True)
+        day = A[:10]
+        self.assertEqual((round(live["ev"][day]["kwh"], 4), round(live["ev"][day]["cost"], 4)), (1.98, 0.099))
+        bat = live["meters"][day]["house_battery"]
+        self.assertEqual((round(bat["grid_kwh"], 4), round(bat["imp_cost"], 4)), (2.02, 0.101))
+        self.assertEqual(round(live["direct"][day]["kwh"], 4), 0.0)
+        self.assertEqual(live["meters"][day]["electricity_main"]["grid_kwh"], MAIN)
+
+    def test_GUARD_before_octopus_splits_the_charger_stands(self):
+        live = self._live(False)
+        day = A[:10]
+        self.assertEqual(round(live["ev"][day]["kwh"], 4), CHARGER)
+        self.assertEqual(round(live["meters"][day]["house_battery"]["grid_kwh"], 4), BATTERY)
+        self.assertEqual(round(live["direct"][day]["kwh"], 4), 0.02)
+
+
 class ChargersMeter(unittest.TestCase):
 
     @classmethod

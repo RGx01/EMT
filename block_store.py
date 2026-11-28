@@ -8250,8 +8250,12 @@ class BlockStore:
         (`COALESCE(imp_kwh_grid, imp_kwh)`), the standing charge the day's earliest
         non-zero one; meters with no row in the active period are left out, as the card
         always left them. `ev`: {day: {kwh, cost}} — the hybrid EV (#468): the main
-        meter's EV split (ev_split: its EV segments) wherever it has one, else the physical EV
-        meter's grid kWh (`ev_meter_id`, None for an account without one). `direct`:
+        meter's EV split (ev_split: its EV segments) where Octopus has split the half-hour or the
+        charger has no block, else the physical EV meter's grid kWh (`ev_meter_id`, None for an
+        account without one) — car_first, 28 Nov 2026: the charts' rule with the EV Split on.
+        Where the car and the other devices claim more than a half-hour's import, the other
+        devices' `grid_kwh` and `imp_cost` are cut in proportion to what the car leaves, as on the
+        charts (`car_first.fold`), so the card's rows add up to its Total Import. `direct`:
         {day: {kwh, cost}} — the Direct import, direct_import's rule on each half-hour over the
         card's devices (every other sub-meter, and the hybrid EV in the EV meter's place).
         Unrounded, so a window's sum is the card's to the last digit. Two queries over the
@@ -8280,12 +8284,58 @@ class BlockStore:
         params = [x for day in days for x in day]
         active = ("SELECT id FROM config_periods "
                   "WHERE effective_to IS NULL ORDER BY effective_from DESC LIMIT 1")
+        # Each half-hour once (`hb`): the main's kWh and £, the hybrid car, and every other device's
+        # grid share summed. The car is the main's EV split where Octopus has split the half-hour
+        # (its breakdown held: slots_with_bill_split) or the charger has no block; else the
+        # charger's reading — car_first, 28 Nov 2026: before Octopus splits it, the segments are
+        # EMT's dispatch estimate.
+        _sk, _sc = _evsplit.joined_kwh("m"), _evsplit.joined_cost("m")
+        _use = ("(" + _sk + " IS NOT NULL AND (s.block_start IS NULL OR EXISTS ("
+                "SELECT 1 FROM measured_cost mc WHERE mc.slot_start = m.block_start "
+                "AND mc.direction = 'CONSUMPTION' AND mc.ev_kwh IS NOT NULL)))")
+        hb = ("hb AS (SELECT m.block_start AS bs, "
+              "  COALESCE(m.imp_kwh_grid, m.imp_kwh, 0) AS mk, COALESCE(m.imp_cost, 0) AS mc, "
+              "  CASE WHEN " + _use + " THEN " + _sk + " "
+              "       ELSE COALESCE(s.imp_kwh_grid, s.imp_kwh, 0) END AS ek, "
+              "  CASE WHEN " + _use + " THEN COALESCE(" + _sc + ", 0) "
+              "       ELSE COALESCE(s.imp_cost, 0) END AS ec, "
+              "  COALESCE(o.k, 0) AS ok, COALESCE(o.c, 0) AS oc, "
+              "  CASE WHEN " + _use + " THEN 1 ELSE 0 END AS oct, "
+              "  COALESCE(s.imp_kwh_grid, s.imp_kwh, 0) AS ck "
+              "FROM blocks m "
+              "LEFT JOIN blocks s ON s.block_start = m.block_start AND s.meter_id = ? "
+              + _evsplit.sql_join() + " ON _g.block_start = m.block_start AND _g.meter_id = m.meter_id "
+              "LEFT JOIN (SELECT b.block_start, "
+              "                  SUM(COALESCE(b.imp_kwh_grid, b.imp_kwh, 0)) AS k, "
+              "                  SUM(COALESCE(b.imp_cost, 0)) AS c "
+              "           FROM blocks b JOIN meters sm ON sm.meter_id = b.meter_id "
+              "                AND sm.config_period_id = (" + active + ") AND sm.is_sub_meter = 1 "
+              "           WHERE b.block_start >= ? AND b.block_start < ? "
+              "             AND (? IS NULL OR b.meter_id != ?) "
+              "           GROUP BY b.block_start) o ON o.block_start = m.block_start "
+              "WHERE m.meter_id = 'electricity_main' AND m.block_start >= ? AND m.block_start < ?), "
+              # car_first.fold's rule, per half-hour, where the car is Octopus's: what it gains on
+              # the charger's stored share (`gain`) comes out of the Direct import there is
+              # (`room`), then out of the other devices (a battery charging beside the car, the two
+              # meters overlapping), cut in proportion, their £ with them (`f`); where even their
+              # whole shares are not room enough, the car has what is left (`g`). Devices that claim
+              # more than the import with no car's gain behind it keep their figures, as everywhere.
+              "hn AS (SELECT *, CASE WHEN oct = 1 THEN (ek - ck) - MAX(mk - ck - ok, 0.0) "
+              "                      ELSE 0.0 END AS need FROM hb), "
+              "hf AS (SELECT bs, mk, mc, ek, ec, ok, oc, "
+              "  CASE WHEN need > 1e-9 AND ok > 1e-9 THEN 1.0 - MIN(need, ok) / ok ELSE 1.0 END AS f, "
+              "  CASE WHEN need - ok > 1e-9 AND ek > 1e-12 THEN (ek - (need - ok)) / ek "
+              "       ELSE 1.0 END AS g "
+              "FROM hn) ")
+        lo_s, hi_s = days[0][1], days[-1][2]
+        hb_params = [ev_meter_id, lo_s, hi_s, lo_s, hi_s, ev_meter_id, ev_meter_id, lo_s, hi_s]
+        cte_hb = cte + ", " + hb
         meters = {}
         for r in self._conn.execute(
-                cte +
+                cte_hb +
                 "SELECT d.day AS day, b.meter_id, m.is_sub_meter AS is_sub, "
-                "       COALESCE(SUM(COALESCE(b.imp_kwh_grid, b.imp_kwh)), 0) AS grid_kwh, "
-                "       COALESCE(SUM(b.imp_cost), 0) AS imp_cost, "
+                "       COALESCE(SUM(COALESCE(b.imp_kwh_grid, b.imp_kwh) * COALESCE(_hf.f, 1.0)), 0) AS grid_kwh, "
+                "       COALESCE(SUM(b.imp_cost * COALESCE(_hf.f, 1.0)), 0) AS imp_cost, "
                 "       COALESCE(SUM(b.exp_kwh), 0) AS exp_kwh, "
                 "       COALESCE(SUM(b.exp_cost), 0) AS exp_cost, "
                 "       COALESCE((SELECT b2.standing_charge FROM blocks b2 "
@@ -8295,52 +8345,28 @@ class BlockStore:
                 "                 ORDER BY b2.block_start LIMIT 1), 0) AS standing "
                 "FROM d JOIN blocks b ON b.block_start >= d.s AND b.block_start < d.e "
                 "JOIN meters m ON m.meter_id = b.meter_id AND m.config_period_id = (" + active + ") "
-                "GROUP BY d.day, b.meter_id", params).fetchall():
+                # the cut applies to the other devices only: the main, and the EV meter (whose
+                # row the card replaces with the hybrid car), keep 1
+                "LEFT JOIN (SELECT bs, f FROM hf) _hf ON _hf.bs = b.block_start "
+                "  AND m.is_sub_meter = 1 AND (? IS NULL OR b.meter_id != ?) "
+                "GROUP BY d.day, b.meter_id", params + hb_params + [ev_meter_id, ev_meter_id]).fetchall():
             meters.setdefault(r["day"], {})[r["meter_id"]] = {
                 "is_sub": bool(r["is_sub"]), "grid_kwh": float(r["grid_kwh"]),
                 "imp_cost": float(r["imp_cost"]), "exp_kwh": float(r["exp_kwh"]),
                 "exp_cost": float(r["exp_cost"]), "standing": float(r["standing"])}
-        # The hybrid EV, and the Direct import by direct_import's per-half-hour rule over the
-        # card's devices: every other sub-meter, plus the hybrid EV in the EV meter's place.
+        # The hybrid car, and the Direct import by direct_import's per-half-hour rule over the
+        # card's devices: every other sub-meter (cut, `f`), plus the hybrid car (`g`).
         ev, direct = {}, {}
-        # The split is ev_split's: the main's EV segments (step 5, 8 Oct 2026), joined once.
-        _sk, _sc = _evsplit.joined_kwh("m"), _evsplit.joined_cost("m")
-        # car_first (28 Nov 2026): the split stands over the charger only where Octopus has split
-        # the half-hour (its breakdown held: slots_with_bill_split); before then the segments are
-        # EMT's dispatch estimate, and the charger's reading stands — as on the charts and Usage
-        # Stats with the EV Split on.
-        _use = ("(" + _sk + " IS NOT NULL AND (s.block_start IS NULL OR EXISTS ("
-                "SELECT 1 FROM measured_cost mc WHERE mc.slot_start = m.block_start "
-                "AND mc.direction = 'CONSUMPTION' AND mc.ev_kwh IS NOT NULL)))")
-        ev_k = ("CASE WHEN " + _use + " THEN " + _sk + " "
-                "     ELSE COALESCE(s.imp_kwh_grid, s.imp_kwh, 0) END")
-        ev_c = ("CASE WHEN " + _use + " THEN COALESCE(" + _sc + ", 0) "
-                "     ELSE COALESCE(s.imp_cost, 0) END")
-        dev_k, dev_c = "COALESCE(o.k, 0) + " + ev_k, "COALESCE(o.c, 0) + " + ev_c
+        dev_k, dev_c = "hf.ok * hf.f + hf.ek * hf.g", "hf.oc * hf.f + hf.ec * hf.g"
         for r in self._conn.execute(
-                cte +
+                cte_hb +
                 "SELECT d.day AS day, "
-                "       COALESCE(SUM(" + ev_k + "), 0) AS kwh, "
-                "       COALESCE(SUM(" + ev_c + "), 0) AS cost, "
-                "       COALESCE(SUM(" + _direct.sql_kwh(
-                    "COALESCE(m.imp_kwh_grid, m.imp_kwh, 0)", dev_k) + "), 0) AS direct_kwh, "
-                "       COALESCE(SUM(" + _direct.sql_cost(
-                    "COALESCE(m.imp_cost, 0)", dev_c) + "), 0) AS direct_cost "
-                "FROM d JOIN blocks m ON m.block_start >= d.s AND m.block_start < d.e "
-                "                    AND m.meter_id = 'electricity_main' "
-                "LEFT JOIN blocks s ON s.block_start = m.block_start AND s.meter_id = ? "
-                + _evsplit.sql_join() + " ON _g.block_start = m.block_start AND _g.meter_id = m.meter_id "
-                "LEFT JOIN (SELECT b.block_start, "
-                "                  SUM(COALESCE(b.imp_kwh_grid, b.imp_kwh, 0)) AS k, "
-                "                  SUM(COALESCE(b.imp_cost, 0)) AS c "
-                "           FROM blocks b JOIN meters sm ON sm.meter_id = b.meter_id "
-                "                AND sm.config_period_id = (" + active + ") AND sm.is_sub_meter = 1 "
-                "           WHERE b.block_start >= ? AND b.block_start < ? "
-                "             AND (? IS NULL OR b.meter_id != ?) "
-                "           GROUP BY b.block_start) o ON o.block_start = m.block_start "
-                "GROUP BY d.day",
-                params + [ev_meter_id, days[0][1], days[-1][2],
-                          days[0][1], days[-1][2], ev_meter_id, ev_meter_id]).fetchall():
+                "       COALESCE(SUM(hf.ek * hf.g), 0) AS kwh, "
+                "       COALESCE(SUM(hf.ec * hf.g), 0) AS cost, "
+                "       COALESCE(SUM(" + _direct.sql_kwh("hf.mk", dev_k) + "), 0) AS direct_kwh, "
+                "       COALESCE(SUM(" + _direct.sql_cost("hf.mc", dev_c) + "), 0) AS direct_cost "
+                "FROM d JOIN hf ON hf.bs >= d.s AND hf.bs < d.e "
+                "GROUP BY d.day", params + hb_params).fetchall():
             ev[r["day"]] = {"kwh": float(r["kwh"]), "cost": float(r["cost"])}
             direct[r["day"]] = {"kwh": float(r["direct_kwh"]), "cost": float(r["direct_cost"])}
         return {"meters": meters, "ev": ev, "direct": direct}

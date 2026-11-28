@@ -179,7 +179,8 @@ charger set up:
   wherever Octopus has split the half-hour (`BlockStore.slots_with_bill_split`: its breakdown is held).
   Before then the segments are EMT's own dispatch estimate, and the charger's reading stands, so the choice
   moves nothing on today's half-hours (28 Nov 2026). The Overview card's EV and Insights, which have no
-  switch, follow the same rule (`get_day_live_rollups`, `_aggregate_usage`). What it
+  switch, follow the same rule (`get_day_live_rollups`, `_aggregate_usage`); the Overview cuts the
+  other devices as the charts do, in SQL, so its rows add up to its Total Import. What it
   gains on the charger's reading comes out of Direct import, then — where the battery and the car together
   claim more than the import, the two meters overlapping by a few hundredths of a kWh — out of the other
   devices, clipped in proportion at their own price (`car_first.fold`). Until 28 Nov 2026 the car was cut
