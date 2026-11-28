@@ -8,7 +8,7 @@ internal name for everything before the first public release and never appears i
 ## [Unreleased]
 
 - **The car on the charts: Octopus's split or your charger's meter.** With an EV charger set up, Billing's
-  day charts and Usage Stats now have an **EV Split** switch. On (the default), a half-hour Octopus has
+  day charts and Usage Stats now have an **EV Split** switch, which redraws the page in place. On (the default), a half-hour Octopus has
   split shows the car as Octopus split it, as the bill card and EMT-Lite do; until Octopus splits it (today,
   and usually yesterday) it shows your charger's reading. Where your battery charged from the grid while the
   car did, Octopus's car and the battery's meter can claim a few hundredths of a kWh more than the
