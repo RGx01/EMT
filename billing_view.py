@@ -20,6 +20,7 @@ tests/test_billing_view.py holds it.
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
+import car_first as _car_first
 import bill_card as _card
 import energy_charts as _ec
 
@@ -247,6 +248,9 @@ def day_billing(store, cfg, tz_name, utc_start, utc_end, car="octopus"):
     cap_from, import_schedule = rate_context()
     days_map = _ec.group_blocks_by_day(blocks, tz, block_minutes)
     ev_phys = ctx["ev_phys_id"]
+    # The half-hours Octopus has split (car_first), read once for the range, not once a day.
+    stated = (store.slots_with_bill_split(utc_start, utc_end)
+              if ev_phys and _car_first.mode(car) == _car_first.OCTOPUS else None)
     out = []
     for day in sorted(days_map, reverse=True):
         d = _ec.day_chart_data(
@@ -255,7 +259,7 @@ def day_billing(store, cfg, tz_name, utc_start, utc_end, car="octopus"):
             bill_rounding=ctx["bill_rounding"], fallback_vat=_ec.vat_at(ctx, day),
             ev_fold_meter=ev_phys, ev_label=("EV" if ev_phys else None),
             cap_from=cap_from, import_schedule=import_schedule, store=store,
-            timezone_name=tz_name, rate_dashed=ctx["meter_rate_dashed"], car=car)
+            timezone_name=tz_name, rate_dashed=ctx["meter_rate_dashed"], car=car, stated=stated)
         out.append({"day": day, "chart": d["chart"], "panel": d["panel"],
                     "panel_lines": _card.panel_lines(d["panel"], currency)})
     return {"days": out,

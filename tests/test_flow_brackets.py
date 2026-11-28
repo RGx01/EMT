@@ -237,6 +237,8 @@ class TheHybridEV(unittest.TestCase):
         # Octopus split this half-hour: the car 1.0 kWh at 7p; the charger read 1.3
         _main(self.st, "2026-09-10T01:00:00", [(1.0, 0.07, "ev"), (0.5, 0.28, "house")])
         _block(self.st, "2026-09-10T01:00:00", "ev_charger", 1.3, 0.07)
+        self.st.upsert_measured_breakdown("2026-09-10T01:00:00", home_kwh=0.5, home_rate=0.28,
+                                          ev_kwh=1.0, ev_rate=0.07)
         # no split: the charger's reading stands
         _main(self.st, "2026-09-10T13:00:00", [(1.5, 0.28, "house")])
         _block(self.st, "2026-09-10T13:00:00", "ev_charger", 0.4, 0.28)
@@ -250,8 +252,23 @@ class TheHybridEV(unittest.TestCase):
         self.assertAlmostEqual(t["electricity_main"][11][0], 0.5 + 1.5 - 0.4 - 0.2)
 
     def test_it_sums_to_the_devices_view(self):
-        t = _totals(uv.day_brackets(self.st, TZ, *ALL)["rows"])
-        rows = uv.day_stats(self.st, _cfg(devices=self.DEVICES), TZ, *ALL)["rows"]
+        self._sums()
+
+    def test_it_sums_on_the_chargers_meter(self):
+        """The charger's 1.3 kWh at 7p beside Octopus's 1.0 kWh car slice there: the house's 7p
+        bracket was floored at nothing and its 28p one kept whole, 0.3 kWh over the Devices view
+        (28 Nov 2026). Fails on the parent."""
+        self._sums("meter")
+
+    def test_GUARD_it_sums_before_octopus_splits(self):
+        """Octopus's split chosen, but not in yet: the charger stands, as on its meter (GUARD: the
+        parent agreed too, on the dispatch estimate; test_car_first.NotYetSplit discriminates)."""
+        self.st._conn.execute("DELETE FROM measured_cost")
+        self._sums()
+
+    def _sums(self, car="octopus"):
+        t = _totals(uv.day_brackets(self.st, TZ, *ALL, car)["rows"])
+        rows = uv.day_stats(self.st, _cfg(devices=self.DEVICES), TZ, *ALL, car)["rows"]
         for s in ("ev_charger", "electricity_main", "house_battery"):
             with self.subTest(series=s):
                 self.assertAlmostEqual(_sum(t, s, 0), sum(r["meters"][s]["imp_kwh"] for r in rows), places=3)

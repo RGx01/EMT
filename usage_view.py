@@ -376,7 +376,7 @@ def _dispatch_ev_split_by_bucket(main_by_slot, ev_by_slot, bucket_fn,
     return out
 
 
-def _hybrid_ev_by_block(main_ev_by_block, phys_ev_by_block=None, car=_car_first.OCTOPUS):
+def _hybrid_ev_by_block(main_ev_by_block, phys_ev_by_block=None, car=_car_first.OCTOPUS, stated=None):
     """Single source of truth for the EV of a block, HYBRID across the dispatch seam —
     shared by every surface (charts/spiral, Usage Stats, usage + carbon insights) so they
     can never disagree. Per block:
@@ -396,11 +396,15 @@ def _hybrid_ev_by_block(main_ev_by_block, phys_ev_by_block=None, car=_car_first.
     meter this returns {} and every caller stays byte-identical (the standing guard).
 
     `car` (car_first, 28 Nov 2026): on the charger's meter, a block the charger recorded is its
-    reading, split or no split; the split stands only where the charger has no block."""
+    reading, split or no split; the split stands only where the charger has no block. On Octopus's
+    split, `stated` (the half-hours Octopus has split, `slots_with_bill_split`) bounds it: until
+    Octopus's split is in, the EV segments are EMT's own dispatch estimate, and the charger's reading
+    stands, as it does on the charger's meter (28 Nov 2026: today's figures moved with the choice).
+    `stated` None: every split stands, as before."""
     phys = phys_ev_by_block or {}
     out: dict = {}
     for _bs in (set(main_ev_by_block) | set(phys)):
-        if car == _car_first.METER and _bs in phys:
+        if _bs in phys and (car == _car_first.METER or (stated is not None and _bs not in stated)):
             _p = phys[_bs]
             if float(_p[0] or 0.0) > 1e-9:
                 out[_bs] = {"kwh": float(_p[0]), "cost": float(_p[1] or 0.0), "source": "recorded"}
@@ -733,7 +737,8 @@ def _apply_ev(store, cfg, raw, rows, meters, utc_start, utc_end, bucket_of, key_
                                                   float(rr["imp_cost"] or 0.0))
                 elif not rr["is_sub_meter"]:
                     main_ev[rr["block_start"]] = (rr["ev_kwh"], rr["ev_cost"])
-            hyb_slot = _hybrid_ev_by_block(main_ev, phys_ev, car)
+            hyb_slot = _hybrid_ev_by_block(main_ev, phys_ev, car,
+                                           store.slots_with_bill_split(utc_start, utc_end))
         except Exception:
             hyb_slot = {}
         if per_slot:
@@ -1110,13 +1115,15 @@ def _rate_brackets(store, utc_start, utc_end, bucket_of, car=_car_first.OCTOPUS)
         b = out.setdefault(bucket_of(bs), {})
         m = main.get(bs) or {}
         d = devs.get(bs) or {}
+        rest = {}
         for n, (k, cost, g) in m.items():
             _add(b.setdefault(METER_SERIES, {}), n, k, cost, g)
             dk = sum(x[n][0] for x in d.values() if n in x)
             dc = sum(x[n][1] for x in d.values() if n in x)
             dg = sum(x[n][2] for x in d.values() if n in x)
-            if k - dk > 1e-9:
-                _add(b.setdefault("electricity_main", {}), n, k - dk, cost - dc, max(0.0, g - dg))
+            rest[n] = (k - dk, cost - dc, max(0.0, g - dg))
+        for n, (k, cost, g) in _house_brackets(rest).items():
+            _add(b.setdefault("electricity_main", {}), n, k, cost, g)
         for mid, nb in d.items():
             for n, (k, cost, g) in nb.items():
                 _add(b.setdefault(mid, {}), n, k, cost, g)
@@ -1133,7 +1140,9 @@ def _hybrid_ev_brackets(store, ev_mid, ev_main, phys_ev, ev_slices, devs, car=_c
     synthetic (Octopus's split), else in one bracket at its rate. Its carbon stays the charger's, as
     the Devices view keeps it. A device the car's share clipped (car_first) is scaled down in every
     bracket by the fold's factor. The house, the meter less the devices, follows. In place on `devs`."""
-    hyb = _hybrid_ev_by_block(ev_main, phys_ev, car)
+    _keys = set(ev_main) | set(phys_ev or {})
+    hyb = _hybrid_ev_by_block(ev_main, phys_ev, car,
+                              store.slots_with_bill_split(min(_keys), max(_keys)) if _keys else set())
     for bs, mv in _hybrid_ev_slot_moves(store, ev_mid, hyb, phys_ev).items():
         for mid, (bk, bc, ak, ac) in mv.items():
             if mid in (ev_mid, "electricity_main") or bk <= 1e-9:
@@ -1164,6 +1173,28 @@ def _hybrid_ev_brackets(store, ev_mid, ev_main, phys_ev, ev_slices, devs, car=_c
             devs.setdefault(bs, {})[ev_mid] = new
         elif bs in devs:
             devs[bs].pop(ev_mid, None)
+
+
+def _house_brackets(rest):
+    """The house's brackets for one half-hour from {bracket: (meter − devices kWh, £, g)}. A bracket
+    the devices overshoot (the charger's reading at the car's rate, beside Octopus's smaller car
+    slice there) gives up its overshoot from the half-hour's other brackets, in proportion, so the
+    house is the meter less the devices over the half-hour, floored — the Devices view's figure. It
+    was floored bracket by bracket, the overshoot dropped (28 Nov 2026)."""
+    pos = {n: v for n, v in rest.items() if v[0] > 1e-9}
+    pk = sum(v[0] for v in pos.values())
+    short = -sum(v[0] for v in rest.values() if v[0] <= 1e-9)
+    if pk <= 1e-9:
+        return {}
+    if short <= 1e-9:
+        return pos
+    f = max(0.0, pk - short) / pk
+    if f <= 1e-9:
+        return {}
+    pc = sum(v[1] for v in pos.values())
+    allc = sum(v[1] for v in rest.values())
+    fc = allc / pc if abs(pc) > 1e-12 else f
+    return {n: (k * f, c * fc, g * f) for n, (k, c, g) in pos.items()}
 
 
 def _bracket_values(b):

@@ -22,26 +22,27 @@
       energy in the dispatch, which it records as it happens. The bill card's breakdown shows Octopus's split.
       <ul>
         <li><strong>With an EV charger set up as a device</strong>, the day charts and Usage Stats show the car
-          as you choose, with <strong>EV: Octopus</strong> or <strong>Charger</strong> (on Billing beside
-          <em>Show Data</em>, on Usage Stats beside the sort): one choice for both tabs, kept in this browser.
+          as you choose, with the <strong>EV Split</strong> switch (on Billing beside <em>Show Data</em>, on Usage
+          Stats beside the sort): one choice for both tabs, kept in this browser. Hover it for a reminder.
           <ul>
-            <li><strong>Octopus</strong> (the default): the car is Octopus's split, or the dispatch's, wherever
-              there is one, and matches the bill card. Where the battery charged from the grid while the car did,
+            <li><strong>On</strong> (the default): a half-hour Octopus has split shows the car as Octopus split
+              it, matching the bill card and EMT-Lite. Where the battery charged from the grid while the car did,
               Octopus's figure for the car and the battery's meter can claim a few hundredths of a kWh more than
-              the half-hour's import: the battery is cut, in proportion, to what is left.</li>
-            <li><strong>Charger</strong>: the car is what your charger's meter read, the battery what its meter
+              the half-hour's import: the battery is cut, in proportion, to what is left. A half-hour Octopus
+              hasn't split yet (today, and usually yesterday) shows the charger's reading, so the switch changes
+              nothing there.</li>
+            <li><strong>Off</strong>: the car is what your charger's meter read, the battery what its meter
               read, and Direct import the rest — the meters as EMT stores them. Half-hours the charger has no
               reading for show Octopus's split.</li>
           </ul>
-          The half-hour's import and its cost are the same either way; only how they are shared between the
-          car, the battery and the house moves. Half-hours with no split and no dispatch — a bump charge, a
-          dispatch EMT was not running for, a tariff Octopus does not split — are the charger's either way.</li>
+          The bill card always shows Octopus's split, whichever you choose. The half-hour's import and its cost
+          are the same either way; only how they are shared between the car, the battery and the house moves.</li>
         <li><strong>Without one</strong>, the car is Octopus's split, or the dispatch's; a half-hour with neither
           shows no car, its charging in the house's Direct import. Where a battery charged from the grid beside the
           car, the car is held to what the battery's meter left of the import.</li>
       </ul>
       <a href="https://emt-lite.pages.dev" target="_blank" rel="noopener">EMT-Lite</a> shows Octopus's own
-      breakdown, half-hour by half-hour, as <strong>EV: Octopus</strong> does, a half-hour Octopus hasn't split
+      breakdown, half-hour by half-hour, as <strong>EV Split</strong> on does, a half-hour Octopus hasn't split
       yet as <em>Not split yet</em>, and no car on a tariff it never splits.</li>
     <li><strong>Correcting a rate</strong> — without the supplier API, right-click a day's chart (a long
       press on a phone) to correct a half-hour's rate or the day's standing charge. With Octopus
@@ -65,8 +66,7 @@
     Usage Stats shows what you used: the meter's kWh and each half-hour's cost as EMT keeps them. It is
     not rounded the way a statement is, so on Agile its totals can sit a little above the bill card
     (<a href="{{ url_for('help_section', section='how-emt-counts') }}#kept-and-billed">why</a>). Its car
-    is the day charts' (<a href="#ev-on-the-charts">the car's share</a>, and its <strong>EV: Octopus</strong> or
-    <strong>Charger</strong>).
+    is the day charts' (<a href="#ev-on-the-charts">the car's share</a>, and its <strong>EV Split</strong> switch).
   </p>
   <p>Four views, chosen under <strong>Show</strong>:</p>
   <h3>Devices</h3>

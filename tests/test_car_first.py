@@ -44,7 +44,7 @@ RATE = 0.05
 MAIN, CHARGER, BATTERY, OCT_CAR = 4.0, 1.9, 2.08, 1.98
 
 
-def _store():
+def _store(stated=True):
     st = BlockStore(":memory:")
     st.insert_config_period(CONFIG)
     cp = st.get_current_config_period_id()
@@ -60,11 +60,14 @@ def _store():
                 "INSERT INTO blocks (block_start, block_end, meter_id, config_period_id, imp_kwh, "
                 "imp_kwh_grid, imp_rate, imp_cost, exp_kwh, exp_cost, standing_charge) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0)", (BS, BS, mid, cp, k, k, RATE, k * RATE))
+    if stated:                                            # Octopus has split the half-hour (its breakdown)
+        st.upsert_measured_breakdown(BS, home_kwh=MAIN - OCT_CAR, home_rate=RATE, ev_kwh=OCT_CAR,
+                                     ev_rate=RATE)
     return st
 
 
-def _views(car):
-    st = _store()
+def _views(car, stated=True):
+    st = _store(stated)
     cfg = st.config_from_db(st.get_current_config_period_id())
     day = bv.day_billing(st, cfg, "UTC", A, B, car)["days"][0]["chart"]["meters"]
     i = 2                                                     # 01:00
@@ -131,13 +134,30 @@ class ChargersMeter(unittest.TestCase):
         cls.chart, cls.day, cls.hh, cls.br = _views("meter")
 
     def test_the_meters_as_stored(self):
-        for got in (self.chart, self.day, self.hh):
-            with self.subTest(got=got):
-                self.assertEqual(got["ev_charger"], (1.9, 0.095))
-                self.assertEqual(got["house_battery"], (2.08, 0.104))
-                self.assertEqual(got["electricity_main"], (0.02, 0.001))
-        self.assertEqual((self.br["ev_charger"], self.br["house_battery"], self.br["electricity_main"]),
-                         (1.9, 2.08, 0.02))
+        _as_stored(self)
+
+
+class NotYetSplit(unittest.TestCase):
+    """Today's half-hours: the EV segments are EMT's dispatch estimate until Octopus splits them,
+    so Octopus's split shows the charger's reading, as the charger's meter does (28 Nov 2026, the
+    user: the choice moved today's figures). Fails on the parent: the estimate was folded in."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.chart, cls.day, cls.hh, cls.br = _views("octopus", stated=False)
+
+    def test_the_charger_stands(self):
+        _as_stored(self)
+
+
+def _as_stored(self):
+    for got in (self.chart, self.day, self.hh):
+        with self.subTest(got=got):
+            self.assertEqual(got["ev_charger"], (1.9, 0.095))
+            self.assertEqual(got["house_battery"], (2.08, 0.104))
+            self.assertEqual(got["electricity_main"], (0.02, 0.001))
+    self.assertEqual((self.br["ev_charger"], self.br["house_battery"], self.br["electricity_main"]),
+                     (1.9, 2.08, 0.02))
 
 
 if __name__ == "__main__":

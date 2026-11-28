@@ -67,6 +67,10 @@ def _store():
                     "INSERT INTO block_segments (block_start, meter_id, channel, seq, kwh, inc_rate, "
                     "exc_rate, band, attribution) VALUES (?, 'electricity_main', 'import', ?, ?, ?, "
                     "?, 'off_peak', ?)", (bs, seq, k, RATE, round(RATE / 1.05, 6), attr))
+            ev = sum(k for k, a in segs if a == "ev")
+            if ev:                       # Octopus has split it: Usage Stats show its car (car_first)
+                st.upsert_measured_breakdown(bs, home_kwh=10.0 - ev, home_rate=RATE, ev_kwh=ev,
+                                             ev_rate=RATE)
     return st
 
 

@@ -1,6 +1,6 @@
 {
   "Billing: a billing period's bill": 32,
-  "Billing: a month of day charts": 27,
+  "Billing: a month of day charts": 28,
   "Billing: a month's bill": 28,
   "Billing: a quarter's bill": 28,
   "Billing: a year's bill": 28,
@@ -13,7 +13,7 @@
   "Insights: usage view": 25,
   "Live Power: cards": 30,
   "Period picker": 9,
-  "Spiral / Usage Stats: all days": 21,
-  "Spiral / Usage Stats: moved days": 20,
-  "Usage Stats: one day": 14
+  "Spiral / Usage Stats: all days": 22,
+  "Spiral / Usage Stats: moved days": 21,
+  "Usage Stats: one day": 15
 }

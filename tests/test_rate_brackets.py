@@ -156,7 +156,9 @@ class TheSeries(unittest.TestCase):
         rows = {r["slot"]: _totals([r]) for r in uv.slot_brackets(self.st, *ALL)["rows"]}
         split = rows["2026-09-10T01:00:00"]["electricity_main"]
         self.assertNotIn(2, split, "clipped: no negative house in the 7p bracket")
-        self.assertAlmostEqual(split[11][0], 0.5)
+        # the 7p overshoot (0.2) comes off the 28p bracket: the house is the meter less the device
+        # over the half-hour, the Devices view's 0.3 (28 Nov 2026; it kept 0.5, the overshoot dropped)
+        self.assertAlmostEqual(split[11][0], 0.3)
         one = rows["2026-09-10T01:30:00"]["electricity_main"]
         self.assertAlmostEqual(one[2][0], 0.3)
         self.assertAlmostEqual(one[2][1], 0.021)

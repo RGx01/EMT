@@ -754,7 +754,7 @@ def _is_capped_day(day, cap_from) -> bool:
     return bool(cap_from) and str(day) >= str(cap_from)
 
 
-def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, timezone_name, block_minutes=30, currency='£', ev_slot_map=None, bill_rounding=False, fallback_vat=0.05, ev_fold_meter=None, ev_label=None, store=None, rate_dashed=None, car="octopus"):
+def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, timezone_name, block_minutes=30, currency='£', ev_slot_map=None, bill_rounding=False, fallback_vat=0.05, ev_fold_meter=None, ev_label=None, store=None, rate_dashed=None, car="octopus", stated=None):
     """Everything one day's billing chart shows, as DATA — no markup.
 
     Returns {"chart": ..., "panel": ...}. `chart` is exactly the JSON the pre-rendered
@@ -795,6 +795,15 @@ def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, 
         except (TypeError, ValueError):
             return default
 
+    # The half-hours Octopus has split (car_first): only there does Octopus's split move the car.
+    # Before it, the EV segments are EMT's own dispatch estimate, and the charger's reading stands.
+    _stated = stated            # the caller's, for a month of days at once; else this day's
+    if _stated is None and ev_fold_meter and car == _car_first.OCTOPUS and store is not None:
+        _starts = [b.get("start") for _h, b in day_blocks if b and b.get("start")]
+        try:
+            _stated = store.slots_with_bill_split(min(_starts), max(_starts)) if _starts else set()
+        except Exception:
+            _stated = set()
     for hh, block in day_blocks:
         try:
             meters = block.get("meters", {}) or {}
@@ -867,14 +876,15 @@ def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, 
                         _sv = _seg_split[meter_name]
                         _sk, _sc, _sr = _sv["kwh"], _sv["cost"], _sv["rate"]
                     _subs[meter_name] = [_sk, _sc, _sr]
-            # H6b: on Octopus's split (the default; car_first), the EV shows the car's share as the
-            # block's EV segments hold it — Octopus's split, or the dispatch — wherever it has one;
-            # with no segment (pre-seam) the charger's own reading stands, as it does throughout on
-            # the charger's meter. The car's gain comes out of Direct import first, then the other
+            # H6b: on Octopus's split (the default; car_first), the EV shows the car's share as
+            # Octopus split it, wherever Octopus has (`_stated`); before that, and with no segment
+            # (pre-seam), the charger's own reading stands, as it does throughout on the charger's
+            # meter. The car's gain comes out of Direct import first, then the other
             # devices (a battery charging beside the car), clipped in proportion: the car was cut to
             # fit instead until 28 Nov 2026, which showed neither Octopus's figure nor the charger's.
             # Display only; the half-hour's import and £, and the bill, never move.
-            if ev_fold_meter and ev_fold_meter in _subs and car == _car_first.OCTOPUS:
+            if (ev_fold_meter and ev_fold_meter in _subs and car == _car_first.OCTOPUS
+                    and (_stated is None or block.get("start") in _stated)):
                 _segs = main_import.get("segments") or []
                 _syn_k = sum(_f(x.get("kwh")) for x in _segs if x.get("attribution") == "ev")
                 if _syn_k > 1e-9:

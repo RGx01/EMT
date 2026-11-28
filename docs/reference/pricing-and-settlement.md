@@ -175,18 +175,23 @@ The Billing day charts and Usage Stats (Devices, HH, Rate brackets, Flow) show t
 chosen on the Charts page (`car=meter` on `/api/energy`; [api.md](api.md)), on an account with an EV
 charger set up:
 
-- **Octopus's split** (the default): the car is the EV segments' kWh and £ wherever they exist. What it
+- **Octopus's split** (the default; the **EV Split** switch on): the car is the EV segments' kWh and £
+  wherever Octopus has split the half-hour (`BlockStore.slots_with_bill_split`: its breakdown is held).
+  Before then the segments are EMT's own dispatch estimate, and the charger's reading stands, so the choice
+  moves nothing on today's half-hours (28 Nov 2026). What it
   gains on the charger's reading comes out of Direct import, then — where the battery and the car together
   claim more than the import, the two meters overlapping by a few hundredths of a kWh — out of the other
   devices, clipped in proportion at their own price (`car_first.fold`). Until 28 Nov 2026 the car was cut
   to fit instead, which showed neither Octopus's figure nor the charger's. The charts then match the bill
   card and EMT-Lite half-hour by half-hour, where Octopus has split.
-- **The charger's meter**: the stored shares as they are wherever the charger has a block; the split
-  only where it has none.
+- **The charger's meter** (the switch off): the stored shares as they are wherever the charger has a
+  block; the split only where it has none.
 
 The half-hour's import and £ never move. The day chart folds in `energy_charts.day_chart_data`; Usage
 Stats in `usage_view._apply_hybrid_ev_to_summary_rows`, which every coarser view sums half-hour by
-half-hour (`_hybrid_ev_slot_moves`), the brackets included. An account with no EV charger has only
+half-hour (`_hybrid_ev_slot_moves`), the brackets included — their house line is the meter less the
+devices over the half-hour, a bracket the charger's reading overshoots giving it up from the others
+(`usage_view._house_brackets`). An account with no EV charger has only
 Octopus's split (or the dispatch), with no choice to make; there the car is still held to what the
 other devices leave of the import (`_dispatch_ev_slot_map`'s carve in the day chart, `_ev_slot_share` in Usage Stats),
 not the battery cut — a follow-up.

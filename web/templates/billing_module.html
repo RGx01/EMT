@@ -667,8 +667,7 @@ window.EMTBilling = (function () {
       '<button class="view-btn censor-btn" data-act="censor" title="Blur sensitive info">&#128065; Censor</button>' +
       '<button class="view-btn" data-act="sort" title="Toggle period order">↓ Latest first</button>' +
       '<button class="view-btn" data-act="data" title="Show or hide all data tables">Show Data</button>' +
-      (hasCar()
-        ? '<button class="view-btn" data-act="car" title="' + EMT.CAR_TITLE.replace(/"/g, '&quot;') + '"></button>' : '') +
+      (hasCar() && EMT.carSwitchHTML ? EMT.carSwitchHTML() : '') +
       '</div>';
     nav.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
@@ -678,7 +677,6 @@ window.EMTBilling = (function () {
       else if (b.dataset.act === 'censor') setCensor(!state.censor);
       else if (b.dataset.act === 'sort') setSort(!state.asc);
       else if (b.dataset.act === 'data') toggleAllData();
-      else if (b.dataset.act === 'car') EMT.setCarFigure(EMT.carFigure() === 'meter' ? 'octopus' : 'meter');
       else if (b.id === 'sticky-bill-btn') stickyExpand();
     });
     return nav;
@@ -693,8 +691,6 @@ window.EMTBilling = (function () {
     sb.classList.toggle('active', state.asc); sb.textContent = state.asc ? '↑ Oldest first' : '↓ Latest first';
     var db = nav.querySelector('[data-act="data"]');
     db.classList.toggle('active', state.showData); db.textContent = state.showData ? 'Hide Data' : 'Show Data';
-    var cb = nav.querySelector('[data-act="car"]');
-    if (cb) cb.textContent = EMT.carFigure() === 'meter' ? 'EV: Charger' : 'EV: Octopus';
     var lbl = nav.querySelector('#period-rolodex-label'), p = selected();
     lbl.textContent = p ? heading(state.mode, p).replace('&rarr;', '→') : '';
   }
