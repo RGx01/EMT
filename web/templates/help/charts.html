@@ -17,28 +17,32 @@
     <li><strong>Show Data</strong> shows or hides every day's data table.</li>
     <li>Each day has a chart: its half-hours' kWh as bars, a device each, and the rate as a line. Hover a
       half-hour for each bar's kWh and its cost, and the half-hour's total.</li>
-    <li id="ev-on-the-charts"><strong>The car's share</strong>, on Intelligent Octopus Go. Where Octopus has
-      split a half-hour between the car and the house, the car is Octopus's figure; until then it is the car's
-      energy in the dispatch, which EMT records as it happens. The bill card's breakdown shows the same.
+    <li id="ev-on-the-charts"><strong>The car's share</strong>, on Intelligent Octopus Go. Octopus splits each
+      half-hour's grid import between the car and the house, a day or two later; until then EMT has the car's
+      energy in the dispatch, which it records as it happens. The bill card's breakdown shows Octopus's split.
       <ul>
-        <li><strong>With an EV charger set up as a device</strong>, a half-hour with neither — a bump charge,
-          a dispatch EMT was not running for, or a tariff Octopus does not split — takes the charger's own
-          meter.</li>
-        <li><strong>Without one</strong>, such a half-hour shows no car: its charging is in the house's
-          Direct import. Settled half-hours are Octopus's split.</li>
-        <li><strong>Either way</strong>, the other devices take their share of the grid first: in a half-hour
-          where the battery charged from the grid while the car did, the import cannot hold both Octopus's
-          figure for the car and what the battery's meter took, so the car is held to what is left. The
-          battery keeps what its meter measured; the half-hour's import and cost are unchanged. On one rate
-          the car shows a few hundredths of a kWh, and a fraction of a penny, less than Octopus's split.
-          Where the car and the battery were on different rates — the car over the
-          <strong>6-hour cap</strong>, at the peak rate, beside a battery charging at a cheaper one — and a
-          charger is set up, the car's kWh held back leave it at the battery's rate, not the car's, so its
-          price per kWh can read a little above its rate.</li>
+        <li><strong>With an EV charger set up as a device</strong>, the day charts and Usage Stats show the car
+          as you choose, with <strong>EV: Octopus</strong> or <strong>Charger</strong> (on Billing beside
+          <em>Show Data</em>, on Usage Stats beside the sort): one choice for both tabs, kept in this browser.
+          <ul>
+            <li><strong>Octopus</strong> (the default): the car is Octopus's split, or the dispatch's, wherever
+              there is one, and matches the bill card. Where the battery charged from the grid while the car did,
+              Octopus's figure for the car and the battery's meter can claim a few hundredths of a kWh more than
+              the half-hour's import: the battery is cut, in proportion, to what is left.</li>
+            <li><strong>Charger</strong>: the car is what your charger's meter read, the battery what its meter
+              read, and Direct import the rest — the meters as EMT stores them. Half-hours the charger has no
+              reading for show Octopus's split.</li>
+          </ul>
+          The half-hour's import and its cost are the same either way; only how they are shared between the
+          car, the battery and the house moves. Half-hours with no split and no dispatch — a bump charge, a
+          dispatch EMT was not running for, a tariff Octopus does not split — are the charger's either way.</li>
+        <li><strong>Without one</strong>, the car is Octopus's split, or the dispatch's; a half-hour with neither
+          shows no car, its charging in the house's Direct import. Where a battery charged from the grid beside the
+          car, the car is held to what the battery's meter left of the import.</li>
       </ul>
-      Octopus's own breakdown, half-hour by half-hour, is in
-      <a href="https://github.com/RGx01/EMT-lite" target="_blank" rel="noopener">EMT-Lite</a>, which shows a
-      half-hour Octopus hasn't split yet as <em>Not split yet</em>, and no car on a tariff it never splits.</li>
+      <a href="https://emt-lite.pages.dev" target="_blank" rel="noopener">EMT-Lite</a> shows Octopus's own
+      breakdown, half-hour by half-hour, as <strong>EV: Octopus</strong> does, a half-hour Octopus hasn't split
+      yet as <em>Not split yet</em>, and no car on a tariff it never splits.</li>
     <li><strong>Correcting a rate</strong> — without the supplier API, right-click a day's chart (a long
       press on a phone) to correct a half-hour's rate or the day's standing charge. With Octopus
       connected the bill is Octopus's, so there is nothing to correct.</li>
@@ -61,7 +65,8 @@
     Usage Stats shows what you used: the meter's kWh and each half-hour's cost as EMT keeps them. It is
     not rounded the way a statement is, so on Agile its totals can sit a little above the bill card
     (<a href="{{ url_for('help_section', section='how-emt-counts') }}#kept-and-billed">why</a>). Its car
-    is the day charts' (<a href="#ev-on-the-charts">the car's share</a>).
+    is the day charts' (<a href="#ev-on-the-charts">the car's share</a>, and its <strong>EV: Octopus</strong> or
+    <strong>Charger</strong>).
   </p>
   <p>Four views, chosen under <strong>Show</strong>:</p>
   <h3>Devices</h3>

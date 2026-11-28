@@ -541,6 +541,9 @@ window.EMTBilling = (function () {
 
   // ── day data, a calendar month at a time ──────────────────────────────────
   function monthKey(day) { return day.slice(0, 7); }
+  // The car's share on the day charts (charts.html's EMT.carFigure; loadMonth asks with it): the
+  // toggle shows only with an EV charger set up.
+  function hasCar() { return typeof EMT !== 'undefined' && !!EMT.hasEvMeter && !!EMT.carQ; }
   function loadMonth(key) {
     if (state.months[key]) return Promise.resolve(state.months[key]);
     if (state.monthLoading[key]) return state.monthLoading[key];
@@ -549,7 +552,7 @@ window.EMTBilling = (function () {
     // filled from it, the old figures under the new token.
     var gen = state.gen;
     var p = fetchJSON('/api/energy?resolution=day&kind=month&year=' + (+key.slice(0, 4)) + '&month=' + (+key.slice(5, 7)) +
-                      '&include=billing').then(function (j) {
+                      '&include=billing' + (typeof EMT !== 'undefined' && EMT.carQ ? EMT.carQ() : '')).then(function (j) {
       var byDay = {};
       (j.billing.days || []).forEach(function (r) { byDay[r.day] = r; });
       if (state.gen === gen) { state.months[key] = byDay; delete state.monthLoading[key]; }
@@ -663,7 +666,10 @@ window.EMTBilling = (function () {
       '<button class="view-btn vs-year-btn" data-view="vs-year">vs Last Year</button>' +
       '<button class="view-btn censor-btn" data-act="censor" title="Blur sensitive info">&#128065; Censor</button>' +
       '<button class="view-btn" data-act="sort" title="Toggle period order">↓ Latest first</button>' +
-      '<button class="view-btn" data-act="data" title="Show or hide all data tables">Show Data</button></div>';
+      '<button class="view-btn" data-act="data" title="Show or hide all data tables">Show Data</button>' +
+      (hasCar()
+        ? '<button class="view-btn" data-act="car" title="' + EMT.CAR_TITLE.replace(/"/g, '&quot;') + '"></button>' : '') +
+      '</div>';
     nav.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
       if (b.dataset.mode) setMode(b.dataset.mode);
@@ -672,6 +678,7 @@ window.EMTBilling = (function () {
       else if (b.dataset.act === 'censor') setCensor(!state.censor);
       else if (b.dataset.act === 'sort') setSort(!state.asc);
       else if (b.dataset.act === 'data') toggleAllData();
+      else if (b.dataset.act === 'car') EMT.setCarFigure(EMT.carFigure() === 'meter' ? 'octopus' : 'meter');
       else if (b.id === 'sticky-bill-btn') stickyExpand();
     });
     return nav;
@@ -686,6 +693,8 @@ window.EMTBilling = (function () {
     sb.classList.toggle('active', state.asc); sb.textContent = state.asc ? '↑ Oldest first' : '↓ Latest first';
     var db = nav.querySelector('[data-act="data"]');
     db.classList.toggle('active', state.showData); db.textContent = state.showData ? 'Hide Data' : 'Show Data';
+    var cb = nav.querySelector('[data-act="car"]');
+    if (cb) cb.textContent = EMT.carFigure() === 'meter' ? 'EV: Charger' : 'EV: Octopus';
     var lbl = nav.querySelector('#period-rolodex-label'), p = selected();
     lbl.textContent = p ? heading(state.mode, p).replace('&rarr;', '→') : '';
   }

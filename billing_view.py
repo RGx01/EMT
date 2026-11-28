@@ -234,9 +234,10 @@ def _is_config_change(store, tz, ps, mm):
     return bool(starts) and ps != starts[0] and ps.day != billing_day
 
 
-def day_billing(store, cfg, tz_name, utc_start, utc_end):
+def day_billing(store, cfg, tz_name, utc_start, utc_end, car="octopus"):
     """`resolution=day&include=billing`: every local day in the range with data,
-    newest first — {"day", "chart", "panel"} each, from day_chart_data."""
+    newest first — {"day", "chart", "panel"} each, from day_chart_data. `car`: the car's
+    share on the day charts, Octopus's split or the charger's meter (car_first)."""
     tz = ZoneInfo(tz_name)
     mm = _main_meta(cfg)
     block_minutes = int(mm.get("block_minutes") or 30)
@@ -254,7 +255,7 @@ def day_billing(store, cfg, tz_name, utc_start, utc_end):
             bill_rounding=ctx["bill_rounding"], fallback_vat=_ec.vat_at(ctx, day),
             ev_fold_meter=ev_phys, ev_label=("EV" if ev_phys else None),
             cap_from=cap_from, import_schedule=import_schedule, store=store,
-            timezone_name=tz_name, rate_dashed=ctx["meter_rate_dashed"])
+            timezone_name=tz_name, rate_dashed=ctx["meter_rate_dashed"], car=car)
         out.append({"day": day, "chart": d["chart"], "panel": d["panel"],
                     "panel_lines": _card.panel_lines(d["panel"], currency)})
     return {"days": out,

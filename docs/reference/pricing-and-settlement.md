@@ -162,3 +162,31 @@ user's own Mar–Aug 2026 statements match EMT's stored costs within 1p a month,
 them away. The help page *How EMT counts* explains the difference to users (`#kept-and-billed`).
 The Billing tab's picker labels take the same rounding by the day, and the Overview's This Bill, whose
 rows are the meter's, shows a **?** on Agile ([api.md](api.md)); Today and This Year are what was used.
+
+## The car's share on the charts
+
+EMT stores each device's share of a half-hour's grid import as the meters measured it, the car first
+by the charger's own reading, then the other devices (a battery) from what is left, Direct import the
+rest (`settle.device_grid_shares`). On Intelligent, Octopus later splits the half-hour's import between
+the car and the house; the block's EV segments hold it (or, before then, the dispatch's), and the bill
+card's breakdown shows it.
+
+The Billing day charts and Usage Stats (Devices, HH, Rate brackets, Flow) show the car one of two ways,
+chosen on the Charts page (`car=meter` on `/api/energy`; [api.md](api.md)), on an account with an EV
+charger set up:
+
+- **Octopus's split** (the default): the car is the EV segments' kWh and £ wherever they exist. What it
+  gains on the charger's reading comes out of Direct import, then — where the battery and the car together
+  claim more than the import, the two meters overlapping by a few hundredths of a kWh — out of the other
+  devices, clipped in proportion at their own price (`car_first.fold`). Until 28 Nov 2026 the car was cut
+  to fit instead, which showed neither Octopus's figure nor the charger's. The charts then match the bill
+  card and EMT-Lite half-hour by half-hour, where Octopus has split.
+- **The charger's meter**: the stored shares as they are wherever the charger has a block; the split
+  only where it has none.
+
+The half-hour's import and £ never move. The day chart folds in `energy_charts.day_chart_data`; Usage
+Stats in `usage_view._apply_hybrid_ev_to_summary_rows`, which every coarser view sums half-hour by
+half-hour (`_hybrid_ev_slot_moves`), the brackets included. An account with no EV charger has only
+Octopus's split (or the dispatch), with no choice to make; there the car is still held to what the
+other devices leave of the import (`_dispatch_ev_slot_map`'s carve in the day chart, `_ev_slot_share` in Usage Stats),
+not the battery cut — a follow-up.
