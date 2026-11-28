@@ -479,6 +479,27 @@
 </div>
 
 <script>
+// ── The car's share on the charts (car_first, 28 Nov 2026, the user) ───────────────────────
+// With an EV charger set up as a device, the Billing day charts and Usage Stats show the car as
+// Octopus's split (the default; it matches the bill card and EMT-Lite) or as the charger's own meter.
+// One choice for both tabs, kept per browser; switching reloads, so every view is drawn from it.
+window.EMT = window.EMT || {};
+EMT.hasEvMeter = {{ (ev_meter or false)|tojson }};
+EMT.carFigure = function () {
+  if (!EMT.hasEvMeter) return 'octopus';
+  try { return localStorage.getItem(EMT.lsKey('emt_car_figure')) === 'meter' ? 'meter' : 'octopus'; }
+  catch (e) { return 'octopus'; }
+};
+EMT.carQ = function () { return EMT.carFigure() === 'meter' ? '&car=meter' : ''; };
+EMT.setCarFigure = function (v) {
+  try { localStorage.setItem(EMT.lsKey('emt_car_figure'), v === 'meter' ? 'meter' : 'octopus'); } catch (e) {}
+  location.reload();
+};
+EMT.CAR_TITLE = 'The EV on the charts. Octopus: the car\u2019s share of each half-hour as Octopus split it, ' +
+  'as the bill card and EMT-Lite show it. Charger: as your charger\u2019s own meter read it. ' +
+  'The half-hour\u2019s import and cost are the same either way.';
+</script>
+<script>
 // ── Every local day's Usage Stats row, kept by day (C, 2 Oct 2026) ──────────────────
 // Spiral and Usage Stats draw the same rows — /api/energy?resolution=day&kind=all
 // &fields=stats, all of history: 1.7 s and 1.7 MB on a 138k-block database, and it was
@@ -496,7 +517,9 @@
 window.EMTDayRows = (function () {
   var RECENT = 35, RECENT_MAX = 60;
   var mem = null, inflight = null;
-  function key() { try { return EMT.lsKey('emt_day_rows'); } catch (e) { return 'emt_day_rows'; } }
+  // one cache per car choice, so switching is a whole fetch the first time and instant after
+  function key() { var n = 'emt_day_rows' + (EMT.carFigure() === 'meter' ? '_meter' : '');
+    try { return EMT.lsKey(n); } catch (e) { return n; } }
   function read() {
     if (mem) return mem;
     try { mem = JSON.parse(localStorage.getItem(key()) || 'null'); } catch (e) { mem = null; }
@@ -512,7 +535,7 @@ window.EMTDayRows = (function () {
   }
   function daysBetween(a, b) { return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5); }
   function rowDay(r) { return r.year + '-' + String(r.month).padStart(2, '0') + '-' + String(r.day).padStart(2, '0'); }
-  async function getJSON(u) { var r = await fetch(apiUrl(u)); return {status: r.status, j: await r.json()}; }
+  async function getJSON(u) { var r = await fetch(apiUrl(u + EMT.carQ())); return {status: r.status, j: await r.json()}; }
   var EMPTY = {rows: [], meters: [], export_color: '#ff7f0e'};
 
   async function check(since) {
@@ -678,9 +701,23 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
         <input type="checkbox" id="bar-eras-cb" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
         Eras
       </label>
+      <span id="bar-car-seg" class="bar-seg" style="display:none;">
+        <button class="bar-seg-btn" data-car="octopus" onclick="EMT.setCarFigure('octopus')" style="font-size:11px;">EV: Octopus</button>
+        <button class="bar-seg-btn" data-car="meter" onclick="EMT.setCarFigure('meter')" style="font-size:11px;">Charger</button>
+      </span>
       <button class="bar-seg-btn" id="bar-sort-btn" onclick="barToggleSort()" style="font-size:11px;">↑ Oldest first</button>
     </div>
   </div>
+
+  <script>
+  (function () {
+    var seg = document.getElementById('bar-car-seg');
+    if (!seg || !EMT.hasEvMeter) return;
+    seg.style.display = 'inline-flex'; seg.title = EMT.CAR_TITLE;
+    seg.querySelectorAll('[data-car]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.car === EMT.carFigure()); });
+  })();
+  </script>
 
   <!-- Legend -->
   <!-- Flow: the span's import, export and net, above its Sankey (Flow design §1) -->
@@ -2494,7 +2531,7 @@ function barBrDayKey(r) {
 }
 
 async function barBrFetch(q) {
-  var r = await fetch(apiUrl('/api/energy?fields=brackets&' + q));
+  var r = await fetch(apiUrl('/api/energy?fields=brackets&' + q + EMT.carQ()));
   var j = await r.json();
   if (j.error) throw new Error(j.error);
   var b = j.brackets || {};
@@ -4287,7 +4324,7 @@ function barStepHH(delta) {
 async function barLoadHH() {
   try {
     var r = await fetch(apiUrl('/api/energy?resolution=block&kind=day&fields=stats&date='
-                               + encodeURIComponent(barHHDate)));
+                               + encodeURIComponent(barHHDate) + EMT.carQ()));
     var j = await r.json();
     if (j.error) throw new Error(j.error);
     j = j.stats || {};

@@ -220,7 +220,7 @@ class TheCar(unittest.TestCase):
 class TheHybridEV(unittest.TestCase):
     """An account WITH an EV meter (4 Nov 2026, staging): the Devices view shows the hybrid EV —
     Octopus's split where a half-hour has one, else the charger's own reading — and moves the
-    difference to or from the house (`_hybrid_ev_slot_folds`). The brackets gave the car the
+    difference to or from the house (`_hybrid_ev_slot_moves`). The brackets gave the car the
     charger's reading, ~0.04% off over staging's solar era, the house off the other way. Now its
     brackets are the fold's, at the EV slices' rates.
 

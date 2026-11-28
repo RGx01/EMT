@@ -7,6 +7,14 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **The car on the charts: Octopus's split or your charger's meter.** With an EV charger set up, Billing's
+  day charts and Usage Stats now have **EV: Octopus** and **Charger**. *Octopus* (the default) shows the car
+  as Octopus split each half-hour, as the bill card and EMT-Lite do. Where your battery charged from the grid
+  while the car did, Octopus's car and the battery's meter can claim a few hundredths of a kWh more than the
+  half-hour's import, and the battery is now the one cut to fit: the charts cut the car, which left it
+  neither Octopus's figure nor your charger's. *Charger* shows the car as your charger read it, the battery
+  as its meter read it, and the house the rest. The import and its cost are the same either way. The help's
+  EMT-Lite link now goes to its site.
 - **Billing's day charts: the cost on the hover.** Hovering a half-hour gave each bar's kWh only. Each now
   has its cost in brackets after it, and the hover's last line is the half-hour's total import and its cost.
   A half-hour not priced yet shows no cost.

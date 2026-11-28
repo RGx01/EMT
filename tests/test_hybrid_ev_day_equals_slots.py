@@ -9,8 +9,10 @@ in a half-hour than that half-hour had — so a day is now folded slot by slot a
 
 One day, two slots, a configured EV sub-meter with no recorded draw (all EV synthetic):
   A  Direct 4.0 kWh, dispatch EV 1.0  -> moves 1.0
-  B  Direct 0.5 kWh, dispatch EV 3.0  -> capped at 0.5 (a battery covered the rest)
-The half-hours move 1.5 between them; the parent's day view moved 4.0 (capped only at the
+  B  Direct 0.5 kWh, battery 0.5, dispatch EV 3.0 -> the car takes Direct's 0.5, then the
+     battery's 0.5 (car_first, 28 Nov 2026: it was capped at Direct's 0.5, the battery kept), and
+     no more: the half-hour's 1.0 kWh is all there is
+The half-hours give the car 2.0 between them; the parent's day view moved 4.0 (capped only at the
 day's 4.5 of Direct). The equality test fails on the parent; the totals test is a guard.
 
 The battery is a sub-meter row (6 Oct 2026): Direct is now direct_import's rule, main − devices,
@@ -82,8 +84,9 @@ class ADayAndItsSlots(unittest.TestCase):
         return round(sum((m.get(meter) or {}).get(field, 0.0) for m in self.slots), 4)
 
     def test_the_half_hours_cap_each_slot(self):
-        """GUARD: the HH fold itself is unchanged — 1.0 + 0.5."""
-        self.assertAlmostEqual(self._sum("ev_charger", "imp_kwh"), 1.5, places=4)
+        """Each half-hour holds the car to its own import: 1.0 + 1.0 (B's Direct, then its battery)."""
+        self.assertAlmostEqual(self._sum("ev_charger", "imp_kwh"), 2.0, places=4)
+        self.assertAlmostEqual(self._sum("house_battery", "imp_kwh"), 0.0, places=4)
 
     def test_the_day_equals_its_half_hours(self):
         for meter in ("ev_charger", "electricity_main"):
@@ -93,9 +96,10 @@ class ADayAndItsSlots(unittest.TestCase):
                                            places=3)
 
     def test_the_day_total_does_not_move(self):
-        """GUARD: the fold only moves between Direct and EV."""
+        """GUARD: the fold only moves between Direct, the devices and the EV."""
         self.assertAlmostEqual(self.day["electricity_main"]["imp_kwh"]
-                               + self.day["ev_charger"]["imp_kwh"], 4.5, places=4)
+                               + self.day["ev_charger"]["imp_kwh"]
+                               + self.day.get("house_battery", {}).get("imp_kwh", 0.0), 5.0, places=4)
 
 
 if __name__ == "__main__":

@@ -68,7 +68,7 @@ class TheData(unittest.TestCase):
         self.assertIn("if (barBrDays && barBrToken === tok) return true;", f)
         self.assertIn("barBrFetch('resolution=day&kind=all')", f)
         self.assertIn("barBrFetch('resolution=block&kind=day&date=' + encodeURIComponent(barHHDate))", f)
-        self.assertIn("var r = await fetch(apiUrl('/api/energy?fields=brackets&' + q));", _fn("barBrFetch"))
+        self.assertIn("var r = await fetch(apiUrl('/api/energy?fields=brackets&' + q + EMT.carQ()));", _fn("barBrFetch"))
 
     def test_render_waits_for_them(self):
         r = _fn("barRender")

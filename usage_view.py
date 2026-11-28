@@ -21,6 +21,7 @@ import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import car_first as _car_first
 import direct_import as _direct
 import ev_split as _evsplit
 
@@ -375,7 +376,7 @@ def _dispatch_ev_split_by_bucket(main_by_slot, ev_by_slot, bucket_fn,
     return out
 
 
-def _hybrid_ev_by_block(main_ev_by_block, phys_ev_by_block=None):
+def _hybrid_ev_by_block(main_ev_by_block, phys_ev_by_block=None, car=_car_first.OCTOPUS):
     """Single source of truth for the EV of a block, HYBRID across the dispatch seam —
     shared by every surface (charts/spiral, Usage Stats, usage + carbon insights) so they
     can never disagree. Per block:
@@ -392,10 +393,18 @@ def _hybrid_ev_by_block(main_ev_by_block, phys_ev_by_block=None):
     Pure/testable. `main_ev_by_block` is {block_start: (ev kWh|None, ev £|None)} (ev_split);
     `phys_ev_by_block` is {block_start: (kwh, cost)} or None (no physical EV meter). A
     non-IOG / no-dispatch account has no EV split anywhere, so with no physical EV
-    meter this returns {} and every caller stays byte-identical (the standing guard)."""
+    meter this returns {} and every caller stays byte-identical (the standing guard).
+
+    `car` (car_first, 28 Nov 2026): on the charger's meter, a block the charger recorded is its
+    reading, split or no split; the split stands only where the charger has no block."""
     phys = phys_ev_by_block or {}
     out: dict = {}
     for _bs in (set(main_ev_by_block) | set(phys)):
+        if car == _car_first.METER and _bs in phys:
+            _p = phys[_bs]
+            if float(_p[0] or 0.0) > 1e-9:
+                out[_bs] = {"kwh": float(_p[0]), "cost": float(_p[1] or 0.0), "source": "recorded"}
+            continue
         _syn = main_ev_by_block.get(_bs)
         if _syn is not None and _syn[0] is not None:      # an EV split → synthetic wins
             _k = float(_syn[0]); _c = float(_syn[1] or 0.0)
@@ -482,27 +491,31 @@ def _apply_hybrid_ev_to_summary_rows(rows, meters_list, ev_meter_id, hybrid_by_b
         if _mm is not None and abs(_dk) <= 1e-9 and abs(_dc) <= 1e-9:
             continue                                    # pre-seam / recorded: identical, no move
         _main = _meters.get("electricity_main")
-        # H2-fix: never push the house remainder (Direct import) below zero. On a slot where
-        # the BATTERY also drew from the grid, the dispatch-derived synthetic EV can exceed the
-        # grid actually available to the car (the rest of its charge came from the battery, which
-        # dispatch can't see); moving that excess out of Direct would render a spurious NEGATIVE
-        # bar. Cap the move to what Direct holds (kWh + its proportional cost); the EV then shows
-        # the grid-available amount and the bucket total is still preserved.
-        if _main is not None and _dk > 0:
-            _avail = max(float(_main["imp_kwh"]), 0.0)
-            if _dk > _avail:
-                # B5 (H2-cost-fix): the kWh cap floors Direct to 0 — its COST must floor with
-                # it. Move ALL of Direct's held cost, not the kWh-proportional slice (which
-                # prices the excess at the car's rate and leaves a spurious ± residual — a
-                # negative Direct £ bar — when the car's rate differs from the displaced house
-                # rate). EV absorbs the whole grid slot; the bucket total is still preserved.
-                _dc = round(float(_main["imp_cost"]), 6)
-                _dk = round(_avail, 6)
-        if _main is not None:                           # hold the bucket total invariant
-            _main["imp_kwh"]  = round(float(_main["imp_kwh"])  - _dk, 4)
-            _main["imp_cost"] = round(float(_main["imp_cost"]) - _dc, 4)
+        if _main is None:
+            _meters[ev_meter_id] = {
+                "imp_kwh": round(_new_k, 4), "imp_cost": round(_new_c, 4),
+                "exp_kwh": 0.0, "exp_cost": 0.0, "carbon_g": (_mm or {}).get("carbon_g"),
+            }
+            changed = True
+            continue
+        # The car at the resolver's figure (car_first.fold, the day charts' rule): what it gains
+        # comes out of Direct import first, then the other devices — a battery charging beside the
+        # car — clipped in proportion, so the bucket total never moves. It was the car cut to fit
+        # until 28 Nov 2026 (H2-fix), neither Octopus's figure nor the charger's.
+        _oth = {m: (float(v.get("imp_kwh") or 0.0), float(v.get("imp_cost") or 0.0))
+                for m, v in _meters.items()
+                if m not in ("electricity_main", ev_meter_id) and isinstance(v, dict)}
+        _d1, _e1, _o1 = _car_first.fold(
+            (float(_main["imp_kwh"]), float(_main["imp_cost"])), (_old_k, _old_c), _oth,
+            (_new_k, _new_c))
+        _main["imp_kwh"]  = round(_d1[0], 4)
+        _main["imp_cost"] = round(_d1[1], 4)
+        for m, (k, c) in _o1.items():
+            if (k, c) != _oth[m]:
+                _meters[m]["imp_kwh"] = round(k, 4)
+                _meters[m]["imp_cost"] = round(c, 4)
         _meters[ev_meter_id] = {
-            "imp_kwh": round(_old_k + _dk, 4), "imp_cost": round(_old_c + _dc, 4),
+            "imp_kwh": round(_e1[0], 4), "imp_cost": round(_e1[1], 4),
             "exp_kwh": 0.0, "exp_cost": 0.0, "carbon_g": (_mm or {}).get("carbon_g"),
         }
         changed = True
@@ -675,7 +688,7 @@ def _ev_rows(store, cfg, meters, utc_start, utc_end):
 
 
 def _apply_ev(store, cfg, raw, rows, meters, utc_start, utc_end, bucket_of, key_fn,
-              per_slot=False):
+              per_slot=False, car=_car_first.OCTOPUS):
     """The display-only EV split onto `rows` (in place), bucketed by `bucket_of`.
     `per_slot`: the rows ARE half-hour slots (the HH view)."""
     if _configured_ev_meter_id(cfg) is None:
@@ -720,7 +733,7 @@ def _apply_ev(store, cfg, raw, rows, meters, utc_start, utc_end, bucket_of, key_
                                                   float(rr["imp_cost"] or 0.0))
                 elif not rr["is_sub_meter"]:
                     main_ev[rr["block_start"]] = (rr["ev_kwh"], rr["ev_cost"])
-            hyb_slot = _hybrid_ev_by_block(main_ev, phys_ev)
+            hyb_slot = _hybrid_ev_by_block(main_ev, phys_ev, car)
         except Exception:
             hyb_slot = {}
         if per_slot:
@@ -755,11 +768,13 @@ def _slot_rows_for(store, slots):
     return out
 
 
-def _hybrid_ev_slot_folds(store, ev_mid, hyb_slot, phys_ev) -> dict:
-    """The hybrid EV fold of each half-hour it changes: {slot: (EV kWh, £ before, EV kWh, £ after)},
-    each folded as the HH view folds it (`_apply_hybrid_ev_to_summary_rows` on the slot's own row,
-    its Direct capping the move). Shared by `_apply_hybrid_ev_by_slot` and the rate brackets (4 Nov
-    2026), so the Devices view's EV and the brackets' cannot disagree."""
+def _hybrid_ev_slot_moves(store, ev_mid, hyb_slot, phys_ev) -> dict:
+    """The hybrid EV fold of each half-hour it changes, for every meter it moves:
+    {slot: {meter: (kWh before, £ before, kWh after, £ after)}} — the EV, Direct import
+    ('electricity_main') and any other device the car's share clipped (car_first.fold), each folded
+    as the HH view folds it (`_apply_hybrid_ev_to_summary_rows` on the slot's own row). Shared by
+    `_apply_hybrid_ev_by_slot` and the rate brackets (4 Nov 2026), so the Devices view and the
+    brackets cannot disagree."""
     slots = {bs for bs in set(hyb_slot) | set(phys_ev)
              if abs(float((hyb_slot.get(bs) or {}).get("kwh", 0.0))
                     - float((phys_ev.get(bs) or (0.0, 0.0))[0])) > 1e-9
@@ -772,12 +787,18 @@ def _hybrid_ev_slot_folds(store, ev_mid, hyb_slot, phys_ev) -> dict:
         for bs, dd in data.items():
             row = {"slot": bs}
             row.update(_bucket_to_row_values(dd))
-            before = dict(row["meters"].get(ev_mid) or {"imp_kwh": 0.0, "imp_cost": 0.0})
+            before = {m: (float(v.get("imp_kwh") or 0.0), float(v.get("imp_cost") or 0.0))
+                      for m, v in row["meters"].items() if isinstance(v, dict)}
+            before.setdefault(ev_mid, (0.0, 0.0))
             _apply_hybrid_ev_to_summary_rows([row], [], ev_mid, hyb_slot,
                                              key_fn=lambda r: r["slot"])
-            after = row["meters"].get(ev_mid) or before
-            out[bs] = (float(before.get("imp_kwh") or 0.0), float(before.get("imp_cost") or 0.0),
-                       float(after["imp_kwh"]), float(after["imp_cost"]))
+            mv = {}
+            for m, (bk, bc) in before.items():
+                v = row["meters"].get(m) or {}
+                ak, ac = float(v.get("imp_kwh") or 0.0), float(v.get("imp_cost") or 0.0)
+                if m == ev_mid or abs(ak - bk) > 1e-9 or abs(ac - bc) > 1e-9:
+                    mv[m] = (bk, bc, ak, ac)
+            out[bs] = mv
     return out
 
 
@@ -786,34 +807,35 @@ def _apply_hybrid_ev_by_slot(store, rows, meters, ev_mid, hyb_slot, phys_ev, buc
     """The hybrid EV fold for buckets coarser than a half-hour (day, month, year), done PER
     SLOT and summed into each bucket (#31, 5 Oct 2026).
 
-    The fold caps what it moves out of Direct at what Direct holds. Folded per DAY, one
-    slot's surplus covered another's shortfall, so the day view moved more EV than its own
-    48 half-hours summed — the same day read differently in the two views (36 of 60 days on a
-    production-like database). The half-hour cap is the physical one: a car cannot take more
-    grid in a half-hour than that half-hour had. So each slot the fold can change is folded
-    exactly as the HH view folds it — its Direct from `_aggregate_block_rows` bucketed by
-    slot, the move from `_apply_hybrid_ev_to_summary_rows` itself — and the moves are added to
-    the slot's bucket. Bucket totals still never move; a day now equals its slots."""
+    Folded per DAY, one slot's Direct covered another's shortfall, so the day view moved more EV
+    than its own 48 half-hours summed — the same day read differently in the two views (36 of 60
+    days on a production-like database). So each slot the fold can change is folded exactly as the
+    HH view folds it (`_hybrid_ev_slot_moves`), and every meter's move — the EV's, Direct's, and a
+    device the car's share clipped — is added to the slot's bucket. Bucket totals never move; a day
+    equals its slots."""
     moves = {}
-    for bs, (bk, bc, ak, ac) in _hybrid_ev_slot_folds(store, ev_mid, hyb_slot, phys_ev).items():
-        acc = moves.setdefault(bucket_of(bs), [0.0, 0.0])
-        acc[0] += ak - bk
-        acc[1] += ac - bc
+    for bs, mv in _hybrid_ev_slot_moves(store, ev_mid, hyb_slot, phys_ev).items():
+        acc = moves.setdefault(bucket_of(bs), {})
+        for m, (bk, bc, ak, ac) in mv.items():
+            a = acc.setdefault(m, [0.0, 0.0])
+            a[0] += ak - bk
+            a[1] += ac - bc
     for row in rows:
         mv = moves.get(key_fn(row))
         _meters = row.get("meters")
-        if not mv or not _meters or (abs(mv[0]) <= 1e-9 and abs(mv[1]) <= 1e-9):
+        if not mv or not _meters:
             continue
-        _main = _meters.get("electricity_main")
-        if _main is not None:
-            _main["imp_kwh"] = round(float(_main["imp_kwh"]) - mv[0], 4)
-            _main["imp_cost"] = round(float(_main["imp_cost"]) - mv[1], 4)
-        _mm = _meters.get(ev_mid)
-        _meters[ev_mid] = {
-            "imp_kwh": round(float((_mm or {}).get("imp_kwh") or 0.0) + mv[0], 4),
-            "imp_cost": round(float((_mm or {}).get("imp_cost") or 0.0) + mv[1], 4),
-            "exp_kwh": 0.0, "exp_cost": 0.0, "carbon_g": (_mm or {}).get("carbon_g"),
-        }
+        for m, (dk, dc) in mv.items():
+            if abs(dk) <= 1e-9 and abs(dc) <= 1e-9:
+                continue
+            _mm = _meters.get(m)
+            if _mm is None and m != ev_mid:
+                continue
+            _meters[m] = dict(_mm or {"exp_kwh": 0.0, "exp_cost": 0.0, "carbon_g": None})
+            _meters[m]["imp_kwh"] = round(float((_mm or {}).get("imp_kwh") or 0.0) + dk, 4)
+            _meters[m]["imp_cost"] = round(float((_mm or {}).get("imp_cost") or 0.0) + dc, 4)
+            if m == ev_mid:
+                _meters[m]["exp_kwh"], _meters[m]["exp_cost"] = 0.0, 0.0
     _apply_hybrid_ev_to_summary_rows([], meters, ev_mid, {})     # the one 'EV' identity
 
 
@@ -848,7 +870,7 @@ def _local_day_of(utc_start, utc_end, tz):
     return _day
 
 
-def day_stats(store, cfg, tz_name, utc_start, utc_end) -> dict:
+def day_stats(store, cfg, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) -> dict:
     """One row per LOCAL day with blocks in [utc_start, utc_end) — what /blocks-summary
     returned for the whole history before it was deleted: `year`, `month`, `day`, the billing period the day
     falls in, and `_bucket_to_row_values`' figures, EV split applied. Plus page_meta."""
@@ -884,11 +906,11 @@ def day_stats(store, cfg, tz_name, utc_start, utc_end) -> dict:
         rows.append(row)
     _apply_ev(store, cfg, _ev_rows(store, cfg, meta["meters"], utc_start, utc_end), rows,
               meta["meters"], utc_start, utc_end, _day,
-              key_fn=lambda r: "%04d-%02d-%02d" % (r["year"], r["month"], r["day"]))
+              key_fn=lambda r: "%04d-%02d-%02d" % (r["year"], r["month"], r["day"]), car=car)
     return dict(meta, rows=rows)
 
 
-def slot_stats(store, cfg, tz_name, utc_start, utc_end) -> dict:
+def slot_stats(store, cfg, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) -> dict:
     """One row per half-hour SLOT in [utc_start, utc_end), every slot present (zero-filled),
     keyed by its UTC start: `slot` (naive-UTC ISO) and `label` (local HH:MM). Keyed by the
     instant, a clock-change day has its 46 or 50 slots — /blocks-day keyed by local HH:MM, so
@@ -921,7 +943,7 @@ def slot_stats(store, cfg, tz_name, utc_start, utc_end) -> dict:
         rows.append(row)
         t += timedelta(minutes=bm)
     _apply_ev(store, cfg, raw, rows, meta["meters"], utc_start, utc_end, lambda bs: bs,
-              key_fn=lambda r: r.get("slot"), per_slot=True)
+              key_fn=lambda r: r.get("slot"), per_slot=True, car=car)
     return dict(meta, rows=rows)
 
 
@@ -974,7 +996,7 @@ def _import_intensity(imp, exp, cg):
     return 0.0
 
 
-def _rate_brackets(store, utc_start, utc_end, bucket_of) -> dict:
+def _rate_brackets(store, utc_start, utc_end, bucket_of, car=_car_first.OCTOPUS) -> dict:
     """{bucket: {series: {n: [kWh, £, g]}}} over [utc_start, utc_end) (design §3):
 
     - `meter`: each of the main's import slices (`block_segments`) at its own rate — on IOG-SMB
@@ -1058,7 +1080,7 @@ def _rate_brackets(store, utc_start, utc_end, bucket_of) -> dict:
             g = float(cg) * (k / raw) if cg is not None and raw > 1e-9 else 0.0
             _add(devs.setdefault(bs, {}).setdefault(mid, {}), rate_bracket(rate), k, cost, g)
         if ev_mid is not None:
-            _hybrid_ev_brackets(store, ev_mid, ev_main, phys_ev, ev_slices, devs)
+            _hybrid_ev_brackets(store, ev_mid, ev_main, phys_ev, ev_slices, devs, car)
     if ev_mid is None:
         # The car of an account with no EV meter, half-hour by half-hour as the Devices view splits
         # it (`_apply_ev`): its dispatches, its stored split, and whether the bill has spoken. Beside
@@ -1103,15 +1125,28 @@ def _rate_brackets(store, utc_start, utc_end, bucket_of) -> dict:
     return out
 
 
-def _hybrid_ev_brackets(store, ev_mid, ev_main, phys_ev, ev_slices, devs):
+def _hybrid_ev_brackets(store, ev_mid, ev_main, phys_ev, ev_slices, devs, car=_car_first.OCTOPUS):
     """An account WITH an EV meter: the car's brackets are the Devices view's hybrid EV (4 Nov 2026,
     staging: Flow's EV was the charger's own reading, ~0.04% off the Devices view, the house the
-    other way). Each half-hour the fold changes (`_hybrid_ev_slot_folds`, the Devices view's own)
+    other way). Each half-hour the fold changes (`_hybrid_ev_slot_moves`, the Devices view's own)
     takes its folded kWh and £: over the main's EV slices at their own rates where the half-hour is
     synthetic (Octopus's split), else in one bracket at its rate. Its carbon stays the charger's, as
-    the Devices view keeps it. The house, the meter less the devices, follows. In place on `devs`."""
-    hyb = _hybrid_ev_by_block(ev_main, phys_ev)
-    for bs, (_bk, _bc, ak, ac) in _hybrid_ev_slot_folds(store, ev_mid, hyb, phys_ev).items():
+    the Devices view keeps it. A device the car's share clipped (car_first) is scaled down in every
+    bracket by the fold's factor. The house, the meter less the devices, follows. In place on `devs`."""
+    hyb = _hybrid_ev_by_block(ev_main, phys_ev, car)
+    for bs, mv in _hybrid_ev_slot_moves(store, ev_mid, hyb, phys_ev).items():
+        for mid, (bk, bc, ak, ac) in mv.items():
+            if mid in (ev_mid, "electricity_main") or bk <= 1e-9:
+                continue
+            nb = (devs.get(bs) or {}).get(mid)
+            if not nb:
+                continue
+            fk, fc = ak / bk, (ac / bc if abs(bc) > 1e-12 else ak / bk)
+            for n, v in nb.items():
+                v[0] *= fk
+                v[1] *= fc
+                v[2] *= fk
+        _bk, _bc, ak, ac = mv[ev_mid]
         was = (devs.get(bs) or {}).get(ev_mid) or {}
         g = sum(v[2] for v in was.values())
         new: dict = {}
@@ -1136,21 +1171,21 @@ def _bracket_values(b):
             for s, nb in b.items()}
 
 
-def day_brackets(store, tz_name, utc_start, utc_end) -> dict:
+def day_brackets(store, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) -> dict:
     """The rate brackets per LOCAL day in [utc_start, utc_end): `rows` [{day, b: {series:
     {n: [kWh, £, g]}}}], `n` the bracket index (`width_p` × n pence and up), `g` grams of CO₂ (Flow
     design §5). Kept at 4 dp so the page sums days into months and years without per-day rounding."""
     data = _rate_brackets(store, utc_start, utc_end,
-                          _local_day_of(utc_start, utc_end, ZoneInfo(tz_name)))
+                          _local_day_of(utc_start, utc_end, ZoneInfo(tz_name)), car)
     return {"width_p": RATE_BRACKET_P, "meter_series": METER_SERIES, "export_series": EXPORT_SERIES,
             "ev_series": EV_SERIES,
             "rows": [{"day": d, "b": _bracket_values(data[d])} for d in sorted(data)]}
 
 
-def slot_brackets(store, utc_start, utc_end) -> dict:
+def slot_brackets(store, utc_start, utc_end, car=_car_first.OCTOPUS) -> dict:
     """The rate brackets per half-hour in [utc_start, utc_end), keyed by its naive-UTC start
     (`slot`, as slot_stats). Only half-hours with grid import appear."""
-    data = _rate_brackets(store, utc_start, utc_end, lambda bs: bs)
+    data = _rate_brackets(store, utc_start, utc_end, lambda bs: bs, car)
     return {"width_p": RATE_BRACKET_P, "meter_series": METER_SERIES, "export_series": EXPORT_SERIES,
             "ev_series": EV_SERIES,
             "rows": [{"slot": s, "b": _bracket_values(data[s])} for s in sorted(data)]}

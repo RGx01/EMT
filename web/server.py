@@ -1059,10 +1059,16 @@ def charts_page():
         block_count = store_access.store().count_blocks()
     except Exception:
         block_count = 0
+    try:
+        import usage_view as _uv
+        ev_meter = _uv._configured_ev_meter_id(load_config()) is not None
+    except Exception:
+        ev_meter = False
     return render_template(
         "charts.html",
         block_count=block_count,
         active="charts",
+        ev_meter=ev_meter,
     )
 
 
@@ -7090,6 +7096,10 @@ def api_energy():
             return jsonify({"error": "resolution must be period|day|block"}), 400
 
         kind = (request.args.get("kind") or "billing").lower()
+        # The car's share on the charts (car_first, 28 Nov 2026): Octopus's split unless the
+        # page asks for the charger's meter. The day charts, the stats rows and the brackets.
+        import car_first as _car_first
+        car = _car_first.mode(request.args.get("car"))
         # `include` defaults to `usage` for a period request (that IS the answer)
         # and to NOTHING for day/block, where the rows are the answer and an
         # aggregate is an extra scan the caller did not ask for.
@@ -7148,10 +7158,10 @@ def api_energy():
             import usage_view
             return jsonify({"resolution": resolution, "timezone": tz_name, "period": meta,
                             "range": {"start_utc": utc_start, "end_utc": utc_end},
-                            "stats": (usage_view.day_stats(store, cfg, tz_name, utc_start, utc_end)
+                            "stats": (usage_view.day_stats(store, cfg, tz_name, utc_start, utc_end, car)
                                       if resolution == "day"
                                       else usage_view.slot_stats(store, cfg, tz_name,
-                                                                 utc_start, utc_end))})
+                                                                 utc_start, utc_end, car))})
         if fields == "brackets":
             # The rate brackets (BL-93, rate brackets design): grid import by the 2.5p bracket of
             # the rate it was charged, per local day (`day`) or half-hour (`block`), for the whole
@@ -7160,9 +7170,9 @@ def api_energy():
             import usage_view
             return jsonify({"resolution": resolution, "timezone": tz_name, "period": meta,
                             "range": {"start_utc": utc_start, "end_utc": utc_end},
-                            "brackets": (usage_view.day_brackets(store, tz_name, utc_start, utc_end)
+                            "brackets": (usage_view.day_brackets(store, tz_name, utc_start, utc_end, car)
                                          if resolution == "day"
-                                         else usage_view.slot_brackets(store, utc_start, utc_end))})
+                                         else usage_view.slot_brackets(store, utc_start, utc_end, car))})
         if fields == "days":
             # Which days moved, and nothing else — for a client that keeps rows by day and
             # re-fetches only those (C, 2 Oct 2026). With `since=YYYY-MM-DD` (a local day):
@@ -7236,9 +7246,9 @@ def api_energy():
             # The Usage Stats / Spiral rows (usage_view): one per local day at `day`,
             # one per half-hour slot at `block`, with the meters to draw them with.
             import usage_view
-            out["stats"] = (usage_view.day_stats(store, cfg, tz_name, utc_start, utc_end)
+            out["stats"] = (usage_view.day_stats(store, cfg, tz_name, utc_start, utc_end, car)
                             if resolution == "day"
-                            else usage_view.slot_stats(store, cfg, tz_name, utc_start, utc_end))
+                            else usage_view.slot_stats(store, cfg, tz_name, utc_start, utc_end, car))
         if "billing" in include:
             # The Billing tab's data (billing_view): at `period` the bill summary the
             # card is formatted from; at `day` each day's chart series and side panel.
@@ -7246,7 +7256,7 @@ def api_energy():
             import billing_view
             out["billing"] = (billing_view.period_billing(store, cfg, tz_name, utc_start, utc_end, meta)
                               if resolution == "period"
-                              else billing_view.day_billing(store, cfg, tz_name, utc_start, utc_end))
+                              else billing_view.day_billing(store, cfg, tz_name, utc_start, utc_end, car))
         return jsonify(out)
     except Exception as e:
         logger.exception("api_energy failed")
