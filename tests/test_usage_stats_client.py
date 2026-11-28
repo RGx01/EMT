@@ -54,7 +54,7 @@ class UsageStatsReadsTheOneEndpoint(unittest.TestCase):
         self.assertNotIn("/api/charts/", _SRC)
 
     def test_no_blocks_is_an_empty_chart_not_an_error(self):
-        self.assertIn("if (res.status === 404) { write(null); return EMPTY; }", _SRC)
+        self.assertIn("if (res.status === 404) { write(null, g); return EMPTY; }", _SRC)
 
 
 if __name__ == "__main__":

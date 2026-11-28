@@ -495,7 +495,9 @@
 // ── The car's share on the charts (car_first, 28 Nov 2026, the user) ───────────────────────
 // With an EV charger set up as a device, the Billing day charts and Usage Stats show the car as
 // Octopus's split (the default; it matches the bill card and EMT-Lite) or as the charger's own meter.
-// One choice for both tabs, kept per browser; switching reloads, so every view is drawn from it.
+// One choice for both tabs, kept per browser. Switching redraws in place (28 Nov 2026, the user: a
+// reload blanked the page until the new figures came): the caches kept for the other view are dropped
+// and each view refreshes as the data poll refreshes it, keeping what is on screen until it is ready.
 window.EMT = window.EMT || {};
 EMT.hasEvMeter = {{ (ev_meter or false)|tojson }};
 EMT.carFigure = function () {
@@ -505,8 +507,11 @@ EMT.carFigure = function () {
 };
 EMT.carQ = function () { return EMT.carFigure() === 'meter' ? '&car=meter' : ''; };
 EMT.setCarFigure = function (v) {
-  try { localStorage.setItem(EMT.lsKey('emt_car_figure'), v === 'meter' ? 'meter' : 'octopus'); } catch (e) {}
-  location.reload();
+  v = v === 'meter' ? 'meter' : 'octopus';
+  try { localStorage.setItem(EMT.lsKey('emt_car_figure'), v); } catch (e) {}
+  document.querySelectorAll('.emt-switch input').forEach(function (i) { i.checked = v !== 'meter'; });
+  if (typeof EMT.onCarChange === 'function') EMT.onCarChange();
+  else location.reload();
 };
 EMT.CAR_TITLE = 'EV Split \u2014 how the charts and Usage Stats give the car its share.\n' +
   'On: as Octopus split each half-hour, once Octopus has (a day or two after); until then, as your ' +
@@ -541,7 +546,8 @@ EMT.carSwitchHTML = function (id) {
 //   * One request at a time: Spiral and Usage Stats asking together share it.
 window.EMTDayRows = (function () {
   var RECENT = 35, RECENT_MAX = 60;
-  var mem = null, inflight = null;
+  var mem = null, inflight = null, gen = 0;   // gen: bumped by reset(), so a fetch begun before it
+                                              // writes nothing (the EV Split switch)
   // one cache per car choice, so switching is a whole fetch the first time and instant after.
   // `2` (28 Nov 2026): the car's share changed for days whose data did not move, so rows kept
   // before it are dropped, not served — a day's fingerprint follows its data, not the code.
@@ -554,7 +560,8 @@ window.EMTDayRows = (function () {
     try { mem = JSON.parse(localStorage.getItem(key()) || 'null'); } catch (e) { mem = null; }
     return mem;
   }
-  function write(c) {
+  function write(c, g) {
+    if (g !== undefined && g !== gen) return;   // begun for the other view: not kept
     mem = c;
     try { if (c) localStorage.setItem(key(), JSON.stringify(c)); else localStorage.removeItem(key()); }
     catch (e) { /* quota — kept in memory for this page */ }
@@ -574,21 +581,23 @@ window.EMTDayRows = (function () {
     return res.j.fingerprint;
   }
   async function whole(token) {
+    var g = gen;
     var res = await getJSON('/api/energy?resolution=day&kind=all&fields=stats');
-    if (res.status === 404) { write(null); return EMPTY; }
+    if (res.status === 404) { write(null, g); return EMPTY; }
     if (res.j.error) throw new Error(res.j.error);
     var payload = res.j.stats, rows = payload.rows || [];
     var since = addDays(rows.length ? rowDay(rows[rows.length - 1]) : new Date().toISOString().slice(0, 10), -RECENT);
     var f = await check(since);
     write(f ? {payload: payload, since: since, history: f.history, epoch: f.epoch,
-               config: f.config, days: f.days, token: token || null} : null);
+               config: f.config, days: f.days, token: token || null} : null, g);
     return payload;
   }
   async function update(token) {
+    var g = gen;
     var c = read();
     if (!c || !c.payload) return whole(token);
     var f = await check(c.since);
-    if (!f) { write(null); return EMPTY; }
+    if (!f) { write(null, g); return EMPTY; }
     var rows = c.payload.rows || [], last = rows.length ? rowDay(rows[rows.length - 1]) : c.since;
     if (f.history !== c.history || f.epoch !== c.epoch || f.config !== c.config
         || daysBetween(c.since, last) > RECENT_MAX) return whole(token);
@@ -606,9 +615,10 @@ window.EMTDayRows = (function () {
       c.payload = Object.assign({}, fresh, {rows: kept.concat(fresh.rows || []).sort(function (a, b) {
         return rowDay(a) < rowDay(b) ? -1 : 1; })});
     }
+    if (g !== gen) return c.payload;            // begun for the other view: not kept
     c.days = f.days;
     if (token) c.token = token;
-    write(c);
+    write(c, g);
     return c.payload;
   }
   // The rows, brought up to date. `token`: the data token the caller read FIRST (it is
@@ -619,7 +629,9 @@ window.EMTDayRows = (function () {
   }
   // What is kept, without asking the server — for an instant first paint.
   function peek() { var c = read(); return c && c.payload ? {payload: c.payload, token: c.token} : null; }
-  return {get: get, peek: peek};
+  // The EV Split switch moved: what is kept is the other view's. The new view's is read from its own key.
+  function reset() { gen++; mem = null; inflight = null; }
+  return {get: get, peek: peek, reset: reset};
 })();
 // The whole payload was also kept as 'emt_bar_summary' until 2 Oct 2026: drop that copy.
 try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
@@ -1827,8 +1839,10 @@ async function _barFetchFresh() {
     // token is read FIRST: if the data moves between the two requests the token is the
     // older one, so the next poll refreshes — never a stale chart under a fresh token.
     // The rows come from EMTDayRows (kept by day; only moved days re-fetched).
+    var car = EMT.carFigure();
     var ver = await _fetchDataVersion();
     var json = Object.assign({}, await EMTDayRows.get(ver), {data_version: ver});
+    if (car !== EMT.carFigure()) return;   // the EV Split moved while it was fetched: its own fetch draws
     _applyBarJson(json);
     barLastFetch = Date.now();
     // Read at the redraw, not before the fetch: the reader may have scrolled while it ran.
@@ -5858,6 +5872,20 @@ async function _refreshIfChanged(force) {
     return true;
   } finally { _refreshInFlight = false; }
 }
+
+// The EV Split switch moved (EMT.setCarFigure): drop what is kept for the other view and refresh in
+// place, as the data poll does — each view keeps what is on screen until its new figures are drawn.
+EMT.onCarChange = function () {
+  EMTDayRows.reset();
+  barBrDays = null; barBrToken = null; barBrHH = null; barBrHHKey = null;
+  (function go() {                         // a poll's refresh under way: after it, not instead
+    if (_refreshInFlight) return setTimeout(go, 200);
+    _refreshIfChanged(true);
+  })();
+  // the tab not on screen: its cache is dropped, so it is drawn afresh when it is next shown
+  if (_activeChart !== 'daily' && window.EMTBilling && EMTBilling._state && EMTBilling._state.inited)
+    EMTBilling.refresh();
+};
 
 // The settlement pill's counts, redrawn with the data (and on a tab coming back): drawn once at
 // load, it stood still until a reload. Best-effort — the pill is a hint, never worth an error.
