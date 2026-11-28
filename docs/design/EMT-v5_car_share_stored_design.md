@@ -145,8 +145,14 @@ Octopus's car and the battery cut on every page.
 ## 4. What it costs
 
 - Three columns on `blocks`, NULL on every main row and on every account without an EV meter.
-- One sweep of history on each install's first start (a day a transaction, paced, as version 2's was).
-  On the Pi the SD card's commit stalls apply; version 2's walk is the measure.
+- One sweep of history on each install's first start, beside the live tick, as every sweep runs: held
+  until startup's writes have settled (`_hold_sweep_after_startup`: 60 s after startup, no poll running,
+  at most 5 min), then a day a transaction, the loop yielded between. The tick is not paused — only a
+  restore (a v4 import is one), a delete and a vacuum pause it, and a pause across a half-hour boundary
+  costs an interpolated block, where a commit stall costs only a late tick (blocks hold register
+  readings; nothing is lost). After a restore or upgrade the SD card has shown about a minute of 2–6 s
+  stalls. Version 3 writes only the half-hours Octopus has split on an account with an EV meter, and
+  on each only the `_oct` columns: the build measures the walk on the prod copy, the soak on the Pi.
 - settle() does a second share calculation per settled half-hour with an EV meter: arithmetic only.
 
 ## 5. Order of the build
