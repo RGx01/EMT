@@ -62,8 +62,11 @@ def cap_usage(completed_slots: Iterable[tuple], tz_name: str,
     fullest delivered half-hour (a saturated slot ≈ true power). Each slot then
     contributes `|energy| / power` hours, so the cap boundary can fall MID-slot.
 
-    `completed_slots` — iterable of (raw_start, raw_end, energy_kwh); `completed` rows
-    only. Returns `{cap_day: {"used_hours", "over", "boundary_slot", "boundary_frac"}}`:
+    `completed_slots` — iterable of (raw_start, raw_end, energy_kwh[, counted]); `completed`
+    rows only. A row with `counted` False (a bump, a peak-billed charge: `engine.cap_excluded`)
+    adds no time but still sets the power: left out first, a bump's full half-hours went, and a
+    0.07 kWh tail after it became the fullest half-hour and counted as 30 minutes (29 Nov 2026).
+    Returns `{cap_day: {"used_hours", "over", "boundary_slot", "boundary_frac"}}`:
       - `used_hours` — total charged hours in the cap-day,
       - `over` — whether it exceeds `cap_hours`,
       - `boundary_slot` — the slot_start whose running charge-time first reaches the cap
@@ -77,19 +80,25 @@ def cap_usage(completed_slots: Iterable[tuple], tz_name: str,
     for row in completed_slots:
         s0 = row[0]; e0 = row[1] if len(row) > 1 else None
         energy = row[2] if len(row) > 2 else None
+        counted = bool(row[3]) if len(row) > 3 else True
         if not s0 or energy is None:
             continue
         d = by_day.setdefault(cap_day_key(s0, tz_name), {})
-        d[str(s0)] = d.get(str(s0), 0.0) + abs(float(energy))   # one row/slot; sum defensively
+        e0, c0 = d.get(str(s0), (0.0, False))        # one row/slot; sum defensively
+        d[str(s0)] = (e0 + abs(float(energy)), c0 or counted)
 
     out: dict = {}
     for day, slots in by_day.items():
-        items = sorted(slots.items())                 # (slot_start, |energy|) in time order
-        max_e = max((e for _, e in items), default=0.0)
+        if not any(c for _e, c in slots.values()):
+            continue                                   # nothing counted: absent, as an empty feed was
+        items = sorted(slots.items())                 # (slot_start, (|energy|, counted)) in time order
+        max_e = max((e for _, (e, _c) in items), default=0.0)   # every completed half-hour, counted or not
         power = 2.0 * max_e                            # kW — charge-card basis (saturated slot)
         cum = 0.0
         b_slot = b_frac = None
-        for slot_start, e in items:
+        for slot_start, (e, counted) in items:
+            if not counted:
+                continue
             ct = (e / power) if power > 1e-9 else 0.0  # charge-hours this slot
             if b_slot is None and cum + ct >= cap_hours - 1e-12:
                 need = max(0.0, cap_hours - cum)

@@ -10001,12 +10001,14 @@ def _build_upcoming_dispatches(history, rates, day_peak, now_iso,
 def _cap_rows(cap_hist, store):
     """The charges the 6-hour count takes, as iog_cap.cap_usage wants them: completed dispatches, less
     a bump charge and anything the pricing leaves out of the cap (engine.cap_excluded: a bump Octopus
-    labels `unknown`, a peak-billed charge). The Smart Charging card's rule, and the EV card's."""
+    labels `unknown`, a peak-billed charge). A left-out charge is passed with `counted` False: it adds no
+    time but still sets the charger's power, so a trickle after a bump is not taken for a full half-hour."""
     import engine as _eng
     bump = {r["slot_start"] for r in cap_hist if (r.get("source") or "") in _BUMP_SOURCES}
-    return [(r["raw_start"], r["raw_end"], r["energy_kwh"]) for r in cap_hist
-            if r.get("kind") == "completed" and r.get("raw_start") and r.get("raw_end")
-            and r["slot_start"] not in bump and not _eng.cap_excluded(r["slot_start"], store)]
+    return [(r["raw_start"], r["raw_end"], r["energy_kwh"],
+             r["slot_start"] not in bump and not _eng.cap_excluded(r["slot_start"], store))
+            for r in cap_hist
+            if r.get("kind") == "completed" and r.get("raw_start") and r.get("raw_end")]
 
 
 def _ev_cap_now(store, main_id, tz, now):

@@ -126,7 +126,7 @@ class TheUsers(unittest.TestCase):
         server = open(os.path.join(root, "web", "server.py"), encoding="utf-8").read()
         self.assertIn("exclude=lambda s: _eng_oc.cap_excluded(s, store))", charts)
         # the rule is in _cap_rows since the EV card shares it (22 Nov 2026)
-        self.assertIn("and r[\"slot_start\"] not in bump and not _eng.cap_excluded(r[\"slot_start\"], store)]", server)
+        self.assertIn("r[\"slot_start\"] not in bump and not _eng.cap_excluded(r[\"slot_start\"], store))", server)
         self.assertIn("cap = _cap.cap_usage(_cap_rows(cap_hist, store), tz_name, None)", server)
 
 
