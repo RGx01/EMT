@@ -52,19 +52,19 @@
   "status": 200
  },
  "Usage Stats: 1 Oct": {
-  "sha256": "c077f9e934722aefb31de9573940e68f791ca635ca9150614ff531891b8ff9fe",
+  "sha256": "63afa42d69349c6029cde12296ef8db5b0db9431bb64f05b76884b5a7fa63e78",
   "status": 200
  },
  "Usage Stats: 30 Sep": {
-  "sha256": "d906e035321632a9e8693232b73c14a22563b956ee933aa4a4ed2dedb3197d1d",
+  "sha256": "f6be36b42e7e7890bd70185731f48a2664a66d1714f264d3173d81f8ede0e92b",
   "status": 200
  },
  "Usage Stats: all days": {
-  "sha256": "a360b44a6395a29cacc21660cc043960736232b248d3a7e066e2a2aa46d1e874",
+  "sha256": "8e4f6744231d0834b45ca34e47ae293d77c041c32e008b51efd1753f8844bbce",
   "status": 200
  },
  "Usage Stats: days over 1 Oct": {
-  "sha256": "d3cf9767b0946c2d206cf3f87a649b7c3ee040e9de62556a396cb8c254ca113f",
+  "sha256": "8ad12bf6701d80cbf5500747d37e953e924ca59235c1e014754e88e954dcc2ba",
   "status": 200
  }
 }

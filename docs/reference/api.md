@@ -90,6 +90,9 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   Octopus has split), else the charger's ([pricing-and-settlement.md](pricing-and-settlement.md#the-cars-share-on-the-charts)).
   The Charts page sends it when its **EV Split** switch is off; the bill card's breakdown is always
   Octopus's split.
+- `fields=stats` (at `day` or `block`): the Usage Stats rows. With a yield sensor on the Site (`has_solar`,
+  29 Nov 2026) each row also has `solar_kwh` and `solar_est_kwh` — the panels' yield and the part of it from HA's
+  hourly statistics — None where none is held ([data-management-and-devices.md](data-management-and-devices.md#solar-yield)).
 - Capped: 31 days at `block`, 366 at `period` (`_ENERGY_MAX_DAYS`).
 - `/api/periods` lists the periods to choose from (`kind` = billing, month, quarter, year, live).
   With `include=net_cost`, each period's total is each local day's net to the penny, summed — except

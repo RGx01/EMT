@@ -646,6 +646,8 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
     <div class="bar-toolbar-left">
       <div class="bar-seg bar-show" id="bar-show-seg" title="The devices' import and export, or grid import by the price it was charged">
         <button class="bar-seg-btn active" onclick="barSetShow('devices',this)">Devices</button>
+        <button class="bar-seg-btn"        onclick="barSetShow('solar',this)" id="bar-solar-btn" style="display:none"
+                title="What your panels made, from the Site's yield sensor; the export below the axis if you choose">Solar yield</button>
         <button class="bar-seg-btn"        onclick="barSetShow('brackets',this)">Rate brackets</button>
         <button class="bar-seg-btn"        onclick="barSetShow('flow',this)" title="Where the grid's import went: by the price it was charged, to the house and each device">Flow</button>
         <button class="bar-seg-btn"        onclick="barSetShow('running',this)">Running total</button>
@@ -714,6 +716,11 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
     </div>
     <div id="bar-sub-bar" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1 1 auto; min-width:0;"></div>
     <div id="bar-toggles" class="bar-toggles">
+      <label id="bar-solar-exp-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"
+             title="The grid export below the axis, beside what the panels made">
+        <input type="checkbox" id="bar-solar-exp" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
+        Export
+      </label>
       <label id="bar-standing-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;">
         <input type="checkbox" id="bar-standing-cb" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
         Inc. standing charge
@@ -1287,7 +1294,8 @@ function barPdfSettings() {
   var lbl = document.querySelector('#bar-sub-bar .bar-period-label');
   add(lbl ? 'Range' : 'Years', lbl ? lbl.textContent.trim()
       : Array.from(barActiveYears).sort().join(', '));
-  var opts = [['bar-standing-wrap', 'bar-standing-cb', 'Standing charge'],
+  var opts = [['bar-solar-exp-wrap', 'bar-solar-exp', 'Export'],
+              ['bar-standing-wrap', 'bar-standing-cb', 'Standing charge'],
               ['bar-net-wrap', 'bar-net-cb', null], ['bar-run-wrap', 'bar-run-cb', 'Running total'],
               ['bar-tariff-wrap', 'bar-tariff-cb', 'Tariffs'],
               ['bar-eras-wrap', 'bar-eras-cb', 'Eras']]
@@ -1649,6 +1657,12 @@ var barBlockMinutes = 30;    // populated from the /api/energy fields=stats resp
 var barMeters = [];       // [{id, label, color, is_sub}]
 var barExportColor = '#ff7f0e';
 var barHasPostcode = false;
+// The Solar yield view (the solar yield design, 29 Nov 2026): shown with a yield sensor on the Site; kWh only,
+// so the metric chosen in the other views is kept aside while it is on and given back on the way out
+var barHasSolar = false, barSolarPrevMetric = null;
+var BAR_SOLAR_COLOR = '#f5b301';
+function barSolar() { return barShow === 'solar'; }
+function barSolarExport() { var cb = document.getElementById('bar-solar-exp'); return !!(cb && cb.checked); }
 
 var MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -1661,7 +1675,7 @@ function barIncStanding() {
 // first bar, on the right-hand axis. Not on HH (its Net box is its running total), in Rate brackets, Flow or
 // Running total, nor in month order, where the bars are not in time order.
 function barRunAvailable() {
-  if (barPeriod === 'hh' || barBrackets() || barFlow() || barRunning()) return false;
+  if (barPeriod === 'hh' || barBrackets() || barFlow() || barRunning() || barSolar()) return false;
   return !(barMonthOrder === 'month' && (barPeriod === 'monthly' || barSpanMonthFirst()));
 }
 function barShowRun() {
@@ -1672,6 +1686,7 @@ function barShowRun() {
 // The Net line over the bars (31 Oct 2026; Net was a view of its own, a bar per period).
 function barShowNet() {
   if (barBrackets()) return false;          // the brackets are import's price, not the bill
+  if (barSolar()) return false;             // the panels' yield is not the bill either
   var cb = document.getElementById('bar-net-cb');
   return cb ? cb.checked : false;
 }
@@ -1681,8 +1696,8 @@ function barSaveState() {
     var cb = document.getElementById('bar-standing-cb');
     localStorage.setItem(EMT.lsKey('emt_bar_state'), JSON.stringify({
       period:   barPeriod,
-      metric:   barMetric,
-      net:      barShowNet(),
+      metric:   barSolar() && barSolarPrevMetric ? barSolarPrevMetric : barMetric,
+      net:      !!(document.getElementById('bar-net-cb') || {}).checked,
       run:      !!(document.getElementById('bar-run-cb') || {}).checked,
       order:    barMonthOrder,
       spanRes:  barSpanRes,
@@ -1703,6 +1718,7 @@ function barSaveState() {
       accStart:    barAccStart,
       accStanding: barAccIncStanding,
       span:        barSpanId,
+      solarExp:    barSolarExport(),
     }));
   } catch(e) {}
 }
@@ -1760,6 +1776,9 @@ function barLoadState(availableYears) {
     var ec = document.getElementById('bar-eras-cb');
     if (ec) ec.checked = st.eras !== false;              // on until turned off: an era is there to be seen
     if (['devices','brackets','flow','running'].indexOf(st.show) !== -1) barShow = st.show;
+    if (st.show === 'solar' && barHasSolar) { barShow = 'solar'; barSolarPrevMetric = barMetric; barMetric = 'kwh'; }
+    var _se = document.getElementById('bar-solar-exp');
+    if (_se) _se.checked = st.solarExp === true;
     if (typeof st.accSeries === 'string') barAccSeries = st.accSeries;
     if (st.accMode === 'lifetime' || st.accMode === 'year') barAccMode = st.accMode;
     if (st.accView === 'line' || st.accView === 'spiral') barAccView = st.accView;
@@ -1807,6 +1826,9 @@ function _applyBarJson(json) {
   if (costBtn) costBtn.textContent = barCurrency + ' Cost';
   var co2Btn = document.getElementById('bar-co2-btn');
   barHasPostcode = !!json.has_postcode;
+  barHasSolar = !!json.has_solar;
+  var _sb = document.getElementById('bar-solar-btn');
+  if (_sb) _sb.style.display = barHasSolar ? '' : 'none';
   if (co2Btn) co2Btn.style.display = json.has_postcode ? '' : 'none';
   if (barMetric === 'co2' && !json.has_postcode) barMetric = 'kwh';
   var years = [...new Set(barData.map(r => r.year))].sort();
@@ -1817,6 +1839,11 @@ function _applyBarJson(json) {
   }
   barActiveYears = new Set(years);
   barLoadState(years);          // restore saved view state (validated against data)
+  // the yield sensor taken off the Site while the view was on: back to the devices, with the metric set aside
+  if (barSolar() && !barHasSolar) {
+    barShow = 'devices';
+    if (barSolarPrevMetric) { barMetric = barSolarPrevMetric; barSolarPrevMetric = null; }
+  }
   barSyncUI();
   barBlockMinutes = json.block_minutes || 30;
   barInited = true;
@@ -2544,7 +2571,7 @@ function barInitSplit() {
 // whole meter, the house or one device, or the export (`/api/energy?fields=brackets`). One rule for
 // every tariff; no standing charge, Net line or carbon in this view. A negative price (an Agile
 // plunge) has brackets below 0p, and its £ is a credit, below the axis.
-var barShow = 'devices';          // 'devices' | 'brackets' | 'running'
+var barShow = 'devices';          // 'devices' | 'solar' | 'brackets' | 'flow' | 'running'
 // BL-104: the Running total view — which running total, wound how, and the standing charge in net
 var barAccSeries = 'net';         // 'net' | 'import' | 'export' | a device id | 'standing'
 var barAccMode = 'lifetime';      // 'lifetime' | 'year'
@@ -3322,6 +3349,8 @@ function barFlowBuildTable(tbl, aggList) {
 }
 
 function barSetShow(v, el) {
+  if (v === 'solar' && barShow !== 'solar') { barSolarPrevMetric = barMetric; barMetric = 'kwh'; }
+  else if (v !== 'solar' && barShow === 'solar' && barSolarPrevMetric) { barMetric = barSolarPrevMetric; barSolarPrevMetric = null; }
   barShow = v;
   // Flow has Era where the others have Yearly (4 Nov 2026, the user: in Flow, Yearly totalled what
   // Monthly did — the years ticked); each turns into the other on the way in and out, Yearly to Span or
@@ -3354,7 +3383,11 @@ function barBrSyncUI() {
   vis('bar-br-wrap', on, 'flex');
   vis('bar-br-series', on, '');
   vis('bar-series-slot', on || barRunning(), 'flex');
-  vis('bar-net-wrap', !on && !fl, 'flex');
+  var so = barSolar();
+  vis('bar-net-wrap', !on && !fl && !so, 'flex');
+  vis('bar-solar-exp-wrap', so, 'flex');
+  vis('bar-metric-seg', !so, '');           // kWh only
+  vis('bar-car-seg', !so && !!EMT.hasEvMeter, 'inline-flex');   // no car in the panels' yield
   vis('bar-sort-btn', !on && !fl);
   vis('bar-flow-head', fl, 'flex');
   var spanOk = barSpans().length > 0;
@@ -3380,6 +3413,7 @@ function barLineStyle(n) {
 
 function barGetDatasets(labels, aggList, isHH) {
   if (barBrackets()) return barBrDatasets(aggList);
+  if (barSolar()) return barSolarDatasets(aggList);
   // Import meters stacked above axis, export below, all in same stack
   var datasets = [];
 
@@ -3465,6 +3499,56 @@ function barGetDatasets(labels, aggList, isHH) {
   return datasets;
 }
 
+// The Solar yield view's bars: the yield above the axis, and the grid export below it when asked for. A bar
+// with no yield held (before the sensor's history, or HA had none) is a gap, not a zero.
+function barSolarDatasets(aggList) {
+  var ds = [{label: 'Solar yield', _solar: true,
+             data: aggList.map(function(a) { return a.solar_kwh == null ? null : Math.round(a.solar_kwh * 1000) / 1000; }),
+             backgroundColor: BAR_SOLAR_COLOR, borderRadius: 0, stack: 'main'}];
+  if (barSolarExport()) {
+    ds.push({label: 'Export', data: aggList.map(function(a) { return -Math.round((a.exp_kwh || 0) * 1000) / 1000; }),
+             backgroundColor: barExportColor, borderRadius: 3, stack: 'main'});
+  }
+  return ds;
+}
+
+// The hover's lines under a Solar yield bar: what the panels made and the export, and how much of the yield is
+// HA's hours split in two (an estimate)
+function barSolarFoot(agg) {
+  var y = agg.solar_kwh, out = '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n';
+  out += 'Solar yield: ' + (y == null ? 'none held' : y.toFixed(3) + ' kWh') + '  Export: ' + (agg.exp_kwh || 0).toFixed(3) + ' kWh';
+  if (agg.solar_est_kwh > 0.0005) out += '\nFrom HA\u2019s hourly figures (each hour halved): ' + agg.solar_est_kwh.toFixed(3) + ' kWh';
+  return out;
+}
+
+function barSolarLegend(el, dot) {
+  el.innerHTML += dot(BAR_SOLAR_COLOR, 'Solar yield');
+  if (barSolarExport()) el.innerHTML += dot(barExportColor, 'Export');
+}
+
+// The Solar yield view's table: each bar's yield, and its export when shown
+function barSolarBuildTable(tbl, aggList, labels, pd) {
+  var exp = barSolarExport();
+  var html = '<thead><tr><th style="cursor:pointer;user-select:none;" onclick="barToggleSort()" title="Click to change sort order">Period <span id="bar-sort-arrow">' +
+    (barSortDesc ? '\u2193' : '\u2191') + '</span></th><th><span class="bar-legend-dot" style="background:' + BAR_SOLAR_COLOR +
+    ';margin-right:5px;"></span>Solar yield</th>' +
+    (exp ? '<th><span class="bar-legend-dot" style="background:' + barExportColor + ';margin-right:5px;"></span>Export</th>' : '') + '</tr>';
+  var ty = 0, te = 0, any = false, body = '';
+  var idx = labels.map(function(_, i) { return i; });
+  if (barSortDesc) idx = idx.slice().reverse();
+  idx.forEach(function(i) {
+    var a = aggList[i], y = a.solar_kwh, e = Math.round((a.exp_kwh || 0) * 1000) / 1000;
+    if (y != null) { y = Math.round(y * 1000) / 1000; ty += y; any = true; }
+    te += e;
+    body += '<tr><td>' + barPeriodLabel(labels[i], i, pd) + '</td><td>' + (y == null ? '\u2014' : barFmt(y)) +
+      (a.solar_est_kwh > 0.0005 ? ' <span title="Part of it from HA\u2019s hourly figures, each hour halved" style="color:var(--muted);">\u2248</span>' : '') +
+      '</td>' + (exp ? '<td>' + barFmt(-e) + '</td>' : '') + '</tr>';
+  });
+  html += '<tr class="totals-row"><td style="font-weight:600;">Totals</td><td>' + (any ? barFmt(Math.round(ty * 1000) / 1000) : '\u2014') +
+    '</td>' + (exp ? '<td>' + barFmt(-Math.round(te * 1000) / 1000) + '</td>' : '') + '</tr></thead><tbody>' + body + '</tbody>';
+  tbl.innerHTML = html;
+}
+
 function barAggRows(filterFn) {
   var filtered = barData.filter(filterFn);
   var result = { standing:0, imp_kwh:0, exp_kwh:0, imp_cost:0, exp_cost:0, net_cost:0,
@@ -3484,6 +3568,11 @@ function barAggRows(filterFn) {
     result.imp_cost  += row.imp_cost  || 0;
     result.exp_cost  += row.exp_cost  || 0;
     result.net_cost  += row.net_cost  || 0;
+    // the panels' yield (the solar yield design): NULL-aware, a bar with none held is a gap
+    if (row.solar_kwh != null) {
+      result.solar_kwh = (result.solar_kwh || 0) + row.solar_kwh;
+      result.solar_est_kwh = (result.solar_est_kwh || 0) + (row.solar_est_kwh || 0);
+    }
     // carbon_g: NULL-aware — only accumulate when data exists (post-2.3.0 blocks)
     if (row.carbon_g_net != null)   result.carbon_g_net   = (result.carbon_g_net   || 0) + row.carbon_g_net;
     if (row.carbon_g_total != null) result.carbon_g_total = (result.carbon_g_total || 0) + row.carbon_g_total;
@@ -3881,6 +3970,7 @@ function barRender() {
             var onLine = items.some(function(it) { return it.dataset._net; });
             var agg = barGetDataForPeriod().aggList[idx];
             if (!agg) return '';
+            if (barSolar()) return barSolarFoot(agg);
             if (barBrackets()) {
               return '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n' + (barBrBoth()
                 ? barBrFootLine(agg, 'meter', 'Import') + '\n' + barBrFootLine(agg, 'export', 'Export')
@@ -4153,6 +4243,7 @@ function barBuildLegend() {
     _ds.forEach(function(d) { el.innerHTML += dot(barDsColor(d), d.label); });
     return;
   }
+  if (barSolar()) { barSolarLegend(el, dot); return; }
   if (barMetric === 'co2') {
     barMeters.forEach(function(m) { el.innerHTML += dot(m.color, m.label + ' carbon'); });
     el.innerHTML += dot(barExportColor, 'Export offset') + net;
@@ -5404,6 +5495,7 @@ function barBuildTable() {
   barBrNote(aggList);
   if (barBrackets()) { barBrBuildTable(tbl, aggList); return; }
   if (barFlow()) { barFlowBuildTable(tbl, aggList); return; }
+  if (barSolar()) { barSolarBuildTable(tbl, aggList, labels, pd); return; }
 
   // Build column headers
   // Each meter's import, the standing charge, then — when there are devices — the whole import (the

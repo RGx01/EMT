@@ -26,7 +26,9 @@ CARRY = (
                 "pv_power_sensor", "retired_at", "retired_reason", "power_source",
                 "rate_source",
                 # v5-only (22 Nov 2026): a v4 database has none, a v5 one carried as it is
-                "outdoor_temp_sensor")),
+                "outdoor_temp_sensor",
+                # v5-only (29 Nov 2026, the solar yield design): the Site's yield sensor
+                "solar_yield_sensor")),
     ("meter_channels", ("id", "meter_id", "channel", "read_sensor", "rate_sensor",
                         "standing_charge_sensor", "mpan", "tariff", "rate_source",
                         "standing_charge_source")),
@@ -83,7 +85,9 @@ DROP_COLUMNS = {
 # has ever written (spec Q7). `octopus_ask` (engine step 3b, 24 Oct 2026) is v5's own — a v4
 # database never has one; its records arrive as v4's carried `bill_split_wait`, which the store
 # moves into it on open, and `bill_ask` / `split_ask`, dropped as runtime state the asking rebuilds.
-DROP_TABLES = frozenset({"current_block", "current_reads", "reads", "octopus_ask"})
+# `solar_yield` (the solar yield design, 29 Nov 2026) is v5's own too, and a v4 database never has one; the panels'
+# yield is synced from HA's statistics again after the import.
+DROP_TABLES = frozenset({"current_block", "current_reads", "reads", "octopus_ask", "solar_yield"})
 
 # Carried key by key, under KEYS below.
 KEYED_TABLES = ("store_meta", "kraken_state")

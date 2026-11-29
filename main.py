@@ -143,6 +143,8 @@ async def main():
         _eng._kraken_poll_task_handle = poll_task
         # Once per process, like the poll task: engine_startup re-runs on restore.
         lag_task = asyncio.ensure_future(_eng.engine_loop_lag_monitor())
+        # The panels' yield from HA's statistics (the solar yield design): idle without a Site sensor
+        solar_task = asyncio.ensure_future(_eng.solar_yield_task(ha))
         await asyncio.gather(
             engine_loop_task(ha),
             ha.listen(),
@@ -158,11 +160,12 @@ async def main():
                 h.cancel()
         except Exception:
             pass
-        try:
-            if not lag_task.done():
-                lag_task.cancel()
-        except Exception:
-            pass
+        for _t in (lag_task, solar_task):
+            try:
+                if not _t.done():
+                    _t.cancel()
+            except Exception:
+                pass
         await ha.close()
         logger.info("Energy Meter Tracker add-on stopped")
 

@@ -7,6 +7,15 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **Solar yield in Usage Stats.** With solar panels, set the Site's new **Solar Yield Sensor** — the kWh
+  total HA's Energy dashboard takes for solar production — and Usage Stats gains a **Solar yield** view
+  beside Devices: what the panels made each half-hour, day, month or year, and with **Export** ticked the
+  grid export below the axis. EMT reads the sensor's history from HA's statistics, so the chart reaches back
+  as far as HA has kept it: the last ten days or so to the half-hour, older days from HA's hourly figures
+  with each hour split in two (the hover and the table say where). The yield is never part of the bill or
+  the devices. The **Solar / PV Power Sensor** moves from the battery to the Site too, so a home with panels
+  and no battery can have its PV dial on Live Power: on the battery's card as before, or a Solar card of its
+  own. A PV sensor set on a battery moves to the Site by itself.
 - **The car on the charts: Octopus's split or your charger's meter.** With an EV charger set up, Billing's
   day charts and Usage Stats now have an **EV Split** switch, which redraws the page in place. On (the default), a half-hour Octopus has
   split shows the car as Octopus split it, as the bill card and EMT-Lite do; until Octopus splits it (today,

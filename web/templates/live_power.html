@@ -2674,8 +2674,9 @@ function buildSocCard(meterId, info) {
   var isBatt  = type === 'battery';
   var isEV    = type === 'ev';
   var isHeatPump = type === 'heat_pump';
+  var isSolar = type === 'solar';          // the Site's PV dial with no battery to sit on (29 Nov 2026)
   var v2x     = info.v2x || false;
-  var icon    = isBatt ? '🔋' : (isEV ? '🚗' : '♨️');
+  var icon    = isBatt ? '🔋' : (isEV ? '🚗' : (isSolar ? '☀️' : '♨️'));
 
 
   // Battery icon + SoC — only for battery type
@@ -2696,9 +2697,9 @@ function buildSocCard(meterId, info) {
       '</div>';
   }
 
-  // Small PV / solar dial — battery only, shown when a PV sensor is configured.
+  // Small PV / solar dial — the Site's PV sensor, on the battery's card or a Solar card of its own.
   var pvGauge = '';
-  if (isBatt && info.pv_entity) {
+  if ((isBatt || isSolar) && info.pv_entity) {
     pvGauge =
       '<div class="dev-gauge" id="pv-gauge-' + meterId + '">' +
         '<div class="dev-gauge-label">☀️ PV</div>' +
@@ -2770,7 +2771,8 @@ function buildSocCard(meterId, info) {
     gaugeSection +
     // the car on IOG-SMB: today's noon-to-noon 6 hours, charged and planned (22 Nov 2026, the user)
     // today against yesterday; a battery with an SoC sensor can switch to its SoC
-    '<div class="td" id="td-' + meterId + '" data-td-kind="device" data-td-soc="' + (isBatt && info.soc_entity ? '1' : '') + '"></div>' +
+    // the Solar card is no meter's: it has no day of its own to show
+    (isSolar ? '' : '<div class="td" id="td-' + meterId + '" data-td-kind="device" data-td-soc="' + (isBatt && info.soc_entity ? '1' : '') + '"></div>') +
   '</div>';
 }
 

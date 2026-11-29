@@ -48,14 +48,16 @@ class WhereTheBoxApplies(unittest.TestCase):
         src = ("var barPeriod, barMonthOrder, SHOW, MONTHFIRST = false;\n"
                "function barBrackets() { return SHOW === 'brackets'; } function barFlow() { return SHOW === 'flow'; }\n"
                "function barRunning() { return SHOW === 'running'; } function barSpanMonthFirst() { return MONTHFIRST; }\n"
+               "function barSolar() { return SHOW === 'solar'; }\n"
                + _fn("barRunAvailable") +
                "\nvar cases = [['daily','devices','date',false], ['monthly','devices','date',false],"
                " ['yearly','devices','date',false], ['span','devices','date',false], ['hh','devices','date',false],"
                " ['monthly','devices','month',false], ['span','devices','month',true], ['daily','brackets','date',false],"
-               " ['daily','flow','date',false], ['daily','running','date',false], ['daily','devices','month',false]];\n"
+               " ['daily','flow','date',false], ['daily','running','date',false], ['daily','devices','month',false],"
+               " ['daily','solar','date',false]];\n"
                "console.log(JSON.stringify(cases.map(function (c) { barPeriod = c[0]; SHOW = c[1]; barMonthOrder = c[2];"
                " MONTHFIRST = c[3]; return barRunAvailable(); })));")
-        self.assertEqual(_node(src), [True, True, True, True, False, False, False, False, False, False, True])
+        self.assertEqual(_node(src), [True, True, True, True, False, False, False, False, False, False, True, False])
 
 
 @unittest.skipUnless(shutil.which("node"), "node not available")
