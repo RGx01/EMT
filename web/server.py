@@ -1148,6 +1148,9 @@ def live_power_page():
         for _m in (cfg.get("meters") or {}).values():
             _mm = (_m or {}).get("meta") or {}
             if not _mm.get("sub_meter"):
+                if _mm.get("pv_power_sensor"):          # the Site's PV dial (solar yield design)
+                    has_sub_devices = True
+                    break
                 continue
             if _mm.get("retired_at") and _mm["retired_at"] <= _today_sd:
                 continue
@@ -1409,6 +1412,7 @@ def api_power():
         _main_power_invert = False
         _main_power_unit = None
         soc_sensors = {}  # {meter_id: {soc, inverter_power}}
+        site_pv = None    # the Site's PV power sensor (the solar yield design, 29 Nov 2026)
         from datetime import datetime as _dt2
         _today = _dt2.now().strftime("%Y-%m-%d")
         for m_id, m_data in meters_cfg.items():
@@ -1420,19 +1424,20 @@ def api_power():
                 power_sensor = meta.get("power_sensor")
                 power_source = meta.get("power_source")
                 postcode_prefix = meta.get("postcode_prefix")
+                site_pv = meta.get("pv_power_sensor") or None
                 # invert / unit-override apply to the user's OWN sensor only.
                 if power_sensor:
                     _main_power_invert = bool(meta.get("power_invert", False))
                     _main_power_unit = meta.get("power_unit") or None
             elif _is_meter_type(meta, m_id, "battery"):
                 bat_sensor = ((m_data.get("channels") or {}).get("import") or {}).get("read")
-                if meta.get("soc_sensor") or meta.get("inverter_power_sensor") or meta.get("pv_power_sensor"):
+                if meta.get("soc_sensor") or meta.get("inverter_power_sensor"):
                     soc_sensors[m_id] = {
                         "soc_entity":    meta.get("soc_sensor"),
                         "power_entity":  meta.get("inverter_power_sensor"),
                         "power_invert":  bool(meta.get("inverter_power_invert", False)),
                         "power_unit":    meta.get("inverter_power_unit") or None,
-                        "pv_entity":     meta.get("pv_power_sensor"),
+                        "pv_entity":     None,     # the Site's, below
                         "label":         meta.get("device") or m_id,
                         "type":          "battery",
                     }
@@ -1459,6 +1464,25 @@ def api_power():
                         "label":        meta.get("device") or m_id,
                         "type":         "heat_pump",
                     }
+
+        # The Site's PV dial: on the first battery's card, as it was, else a Solar card of its own
+        # (a home with panels and no battery had nowhere to put it).
+        if site_pv:
+            _bat = next((k for k, v in soc_sensors.items() if v.get("type") == "battery"), None)
+            if _bat is None:
+                _bat = next((k for k, v in meters_cfg.items()
+                             if ((v or {}).get("meta") or {}).get("sub_meter")
+                             and _is_meter_type((v or {}).get("meta") or {}, k, "battery")
+                             and not (((v or {}).get("meta") or {}).get("retired_at") or "9999") <= _today), None)
+                if _bat is not None:
+                    _bm = (meters_cfg.get(_bat) or {}).get("meta") or {}
+                    soc_sensors[_bat] = {"soc_entity": None, "power_entity": None, "label": _bm.get("device") or _bat,
+                                         "type": "battery"}
+            if _bat is not None:
+                soc_sensors[_bat]["pv_entity"] = site_pv
+            else:
+                soc_sensors["solar"] = {"soc_entity": None, "power_entity": None, "pv_entity": site_pv,
+                                        "label": "Solar", "type": "solar"}
 
         def sensor_kw(entity_id, invert=False, unit_override=None):
             if not entity_id or not _ha_client:
@@ -2545,6 +2569,11 @@ def _blocks_data_version(store) -> str:
         _bf = f"{_b['st']}:{_b['rc']}:{_b['n']}:{_b['c']}:{_b['e']}"
     except Exception:
         _bf = "0"
+    # The panels' yield (the solar yield design, 29 Nov 2026): synced from HA apart from any block
+    try:
+        _bf += "|" + store.solar_yield_token()
+    except Exception:
+        pass
     # What the Billing tab shows beyond the blocks: the billing periods (a billing-day
     # change or an added/removed meter re-cuts them) and the bulk epoch (an import, delete
     # or restore — C §2a). (The bill-rounding option was here until it was retired, 28 Oct 2026.)

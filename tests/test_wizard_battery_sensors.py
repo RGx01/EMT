@@ -10,7 +10,8 @@ This runs the page's real `wizCollectStep` and `wizApplyAndClose` under node, wi
 filled, and reads the device the finish writes. Skipped where node is unavailable.
 
 Discriminating: test_the_pv_sensor_is_kept fails on the parent; the GUARD pins the battery's other
-sensors, which were already read back.
+sensors, which were already read back. Since 29 Nov 2026 (the solar yield design) the PV sensor is the Site's:
+the finish writes it to the main meter, and test_the_pv_sensor_is_kept_as_the_sites fails on that parent.
 """
 import json
 import os
@@ -73,7 +74,8 @@ catch(e){ console.log('LOAD ERROR:', e.message); process.exit(2); }
   await vm.runInContext('wizApplyAndClose();', ctx);
   const config = vm.runInContext('config', ctx);
   const id = Object.keys(config.meters).find(k => (config.meters[k].meta||{}).meter_type === 'battery');
-  console.log(JSON.stringify(id ? config.meters[id].meta : null));
+  console.log(JSON.stringify({battery: id ? config.meters[id].meta : null,
+                              site: config.meters.electricity_main.meta}));
 })();
 """
 
@@ -92,10 +94,13 @@ class TheBatterySensors(unittest.TestCase):
         finally:
             os.unlink(path)
         assert res.returncode == 0, f"harness failed:\n{res.stdout}\n{res.stderr}"
-        cls.meta = json.loads(res.stdout.strip().splitlines()[-1])
+        out = json.loads(res.stdout.strip().splitlines()[-1])
+        cls.meta, cls.site = out["battery"], out["site"]
 
-    def test_the_pv_sensor_is_kept(self):
-        self.assertEqual(self.meta.get("pv_power_sensor"), "sensor.pv_power")
+    def test_the_pv_sensor_is_kept_as_the_sites(self):
+        # the Site's since 29 Nov 2026 (the solar yield design): the battery step's field, written to the main meter
+        self.assertEqual(self.site.get("pv_power_sensor"), "sensor.pv_power")
+        self.assertNotIn("pv_power_sensor", self.meta)
 
     def test_GUARD_the_other_sensors_are_kept(self):
         self.assertEqual(self.meta.get("soc_sensor"), "sensor.battery_soc")

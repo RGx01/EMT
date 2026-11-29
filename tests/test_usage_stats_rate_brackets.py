@@ -167,7 +167,7 @@ class WhatTheViewHides(unittest.TestCase):
         self.assertIn("if (sw) sw.style.display = barMetric === 'cost' && !barBrackets() ? 'flex' : 'none';",
                       _fn("barRender"))
         ui = _fn("barBrSyncUI")
-        self.assertIn("vis('bar-net-wrap', !on && !fl, 'flex');", ui)
+        self.assertIn("vis('bar-net-wrap', !on && !fl && !so, 'flex');", ui)
         self.assertIn("vis('bar-sort-btn', !on && !fl);", ui)
         self.assertIn("if (co2 && on) co2.style.display = 'none';", ui)
         self.assertIn("if (v === 'brackets' && barMetric === 'co2') barMetric = 'kwh';", _fn("barSetShow"))

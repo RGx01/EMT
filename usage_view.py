@@ -466,7 +466,36 @@ def page_meta(cfg) -> dict:
             "block_minutes": int(meta.get("block_minutes") or 30),
             "meters": meters,
             "export_color": colors.get("electricity_main_export", "#ff7f0e"),
-            "has_postcode": bool(postcode)}
+            "has_postcode": bool(postcode),
+            # the Solar yield view (the solar yield design, 29 Nov 2026): a yield sensor on the Site
+            "has_solar": bool((meta.get("solar_yield_sensor") or "").strip())}
+
+
+def _solar_by(store, utc_start, utc_end, key_of) -> dict:
+    """The panels' yield over [utc_start, utc_end), summed by `key_of(half-hour start)`:
+    `{key: [kWh, kWh estimated from HA's hours]}` (the solar yield design). Read from its own
+    table, never a block: no device, bill or pricing figure includes it."""
+    out = {}
+    try:
+        rows = store.solar_yield_rows(utc_start, utc_end)
+    except Exception as e:                    # an older store, mid-upgrade: no yield, not an error page
+        logger.debug("solar yield: %s", e)
+        return out
+    for ps, kwh, est in rows:
+        a = out.setdefault(key_of(ps), [0.0, 0.0])
+        a[0] += kwh
+        if est:
+            a[1] += kwh
+    return out
+
+
+def _put_solar(rows, solar, key_fn) -> None:
+    """Each row's `solar_kwh` and `solar_est_kwh` (4 dp, so the page sums across rows without
+    per-row rounding error); None where no yield is held for it — "not known", not 0."""
+    for r in rows:
+        v = solar.get(key_fn(r))
+        r["solar_kwh"] = round(v[0], 4) if v else None
+        r["solar_est_kwh"] = round(v[1], 4) if v else None
 
 
 def _dev_cols(car):
@@ -765,6 +794,9 @@ def day_stats(store, cfg, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) -
     _apply_ev(store, cfg, _ev_rows(store, cfg, meta["meters"], utc_start, utc_end), rows,
               meta["meters"], utc_start, utc_end, _day,
               key_fn=lambda r: "%04d-%02d-%02d" % (r["year"], r["month"], r["day"]))
+    if meta["has_solar"]:
+        _put_solar(rows, _solar_by(store, utc_start, utc_end, _day),
+                   lambda r: "%04d-%02d-%02d" % (r["year"], r["month"], r["day"]))
     return dict(meta, rows=rows)
 
 
@@ -802,6 +834,15 @@ def slot_stats(store, cfg, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) 
         t += timedelta(minutes=bm)
     _apply_ev(store, cfg, raw, rows, meta["meters"], utc_start, utc_end, lambda bs: bs,
               key_fn=lambda r: r.get("slot"))
+    if meta["has_solar"]:
+        # the yield is held by the half-hour: a shorter block takes its share of its half-hour
+        n = max(1, 30 // bm) if bm < 30 else 1
+        solar = {}
+        for k, v in _solar_by(store, utc_start, utc_end, lambda ps: ps).items():
+            t0 = datetime.fromisoformat(k)
+            for i in range(n):
+                solar[(t0 + timedelta(minutes=bm * i)).isoformat()] = [v[0] / n, v[1] / n]
+        _put_solar(rows, solar, lambda r: r.get("slot"))
     return dict(meta, rows=rows)
 
 

@@ -68,7 +68,7 @@
     (<a href="{{ url_for('help_section', section='how-emt-counts') }}#kept-and-billed">why</a>). Its car
     is the day charts' (<a href="#ev-on-the-charts">the car's share</a>, and its <strong>EV Split</strong> switch).
   </p>
-  <p>Four views, chosen under <strong>Show</strong>:</p>
+  <p>Four views, chosen under <strong>Show</strong> — five with solar panels:</p>
   <h3>Devices</h3>
   <ul>
     <li>Bars split into the house and each device, with export below the axis.</li>
@@ -101,6 +101,15 @@
     <li>The table below follows the chart; drag the line between them to resize, and
       <strong>Copy to clipboard</strong> to take the table elsewhere.</li>
   </ul>
+  <h3>Solar yield</h3>
+  <p>
+    With a <strong>Solar Yield Sensor</strong> on the Site (Settings), what your panels made: a bar a half-hour,
+    day, month or year, as in Devices. <strong>Export</strong> adds the grid export below the axis. EMT reads
+    the sensor's history from Home Assistant's statistics: the last ten days or so to the half-hour, older
+    days from HA's hourly figures with each hour split evenly between its half-hours — the hover says how much
+    of a bar that is, and the table marks it ≈. A bar with nothing held (before the sensor, or where HA has
+    no figures) is a gap, not a zero. The yield is never part of the bill or the devices, and is in kWh only.
+  </p>
   <h3>Rate brackets</h3>
   <p>
     Your grid import by the price it was charged, in 2.5p brackets (inc VAT) — for the whole meter, the

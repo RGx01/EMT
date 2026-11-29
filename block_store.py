@@ -171,7 +171,9 @@ CREATE TABLE IF NOT EXISTS meters (
     soc_sensor         TEXT,               -- HA entity_id for battery SoC % (informational)
     inverter_power_sensor TEXT,            -- HA entity_id for inverter power W/kW (informational)
     device_power_sensor TEXT,              -- HA entity_id for EV/heat pump power W/kW (informational)
-    pv_power_sensor     TEXT,              -- HA entity_id for battery PV/solar power W/kW (informational)
+    pv_power_sensor     TEXT,              -- HA entity_id for the site's PV/solar power W/kW (informational; main meter
+                                           -- since 29 Nov 2026, the solar yield design — a battery's before)
+    solar_yield_sensor  TEXT,              -- HA entity_id for the panels' yield, a kWh total (main meter only)
     outdoor_temp_sensor TEXT,              -- HA entity_id for a heat pump's outdoor temperature (informational)
     retired_at          TEXT,              -- ISO date from which this meter is retired (NULL = active)
     retired_reason      TEXT,              -- optional note e.g. "Device replaced", "Moved property"
@@ -416,6 +418,21 @@ CREATE TABLE IF NOT EXISTS mix_history (
     PRIMARY KEY (captured_at, fuel)
 );
 CREATE INDEX IF NOT EXISTS idx_mix_history_time ON mix_history (captured_at);
+
+-- The solar yield design (29 Nov 2026): what the panels made each half-hour, from HA's statistics for the
+-- Site's yield sensor (a kWh total). Read by Usage Stats' Solar yield view and nothing else: no pricing,
+-- settle, bill or device code reads it, so it is never consumption. `source`: '5minute' (HA's 5-minute
+-- statistics, the half-hour exact) or 'hour' (HA's hourly long-term statistics, the hour split evenly
+-- between its half-hours — an estimate, replaced where the 5-minute ones reach). `sensor`: the entity the
+-- figure came from; the table holds one sensor's yield, cleared when the Site's sensor changes to another.
+-- A delete of blocks leaves it, as it leaves ha_reads.
+CREATE TABLE IF NOT EXISTS solar_yield (
+    period_start  TEXT    NOT NULL PRIMARY KEY,   -- naive UTC, a half-hour start
+    kwh           REAL    NOT NULL,
+    source        TEXT    NOT NULL CHECK (source IN ('5minute', 'hour')),
+    sensor        TEXT    NOT NULL,
+    recorded_at   TEXT    NOT NULL
+);
 
 -- High-resolution net power history (engine-tick cadence ~10s, 48hr retention).
 -- Only written when a power sensor is configured. intensity is denormalised from
@@ -1544,6 +1561,8 @@ class BlockStore:
             ("inverter_power_sensor","meters",         "TEXT",               _m_cols),
             ("device_power_sensor",  "meters",         "TEXT",               _m_cols),
             ("pv_power_sensor",      "meters",         "TEXT",               _m_cols),
+            # ── the solar yield design (29 Nov 2026): the Site's yield sensor
+            ("solar_yield_sensor",   "meters",         "TEXT",               _m_cols),
             # ── a heat pump's outdoor temperature, on its Overview card (22 Nov 2026)
             ("outdoor_temp_sensor",  "meters",         "TEXT",               _m_cols),
             ("temp_c",               "sub_meter_history", "REAL",            _smh_cols),
@@ -1614,6 +1633,8 @@ class BlockStore:
                     self._conn.commit()
                 except Exception:
                     pass  # already exists or table missing — migrate will handle it
+
+        self._pv_power_to_site()
 
         # ── BL-53: backfill rate_source from the existing flags (pure derivation,
         # no data invented). corrected > reconciled > schedule. One-shot: only
@@ -2690,6 +2711,92 @@ class BlockStore:
             (_json.dumps(settings),)
         )
         self._conn.commit()
+
+    def _pv_power_to_site(self) -> None:
+        """The PV power sensor belongs to the Site (the solar yield design, 29 Nov 2026): it was a
+        battery's, for a dial on its Live Power card, and a home with panels and no battery had
+        nowhere to put it. On every open, in every config period: a main meter with none takes the
+        first device's, and the devices' are cleared, so a reader asks the main meter alone. A
+        no-op once moved; a restored backup and an imported v4 database are moved on their open."""
+        try:
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(meters)")}
+            if "pv_power_sensor" not in cols or not self._conn.execute(
+                    "SELECT 1 FROM meters WHERE is_sub_meter = 1 AND COALESCE(pv_power_sensor, '') != '' "
+                    "LIMIT 1").fetchone():
+                return
+            with self._conn:
+                self._conn.execute(
+                    "UPDATE meters SET pv_power_sensor = ("
+                    "  SELECT s.pv_power_sensor FROM meters s WHERE s.config_period_id = meters.config_period_id "
+                    "  AND s.is_sub_meter = 1 AND COALESCE(s.pv_power_sensor, '') != '' ORDER BY s.id LIMIT 1) "
+                    "WHERE is_sub_meter = 0 AND COALESCE(pv_power_sensor, '') = '' AND EXISTS ("
+                    "  SELECT 1 FROM meters s WHERE s.config_period_id = meters.config_period_id "
+                    "  AND s.is_sub_meter = 1 AND COALESCE(s.pv_power_sensor, '') != '')")
+                n = self._conn.execute(
+                    "UPDATE meters SET pv_power_sensor = NULL WHERE is_sub_meter = 1 "
+                    "AND COALESCE(pv_power_sensor, '') != ''").rowcount
+            logger.info("pv power sensor: moved to the Site (%d device row(s))", n)
+        except Exception as e:
+            logger.warning("pv power sensor: the move to the Site failed: %s", e)
+
+    # ── Solar yield (the solar yield design, 29 Nov 2026) ─────────────────────
+    def solar_yield_sensor_stored(self):
+        """The sensor the stored yield came from, or None when the table is empty."""
+        r = self._conn.execute("SELECT sensor FROM solar_yield LIMIT 1").fetchone()
+        return r[0] if r else None
+
+    def clear_solar_yield(self) -> int:
+        with self._conn:
+            return self._conn.execute("DELETE FROM solar_yield").rowcount
+
+    def upsert_solar_yield(self, rows: dict, source: str, sensor: str) -> int:
+        """Write `{half-hour start (naive UTC ISO): kWh}` from `source` ('5minute' or 'hour').
+        An hour's estimate never replaces a 5-minute figure; a 5-minute figure replaces either.
+        Returns the rows written."""
+        if not rows:
+            return 0
+        now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+        keep = "" if source == "5minute" else " WHERE solar_yield.source = 'hour'"
+        n = 0
+        with self._conn:
+            for ps, kwh in sorted(rows.items()):
+                n += self._conn.execute(
+                    "INSERT INTO solar_yield (period_start, kwh, source, sensor, recorded_at) "
+                    "VALUES (?, ?, ?, ?, ?) ON CONFLICT (period_start) DO UPDATE SET "
+                    "kwh = excluded.kwh, source = excluded.source, sensor = excluded.sensor, "
+                    "recorded_at = excluded.recorded_at" + keep,
+                    (ps, round(float(kwh), 6), source, sensor, now)).rowcount
+        return n
+
+    def solar_yield_latest(self, source: str):
+        """The newest half-hour start held from `source`, or None."""
+        r = self._conn.execute("SELECT MAX(period_start) FROM solar_yield WHERE source = ?",
+                               (source,)).fetchone()
+        return r[0] if r else None
+
+    def solar_yield_rows(self, utc_start: str, utc_end: str) -> list:
+        """`(period_start, kwh, estimated)` over [utc_start, utc_end), in time order."""
+        return [(r[0], r[1], r[2] == "hour") for r in self._conn.execute(
+            "SELECT period_start, kwh, source FROM solar_yield WHERE period_start >= ? AND period_start < ? "
+            "ORDER BY period_start", (utc_start, utc_end))]
+
+    def solar_yield_by_day(self, utc_start: str, utc_end: str) -> dict:
+        """`{UTC day: token}` — the yield's part of day_fingerprints."""
+        return {r[0]: "%s:%s:%s" % (r[1], r[2], r[3]) for r in self._conn.execute(
+            "SELECT substr(period_start, 1, 10), COUNT(*), ROUND(SUM(kwh), 4), "
+            "SUM(CASE WHEN source = 'hour' THEN 1 ELSE 0 END) "
+            "FROM solar_yield WHERE period_start >= ? AND period_start < ? "
+            "GROUP BY substr(period_start, 1, 10)", (utc_start, utc_end))}
+
+    def solar_yield_token(self, before_utc: str = None) -> str:
+        """One token over the yield (before `before_utc` when given) — the change poll's and
+        history_token's part."""
+        r = self._conn.execute(
+            "SELECT COUNT(*), ROUND(COALESCE(SUM(kwh), 0), 4), "
+            "SUM(CASE WHEN source = 'hour' THEN 1 ELSE 0 END) FROM solar_yield"
+            + (" WHERE period_start < ?" if before_utc else ""),
+            ((before_utc,) if before_utc else ())).fetchone()
+        return "%s:%s:%s" % (r[0], r[1], r[2] or 0)
 
     def get_meta(self, key: str, default=None):
         """Generic KV read from store_meta. Values are JSON-encoded; the raw
@@ -6233,6 +6340,7 @@ class BlockStore:
             dev_pwr_s   = meta.get("device_power_sensor")
             pv_pwr_s    = meta.get("pv_power_sensor")
             temp_s      = meta.get("outdoor_temp_sensor")
+            solar_s     = None if meta.get("sub_meter") else meta.get("solar_yield_sensor")
 
             postcode_src = meta.get("postcode_source")
             cur = self._conn.execute(
@@ -6242,8 +6350,8 @@ class BlockStore:
                         power_sensor, power_source, postcode_prefix, postcode_source, v2x_capable,
                         meter_type, soc_sensor, inverter_power_sensor, inverter_power_invert,
                         device_power_sensor, pv_power_sensor, rate_source, power_invert,
-                        device_power_invert, outdoor_temp_sensor)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        device_power_invert, outdoor_temp_sensor, solar_yield_sensor)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(config_period_id, meter_id) DO UPDATE SET
                        is_sub_meter            = excluded.is_sub_meter,
                        parent_meter_id         = excluded.parent_meter_id,
@@ -6265,12 +6373,13 @@ class BlockStore:
                        device_power_sensor     = excluded.device_power_sensor,
                        pv_power_sensor         = excluded.pv_power_sensor,
                        outdoor_temp_sensor     = excluded.outdoor_temp_sensor,
+                       solar_yield_sensor      = excluded.solar_yield_sensor,
                        retired_at              = COALESCE(meters.retired_at, excluded.retired_at),
                        retired_reason          = COALESCE(meters.retired_reason, excluded.retired_reason)""",
                 (period_id, meter_id, is_sub, parent, device,
                  protected, inv_poss, power_s, power_src, postcode, postcode_src, v2x,
                  meter_type, soc_s, inv_pwr_s, inv_invert, dev_pwr_s, pv_pwr_s, rate_src, pwr_invert,
-                 dev_invert, temp_s)
+                 dev_invert, temp_s, solar_s)
             )
             meter_row_id = cur.lastrowid or self._conn.execute(
                 "SELECT id FROM meters WHERE config_period_id=? AND meter_id=?",
@@ -6706,6 +6815,8 @@ class BlockStore:
                     meta["pv_power_sensor"] = m["pv_power_sensor"]
                 if "outdoor_temp_sensor" in m.keys() and m["outdoor_temp_sensor"]:
                     meta["outdoor_temp_sensor"] = m["outdoor_temp_sensor"]
+                if "solar_yield_sensor" in m.keys() and m["solar_yield_sensor"]:
+                    meta["solar_yield_sensor"] = m["solar_yield_sensor"]
                 if m["retired_at"]:
                     meta["retired_at"] = m["retired_at"]
                 if m["retired_reason"]:
@@ -8262,7 +8373,8 @@ class BlockStore:
             "       ROUND(COALESCE(SUM(CASE WHEN attribution = 'ev' THEN kwh END), 0), 4) AS ea, "
             "       ROUND(COALESCE(SUM(kwh * (unicode(band) + 31 * length(band))), 0), 3) AS pk "
             "FROM block_segments NOT INDEXED WHERE block_start < ?", (before_utc,)).fetchone()
-        return ":".join(str(r[k] or "") for k in r.keys()) + "|" + ":".join(str(g[k]) for k in g.keys())
+        return (":".join(str(r[k] or "") for k in r.keys()) + "|" + ":".join(str(g[k]) for k in g.keys())
+                + "|" + self.solar_yield_token(before_utc))
 
     def get_day_live_rollups(self, utc_start: str, utc_end: str, tz_name: str,
                              ev_meter_id) -> dict:
@@ -8442,13 +8554,15 @@ class BlockStore:
             "FROM measured_cost WHERE slot_start >= ? AND slot_start < ? "
             "GROUP BY day", (utc_start, utc_end)).fetchall()
         bill = {r["day"]: "%s:%s:%s" % (r["n"], r["c"], r["e"]) for r in bills}
+        # The panels' yield (the solar yield design): synced from HA apart from any block write
+        solar = self.solar_yield_by_day(utc_start, utc_end)
         # Not the stored remainder (step 5, 8 Oct 2026): no surface reads it, and the main's import
         # and the grid shares it was derived from (ik, xg) are already here.
-        return {r["day"]: "%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s" % (
+        return {r["day"]: "%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s" % (
                     r["n"], r["newest"] or "", r["ik"], r["ic"],
                     r["ek"], r["ec"], r["cg"], r["xx"], r["xg"],
                     r["xs"], seg.get(r["day"], "0"), r["st"], r["rc"], bill.get(r["day"], "0"),
-                    r["xo"], r["xp"])
+                    r["xo"], r["xp"], solar.get(r["day"], "0"))
                 for r in rows}
 
     def get_block_bounds(self, meter_id: str = "electricity_main") -> dict:
