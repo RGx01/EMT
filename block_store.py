@@ -2263,9 +2263,11 @@ class BlockStore:
                 (*self._BUMP_SOURCES, lo, hi)).fetchall()}
         except Exception:
             return None
-        feed = [(r["raw_start"], r["raw_end"], r["energy_kwh"])
-                for r in rows if r["slot_start"] not in boost
-                and not (exclude is not None and exclude(r["slot_start"]))]
+        # a left-out half-hour still sets the charger's power (iog_cap.cap_usage's `counted`)
+        feed = [(r["raw_start"], r["raw_end"], r["energy_kwh"],
+                 r["slot_start"] not in boost
+                 and not (exclude is not None and exclude(r["slot_start"])))
+                for r in rows]
         return iog_cap.cap_day_boundaries(feed, tz_name, iog_cap.CAP_HOURS).get(key)
 
     def emt_recording_continuously(self, slot_start: str, hours: float = 4.0,

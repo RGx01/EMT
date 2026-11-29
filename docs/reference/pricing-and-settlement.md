@@ -68,7 +68,9 @@ The bill wins over the prediction; where they disagree the detail panel notes it
   slot counts the part it charged and the 6 hours can run out mid-slot.
 - **Left out of the count** (`cap_excluded`): a bump or boost by its source; a charge whose EV bucket
   Octopus billed at peak; with no EV bucket billed, a lifecycle-peak charge outside the guaranteed
-  window. A charge past the 6 hours not yet billed still counts.
+  window. A charge past the 6 hours not yet billed still counts. A charge left out adds no time but still
+  sets the charge power (it is passed with `counted` False): taken from what was left, a trickle after a
+  bump was the fullest half-hour and counted 30 minutes (29 Nov 2026).
 - On a capped half-hour with EV, the cap's four rates price the legs (EV off-peak within the allowance,
   EV peak past it, the house's).
 - **Shown** on the Smart Charging card per cap-day, and on the Overview's EV card for today's: the minutes

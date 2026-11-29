@@ -7,6 +7,12 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **A bump's last trickle no longer counts as half an hour of the 6.** The Smart Charging card and the
+  Overview's EV card count charging time from each half-hour's energy and the charger's power, and took the
+  power from the charges left once a bump was set aside. When a bump ended with a few hundredths of a kWh in
+  its last half-hour, that trickle was all that was left, and it counted as a full 30 minutes. The power now
+  comes from all the day's charges, bump included, so the trickle counts the seconds it took. The same count
+  sets where the 6 hours run out for the car's price.
 - **Solar yield in Usage Stats.** With solar panels, set the Site's new **Solar Yield Sensor** — the kWh
   total HA's Energy dashboard takes for solar production — and Usage Stats gains a **Solar yield** view
   beside Devices: what the panels made each half-hour, day, month or year, and with **Export** ticked the
