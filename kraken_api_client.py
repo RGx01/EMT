@@ -2168,6 +2168,7 @@ def detect_ohme_charge_mode(states: list[dict]) -> dict:
           "status_entity": str|None,      # official Status sensor if present
           "slot_list_entity": str|None,   # official Charge slot list sensor if present
           "danr_entity": str|None,        # dan-r's Charge Slot Active, spotted but NOT read
+          "ohme_entities": int,           # entities with "ohme" in their id (a rename check)
         }
 
     Detection is by entity_id pattern cross-checked with the select's state.
@@ -2176,7 +2177,7 @@ def detect_ohme_charge_mode(states: list[dict]) -> dict:
     result: dict[str, Any] = {
         "found": False, "integration": None, "charge_mode_entity": None,
         "mode": None, "is_boost": None, "status_entity": None,
-        "slot_list_entity": None, "danr_entity": None,
+        "slot_list_entity": None, "danr_entity": None, "ohme_entities": 0,
     }
     if not states:
         return result
@@ -2187,6 +2188,7 @@ def detect_ohme_charge_mode(states: list[dict]) -> dict:
         sl = _norm_ohme_state(state)   # space↔underscore normalised (#286)
         if "ohme" not in leid:
             continue
+        result["ohme_entities"] += 1
         # Official ohme: a charge-mode SELECT (or any select reporting a known
         # charge-mode value). Distinguishes smart vs boost directly.
         if leid.startswith("select.") and (

@@ -14,7 +14,10 @@ internal name for everything before the first public release and never appears i
   priced at peak, and the Smart Charging card shows it as a boost. Without the official integration EMT
   still judges from Octopus's dispatches. **dan-r's HomeAssistant-Ohme is no longer read**: it was archived
   in March 2025, and the official Ohme integration has been in Home Assistant since 2025.1. If EMT finds
-  dan-r's sensor, Settings and the log say to install the official one.
+  dan-r's sensor, Settings and the log say to install the official one. And should the official integration
+  change what it reports, a charge mode or charger status EMT does not know, Ohme entities with no Charge
+  mode EMT recognises, or a charge plan it cannot read, the log now says so once, naming the entity and the
+  value, where before EMT carried on quietly.
 - **A bump's last trickle no longer counts as half an hour of the 6.** The Smart Charging card and the
   Overview's EV card count charging time from each half-hour's energy and the charger's power, and took the
   power from the charges left once a bump was set aside. When a bump ended with a few hundredths of a kWh in

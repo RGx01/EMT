@@ -988,6 +988,12 @@ async def _detect_and_log_integrations(ha) -> dict:
         bool(ohme.get("found")),
         ohme.get("integration") or "none",
         "verified" if ohme.get("found") else "optimistic")
+    if not ohme.get("found") and not ohme.get("danr_entity") and ohme.get("ohme_entities"):
+        # Ohme's entities are there but no charge-mode select matched: renamed? (29 Nov 2026)
+        logger.warning("config-state: Home Assistant has %d Ohme entit%s but no Ohme Charge mode select EMT "
+                       "recognises — if the official Ohme integration renamed it, EMT cannot tell a smart "
+                       "charge from a boost; please report it", ohme["ohme_entities"],
+                       "y" if ohme["ohme_entities"] == 1 else "ies")
     if ohme.get("danr_entity") and not ohme.get("found"):
         logger.warning("config-state: %s is dan-r's HomeAssistant-Ohme, which EMT no longer reads (archived "
                        "March 2025) — install the official Ohme integration, in Home Assistant since 2025.1, "
@@ -10282,6 +10288,34 @@ def _ohme_interpret_mode(integration, state) -> str:
     return "idle"
 
 
+# What the official Ohme integration reports today (29 Nov 2026), as normalised slugs — the deprecation
+# check: a value outside these is logged once (`_ohme_unexpected`), never acted on.
+_OHME_STATUS_VALUES = {"unplugged", "pending_approval", "plugged_in", "charging", "paused",
+                       "finished", "finished_charging"}
+_OHME_IGNORED_VALUES = {"", "unknown", "unavailable", "none"}
+_ohme_told: set = set()
+
+
+def _ohme_unexpected(what, entity, value) -> bool:
+    """Log once that an Ohme entity reported a value EMT does not know (29 Nov 2026, the user: check
+    for the integration changing). Flags only. Returns whether it is unexpected. `what`: 'mode'
+    or 'status'."""
+    sl = str(value or "").strip().lower().replace(" ", "_")
+    if sl in _OHME_IGNORED_VALUES:
+        return False
+    from kraken_api_client import _OHME_MODE_VALUES
+    if sl in (_OHME_MODE_VALUES if what == "mode" else _OHME_STATUS_VALUES):
+        return False
+    key = (what, entity, sl)
+    if key not in _ohme_told:
+        _ohme_told.add(key)
+        logger.warning("_capture_ohme_slots: %s reported %s %r, which EMT does not know — the official Ohme "
+                       "integration may have changed; EMT treats it as %s. Please report it",
+                       entity, what, value, "idle (no smart charge, no boost)" if what == "mode"
+                       else "not charging")
+    return True
+
+
 def _ohme_status_charging(status) -> bool:
     """True if the official OHME Status sensor reports the charger actively
     charging (ChargerStatus 'charging'). Any other state — paused, plugged_in,
@@ -10435,12 +10469,14 @@ def _capture_ohme_slots(provider, planned) -> int:
                            entity, e)
             raw = None
         mode = _ohme_interpret_mode(ohme.get("integration"), raw)
+        _ohme_unexpected("mode", entity, raw)
         # Official Status sensor: the real charging-state gate (#286). Absent on
         # older setups → status_raw stays None → mode-only fallback.
         status_entity = ohme.get("status_entity")
         if status_entity:
             try:
                 status_raw = _engine_ha.get_state(status_entity)
+                _ohme_unexpected("status", status_entity, status_raw)
             except Exception as e:
                 logger.warning("_capture_ohme_slots: status read failed (%s): %s",
                                status_entity, e)
@@ -10545,6 +10581,15 @@ def _record_ohme_dispatch_history(provider, planned, completed) -> int:
             _raw = _engine_ha.get_state(_sl_ent)
             _now2 = datetime.now(timezone.utc).replace(tzinfo=None)
             own_slots = _parse_ohme_slots(_raw, _now2, _iog_site_tz())
+            _txt = str(_raw or "").strip()
+            if (not own_slots and _txt.lower() not in _OHME_IGNORED_VALUES | {"-"}
+                    and ("slot_list", _sl_ent) not in _ohme_told):
+                # a plan EMT cannot read: the format may have changed (29 Nov 2026). Once.
+                _ohme_told.add(("slot_list", _sl_ent))
+                logger.warning("_record_ohme_dispatch_history: %s reported %r, which EMT cannot read as "
+                               "Ohme's charge plan (HH:MM-HH:MM, …) — the official Ohme integration may "
+                               "have changed; EMT uses Octopus's plan instead. Please report it",
+                               _sl_ent, _txt[:120])
     except Exception as _oe:
         logger.debug("_record_ohme_dispatch_history: own-plan read failed: %s", _oe)
     # One commit for the poll; completed rows written only when they change

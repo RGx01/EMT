@@ -13,6 +13,11 @@ and the Status sensor, where there is one, reads charging. `_iog_slot_is_boost` 
 leg at peak and the cap leaves it out at once. Its own kind: no reader of planned / started / completed sees it.
 dan-r's Charge Slot Active sensor is spotted, never read: the log and Settings say to install the official one.
 
+The same day, the user asked for a check on the integration changing (as #286, where the select's state turned
+out to be `smart_charge`, priced every charge at peak in silence): a mode or status value EMT does not know, Ohme
+entities with no charge-mode select EMT recognises, and a charge plan it cannot read are each logged once. Flags
+only — nothing EMT does changes.
+
 Discriminating: every test fails on the parent tree but the two GUARDs, marked.
 """
 import os
@@ -139,6 +144,67 @@ class TheCapture(unittest.TestCase):
         # the block's rate still reads off-peak (before settle reprices it): the boost wins the colour
         sessions = srv._build_charge_sessions(hist, {self.slot: 0.07}, {self.slot[:10]: 0.30})
         self.assertEqual([f["off_peak"] for f in sessions[0]["fill"]], [False])
+
+
+class TheChangeCheck(unittest.TestCase):
+    """A value or shape the official integration did not have on 29 Nov 2026 is logged once."""
+
+    def setUp(self):
+        engine._ohme_told.clear()
+        self._saved = (engine._engine_ha, engine._detected_integrations, engine._store)
+        self.store = BlockStore(":memory:")
+        engine._store = self.store
+
+    def tearDown(self):
+        engine._engine_ha, engine._detected_integrations, engine._store = self._saved
+        engine._ohme_told.clear()
+
+    def test_known_and_empty_values_are_quiet(self):
+        for v in ("smart_charge", "Max charge", "paused", "unavailable", "", None):
+            self.assertFalse(engine._ohme_unexpected("mode", SELECT, v), v)
+        for v in ("Charging", "plugged_in", "Finished charging", "unknown"):
+            self.assertFalse(engine._ohme_unexpected("status", STATUS, v), v)
+
+    def test_an_unknown_mode_is_logged_once(self):
+        engine._detected_integrations = {"ohme": {
+            "found": True, "integration": "official", "charge_mode_entity": SELECT, "status_entity": STATUS}}
+        engine._engine_ha = _HA({SELECT: "eco_charge", STATUS: "charging"})
+        with self.assertLogs("engine", level="WARNING") as cm:
+            engine._capture_ohme_slots("OHME", [])
+            engine._capture_ohme_slots("OHME", [])
+        hits = [m for m in cm.output if "'eco_charge'" in m]
+        self.assertEqual(len(hits), 1)
+
+    def test_an_unknown_status_is_logged(self):
+        engine._detected_integrations = {"ohme": {
+            "found": True, "integration": "official", "charge_mode_entity": SELECT, "status_entity": STATUS}}
+        engine._engine_ha = _HA({SELECT: "smart_charge", STATUS: "drawing"})
+        with self.assertLogs("engine", level="WARNING") as cm:
+            engine._capture_ohme_slots("OHME", [])
+        self.assertTrue(any("'drawing'" in m for m in cm.output))
+
+    def test_ohme_entities_without_a_select_are_logged(self):
+        class _H:
+            async def get_all_states(self):
+                return [{"entity_id": "select.ohme_home_pro_mode_of_charging", "state": "fast"},
+                        {"entity_id": "sensor.ohme_home_pro_power", "state": "7.0"}]
+        import asyncio
+        try:
+            with self.assertLogs("engine", level="WARNING") as cm:
+                asyncio.run(engine._detect_and_log_integrations(_H()))
+        finally:
+            engine._detected_integrations = self._saved[1]
+        self.assertTrue(any("2 Ohme entities" in m for m in cm.output))
+
+    def test_an_unreadable_plan_is_logged_once(self):
+        ent = "sensor.ohme_home_pro_charge_slot_list"
+        engine._detected_integrations = {"ohme": {"found": True, "integration": "official",
+                                                  "charge_mode_entity": SELECT, "slot_list_entity": ent}}
+        engine._engine_ha = _HA({ent: "01:00 to 02:30"})
+        with self.assertLogs("engine", level="WARNING") as cm:
+            engine._record_ohme_dispatch_history("OHME", [], [])
+            engine._record_ohme_dispatch_history("OHME", [], [])
+        self.assertEqual(len([m for m in cm.output if "'01:00 to 02:30'" in m]), 1)
 
 
 class DanR(unittest.TestCase):
