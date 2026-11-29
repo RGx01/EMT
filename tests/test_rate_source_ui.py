@@ -216,10 +216,11 @@ has(ver, 'verified off-peak', 'verified body');
 has(ver, 'select.ohme_home_pro_charge_mode', 'entity shown');
 has(ver, 'official Ohme integration', 'official name');
 
-// dan-r naming
-const dr = run('api+mini', { found: true, integration: 'danr',
-                            charge_mode_entity: 'binary_sensor.ohme_x_charge_slot_active' });
-has(dr, "dan-r's HomeAssistant-Ohme", 'danr name');
+// dan-r's integration spotted, no longer read (29 Nov 2026): say to switch
+const dr = run('api+mini', { found: false, danr_entity: 'binary_sensor.ohme_x_charge_slot_active' });
+has(dr, 'no longer read', 'danr head');
+has(dr, 'binary_sensor.ohme_x_charge_slot_active', 'danr entity shown');
+has(dr, 'official Ohme integration', 'danr points to official');
 
 if (fails.length) { console.log('FAIL\n' + fails.join('\n')); process.exit(1); }
 console.log('OK');

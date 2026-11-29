@@ -7,6 +7,14 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **An Ohme boost no longer uses the 6 hours.** With the official Ohme integration, EMT already priced a
+  half-hour at peak when the charger's Charge mode read Max charge, but kept nothing of it. Later, a boost in
+  a half-hour Octopus had planned looked like a paused smart charge, and it counted toward the 6 hours. Now
+  EMT records the boost as the charger reports it, so the 6 hours leave it out, the car's share of it is
+  priced at peak, and the Smart Charging card shows it as a boost. Without the official integration EMT
+  still judges from Octopus's dispatches. **dan-r's HomeAssistant-Ohme is no longer read**: it was archived
+  in March 2025, and the official Ohme integration has been in Home Assistant since 2025.1. If EMT finds
+  dan-r's sensor, Settings and the log say to install the official one.
 - **A bump's last trickle no longer counts as half an hour of the 6.** The Smart Charging card and the
   Overview's EV card count charging time from each half-hour's energy and the charger's power, and took the
   power from the charges left once a bump was set aside. When a bump ended with a few hundredths of a kWh in

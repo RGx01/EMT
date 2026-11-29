@@ -66,7 +66,10 @@ The bill wins over the prediction; where they disagree the detail panel notes it
 - Counts **actual completed charging** per noon→noon cap-day (`iog_cap.cap_usage`): a slot's charge time
   is its energy ÷ the charge power, taken as twice the cap-day's fullest half-hour, so a part-filled
   slot counts the part it charged and the 6 hours can run out mid-slot.
-- **Left out of the count** (`cap_excluded`): a bump or boost by its source; a charge whose EV bucket
+- **Left out of the count** (`cap_excluded`): a bump or boost by its source — including a boost the
+  charger itself reports: Ohme's charge-mode select reading Max charge while the charger charges, which
+  the capture records as a `boost` row in `dispatch_history` (`_ohme_boost_slot`; settle prices that
+  half-hour's EV leg at peak by the same row); a charge whose EV bucket
   Octopus billed at peak; with no EV bucket billed, a lifecycle-peak charge outside the guaranteed
   window. A charge past the 6 hours not yet billed still counts. A charge left out adds no time but still
   sets the charge power (it is passed with `counted` False): taken from what was left, a trickle after a

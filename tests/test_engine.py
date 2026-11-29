@@ -4321,12 +4321,9 @@ class TestOhmeInterpretMode(unittest.TestCase):
     def test_official_blank_idle(self):
         self.assertEqual(engine._ohme_interpret_mode("official", ""), "idle")
 
-    def test_danr_on_smart(self):
-        self.assertEqual(engine._ohme_interpret_mode("danr", "on"), "smart")
-
-    def test_danr_off_idle(self):
-        # dan-r off = no smart slot; boost is inferred by absence, never captured
-        self.assertEqual(engine._ohme_interpret_mode("danr", "off"), "idle")
+    def test_danr_no_longer_read(self):
+        # dan-r's integration is no longer read (29 Nov 2026): its sensor never makes a smart slot
+        self.assertEqual(engine._ohme_interpret_mode("danr", "on"), "idle")
 
     def test_unknown_integration_idle(self):
         self.assertEqual(engine._ohme_interpret_mode(None, "Smart charge"), "idle")

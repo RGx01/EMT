@@ -1383,6 +1383,9 @@ def _ohme_detection():
                 "integration": ohme.get("integration"),
                 "charge_mode_entity": ohme.get("charge_mode_entity"),
             }
+        if ohme.get("danr_entity"):     # dan-r's, spotted but not read: Settings says to switch
+            return {"found": False, "integration": None, "charge_mode_entity": None,
+                    "danr_entity": ohme.get("danr_entity")}
     except Exception:
         pass
     return {"found": False, "integration": None, "charge_mode_entity": None}
@@ -9653,8 +9656,10 @@ def _build_charge_sessions(history, rates, day_peak, slot_kwh=None,
         # The smart-charge vs bump/boost signal lives on the PLANNED/started record;
         # completed dispatches report source=null, so capture the source here (used
         # to colour the slot by dispatch semantics, not the settlement-laggy rate).
-        if k in ("planned", "started") and r.get("source"):
+        if k in ("planned", "started") and r.get("source") and not s.get("charger_boost"):
             s["source"] = r.get("source")
+        elif k == "boost":                    # the charger reported a boost (Ohme's select): it wins
+            s["source"], s["charger_boost"] = "boost", True
         if r.get("raw_start"):
             s["raw_start"] = r["raw_start"]
         if r.get("raw_end"):
@@ -10347,6 +10352,7 @@ def api_charge_sessions():
             "AND block_start < ? GROUP BY d", (main_id, win_start, win_end))}
         sources = {r["slot_start"]: r.get("source") for r in history
                    if r.get("kind") in ("planned", "started") and r.get("source")}
+        sources.update({r["slot_start"]: "boost" for r in history if r.get("kind") == "boost"})
         # the cap-days from a day before the range, so the first one is counted whole
         cap_hist = (store.get_dispatch_history((now - _t2(days=days + 1)).isoformat(), win_end)
                     + _split_charge_rows(ev_wide, first_record))
