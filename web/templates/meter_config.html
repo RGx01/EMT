@@ -2455,7 +2455,6 @@ function setupAdEntityDropdowns() {
       var fieldMap = {
         soc:      'soc_sensor',
         inverter: 'inverter_power_sensor',
-        pv:       'pv_power_sensor',
         ev:       'device_power_sensor',
         hp:       'device_power_sensor',
         read:     'read',
@@ -2966,7 +2965,6 @@ function startWizard() {
       soc:                   m.meta.soc_sensor || '',
       inverter_power:        m.meta.inverter_power_sensor || '',
       inverter_power_invert: !!m.meta.inverter_power_invert,
-      pv_power:              (((config.meters || {})[mainId] || {}).meta || {}).pv_power_sensor || m.meta.pv_power_sensor || '',
       device_power:          m.meta.device_power_sensor || '',
       v2x_capable:           !!m.meta.v2x_capable
     };
@@ -3432,9 +3430,8 @@ function wizStepSubSensors() {
             '<input type="checkbox" id="wiz-sub-' + devId + '-invert" ' + (sd.inverter_power_invert ? 'checked' : '') + '>' +
             '<label for="wiz-sub-' + devId + '-invert">Invert sensor value — <span style="font-weight:400;color:var(--muted);">tick if positive = charging, negative = discharging</span></label>' +
           '</div>' +
-          '<div class="form-group"><label>Solar / PV Power Sensor <span style="color:var(--muted);font-weight:400;">(optional — the Site\u2019s: a small PV dial on the battery card; also on the Site tab)</span></label>' +
-            buildWizEntity('wiz-sub-' + devId + '-pv-power', sd.pv_power||'') +
-            '<small style="color:var(--muted);">Live PV generation in W or kW. ⓘ Informational only.</small></div>'
+          // solar panels' sensors are the Site's, set on the Site tab (29 Nov 2026, the user: not the battery's step)
+          '<small style="color:var(--muted);display:block;">Solar panels\u2019 sensors (PV power, yield) are set on the Site tab once setup is done.</small>'
         : devId === 'ev'
         ? '<div class="form-group"><label>Charger Power Sensor <span style="color:var(--muted);font-weight:400;">(optional — shows live kW on Live Power page)</span></label>' +
             buildWizEntity('wiz-sub-' + devId + '-device-power', sd.device_power||'') +
@@ -3489,7 +3486,6 @@ function showDropById(id, inp) {
   else if (id.indexOf('-sc') !== -1)      field = 'standing_charge_sensor';
   else if (id.indexOf('-soc') !== -1)     field = 'soc_sensor';
   else if (id === 'wiz-power')            field = 'power_sensor';
-  else if (id.indexOf('-pv-power') !== -1)  field = 'pv_power_sensor';
   else if (id.indexOf('-inverter-power') !== -1 || id.indexOf('-device-power') !== -1) field = 'inverter_power_sensor';
   var matches = filterEntities(field, inp.value);
   if (matches.length === 0) { drop.style.display = 'none'; return; }
@@ -3553,7 +3549,6 @@ function wizCollectStep() {
       var readEl = document.getElementById('wiz-sub-' + devId + '-read');
       var socEl  = document.getElementById('wiz-sub-' + devId + '-soc');
       var invEl  = document.getElementById('wiz-sub-' + devId + '-inverter-power');
-      var pvEl   = document.getElementById('wiz-sub-' + devId + '-pv-power');
       var invertEl   = document.getElementById('wiz-sub-' + devId + '-invert');
       var devPwrEl   = document.getElementById('wiz-sub-' + devId + '-device-power');
       var v2xEl      = document.getElementById('wiz-sub-' + devId + '-v2x');
@@ -3561,7 +3556,6 @@ function wizCollectStep() {
       if (readEl)   wiz.data.subMeters[devId].read = readEl.value;
       if (socEl && socEl.value) wiz.data.subMeters[devId].soc = socEl.value;
       if (invEl && invEl.value) wiz.data.subMeters[devId].inverter_power = invEl.value;
-      if (pvEl && pvEl.value)   wiz.data.subMeters[devId].pv_power = pvEl.value;
       if (invertEl) wiz.data.subMeters[devId].inverter_power_invert = invertEl.checked;
       if (devPwrEl && devPwrEl.value) wiz.data.subMeters[devId].device_power = devPwrEl.value;
       if (v2xEl)    wiz.data.subMeters[devId].v2x_capable = v2xEl.checked;
@@ -3817,10 +3811,6 @@ async function wizApplyAndClose() {
       return m.meta.sub_meter && m.meta.meter_type === targetType;
     });
   }
-
-  // The battery step's PV sensor is the Site's (the solar yield design, 29 Nov 2026)
-  var _wizPv = ((d.subMeters || {}).battery || {}).pv_power;
-  if (_wizPv && wiz.devices.indexOf('battery') !== -1) config.meters[mainId].meta.pv_power_sensor = _wizPv;
 
   var evShown = _showApiEv();
   wiz.devices.forEach(function(devId) {

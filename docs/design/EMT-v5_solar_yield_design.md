@@ -71,8 +71,10 @@ survives an EMT restart or outage, and gives a sensor set today the years behind
 - `BlockStore._pv_power_to_site`, on every open: a main meter with no PV sensor takes its period's first
   device's, and every device's is cleared. A no-op once moved; a restored backup and an imported v4 database
   are moved on their first open.
-- Settings: both fields on the **Site** tab; the battery's card and Add device point there. The setup wizard's
-  battery step keeps its PV field and writes it to the Site.
+- Settings: both fields on the **Site** tab; the battery's card, Add device and the setup wizard's battery step
+  point there. The wizard's battery step had a PV field; it goes (29 Nov 2026, the user: the battery wizard
+  "shouldn't be the place where pv power and yield gets added"), and a re-run of the wizard keeps what the Site
+  holds.
 - Live Power: the Site's PV dial on the first battery's card, as before; with no battery, a **Solar** card of
   its own.
 
@@ -88,4 +90,4 @@ survives an EMT restart or outage, and gives a sensor set today the years behind
 - **Self-consumption** (yield − export) is not shown: with a battery exporting, it would not be what the house
   used of the panels' output.
 - **Insights, the Overview, Running total and Flow** do not show the yield.
-- **The setup wizard's Site step** has no yield field; it is set on the Site tab.
+- **The setup wizard** has no solar field; both are set on the Site tab.
