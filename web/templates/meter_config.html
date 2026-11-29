@@ -1091,16 +1091,20 @@ function ohmeEvNote() {
   var gh = 'https://github.com/RGx01/EMT/issues';
   var head, body;
   if (det && det.found) {
-    var integ = det.integration === 'official' ? 'the official Ohme integration'
-              : det.integration === 'danr'     ? "dan-r's HomeAssistant-Ohme"
-              : 'an Ohme integration';
+    var integ = det.integration === 'official' ? 'the official Ohme integration' : 'an Ohme integration';
     head = 'Ohme charge mode detected';
     body = 'EMT found ' + integ +
            (det.charge_mode_entity ? ' (<code>' + esc(det.charge_mode_entity) + '</code>)' : '') +
            ' and is using verified off-peak detection for this charger — smart charges are priced off-peak and manual boosts stay at peak.';
+  } else if (det && det.danr_entity) {
+    // dan-r's integration, archived March 2025, is no longer read (29 Nov 2026)
+    head = "dan-r's Ohme integration is no longer read";
+    body = 'EMT found <code>' + esc(det.danr_entity) + "</code> from dan-r's HomeAssistant-Ohme, which is archived. " +
+           'Install the official Ohme integration, built into Home Assistant since 2025.1, to give EMT a charge-mode signal. ' +
+           'Until then, planned charge windows are priced optimistically (still bounded by measured draw).';
   } else {
     head = 'Using an Ohme charger?';
-    body = "Install the official Ohme integration or dan-r's HomeAssistant-Ohme to give EMT a charge-mode signal. " +
+    body = 'Install the official Ohme integration to give EMT a charge-mode signal. ' +
            'It can then tell a smart (off-peak) charge from a manual boost and price your Intelligent Octopus rates accurately. ' +
            'Without one, planned charge windows are priced optimistically (still bounded by measured draw).';
   }

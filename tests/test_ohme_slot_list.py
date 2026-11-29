@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Unit tests for _parse_ohme_slots (Ohme own-plan parser, BL-31 OHME card upgrade).
 The end-to-end OHME path is reported working by Ohme owners (22 Oct 2026); this pure parser is
-fully covered here: official HH:MM local strings (incl. midnight-crossing + anchoring)
-and the dan-r ISO attribute shape."""
+fully covered here: official HH:MM local strings (incl. midnight-crossing + anchoring).
+dan-r's ISO attribute shape is no longer read (29 Nov 2026)."""
 import re, unittest
 from datetime import datetime
 
@@ -14,16 +14,9 @@ parse = _ns["_parse_ohme_slots"]
 
 
 class TestParseOhmeSlots(unittest.TestCase):
-    def test_danr_iso_utc(self):
+    def test_danr_iso_not_read(self):
         raw = [{"start": "2026-08-23T01:00:00", "end": "2026-08-23T02:30:00"}]
-        got = parse(raw, datetime(2026, 8, 23, 0, 0), "UTC")
-        self.assertEqual(got, ["2026-08-23T01:00:00", "2026-08-23T01:30:00", "2026-08-23T02:00:00"])
-
-    def test_danr_iso_with_offset(self):
-        # +01:00 local → UTC minus an hour
-        raw = [{"start": "2026-08-23T02:00:00+01:00", "end": "2026-08-23T03:00:00+01:00"}]
-        got = parse(raw, datetime(2026, 8, 23, 0, 0), "UTC")
-        self.assertEqual(got, ["2026-08-23T01:00:00", "2026-08-23T01:30:00"])
+        self.assertEqual(parse(raw, datetime(2026, 8, 23, 0, 0), "UTC"), [])
 
     def test_official_hhmm_utc(self):
         got = parse("01:00-02:30", datetime(2026, 8, 23, 0, 0), "UTC")
