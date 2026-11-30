@@ -5,8 +5,14 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
-## [Unreleased]
+## [2026.12.0] — 2026-12-01
 
+The first release of EMT. It follows the public beta, `2026.11.0b1` to `2026.11.0b33` from this repository and
+`2026.11.0b34` to `2026.11.0b40` from EMT (beta); coming from `2026.11.0b33`, everything below is new to you.
+Betas now come from EMT (beta) only, and this repository takes releases.
+
+- **Backups restore forward.** A backup made by this release, or by any beta since 10 October, restores into
+  this version and every later one.
 - **An Ohme boost no longer uses the 6 hours.** With the official Ohme integration, EMT already priced a
   half-hour at peak when the charger's Charge mode read Max charge, but kept nothing of it. Later, a boost in
   a half-hour Octopus had planned looked like a paused smart charge, and it counted toward the 6 hours. Now
