@@ -60,8 +60,9 @@ class TestOhmeModeInterpretation(unittest.TestCase):
         # The exact bug: 'smart_charge' used to fall through to idle.
         self.assertNotEqual(engine._ohme_interpret_mode("official", "smart_charge"), "idle")
 
-    def test_danr_binary(self):
-        self.assertEqual(engine._ohme_interpret_mode("danr", "on"), "smart")
+    def test_danr_binary_no_longer_read(self):
+        # dan-r's integration is no longer read (29 Nov 2026)
+        self.assertEqual(engine._ohme_interpret_mode("danr", "on"), "idle")
         self.assertEqual(engine._ohme_interpret_mode("danr", "off"), "idle")
 
 

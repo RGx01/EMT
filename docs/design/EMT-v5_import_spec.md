@@ -4,7 +4,7 @@
 version** (§1.1) — into the new EMT app. This is the artefact the rest of v5 depends on: the new schema, the charting rebuild and the
 legacy-column removal all assume history arrives correctly once, from here.*
 
-**Status:** v37 — revised 22 Nov 2026: two v5-only columns are carried as they are — a heat pump's `meters.outdoor_temp_sensor` and `sub_meter_history.temp_c`; a v4 database has neither, so a v4 import is unchanged (v36: §7a decided: EMT's backups stay in v4's `/share` namespace; v35: up to ten half-hours whose v4 segments miss its EV columns are carried and named; v34: a moved block's legs take the block's own rate, and a refusal names its half-hours; v33: a below-floor refusal's way on does not depend on v4 being offered; v32: the tariff prices table is v5's and the import leaves it empty; v31: an imported block's standing charge is its local day's; v30: the import reports devices that cost more than the meter; v29: the agreements table left empty by the import (G1); v28: v4's live rate from its sensor era kept as a fact, transform 3d; v27: what the import heard becomes a bill, transform 3c; v26: the October VAT resync not carried; v25: the settlement source not carried (§6, transform 5); v24: HA's reads kept apart, transform 7; v23: a device's sensors in one place, transform 6; v22: a settled IOG-SMB block takes its cached bill's split, §5.2 BILL SPLIT; v21: the floor rises to 4.5.23; v20: §3a, a mismatch on the fork asks and imports, it does not stop the import; v19: the `night` relabel dropped; v18: the importer as built; v17: floor raised to 4.5.22; v16: a held-rate block's segments are refitted to its kWh; v15: `imp_cost_exc` carried; v14: EV segments written before the EV columns drop). §3's gate verified end to end against a real 4.5.14 database (v7). Numbers below
+**Status:** v39 — revised 29 Nov 2026: the Site's solar sensors (the solar yield design) — `meters.solar_yield_sensor`, v5-only, carried as it is; v5's own `solar_yield` table, which a v4 database never has; and a v4 battery's `pv_power_sensor`, carried as it is and moved to the main meter when the database is first opened (`BlockStore._pv_power_to_site`) (v38: three v5-only `blocks` columns, Octopus's view of a device's share (`imp_kwh_grid_oct`, `imp_cost_oct`, `imp_cost_exc_oct`; the car's share stored design), are not in a v4 database and not carried; the settle sweep after the import writes them wherever v4 cached IOG-SMB's breakdown; v37: two v5-only columns are carried as they are — a heat pump's `meters.outdoor_temp_sensor` and `sub_meter_history.temp_c`; a v4 database has neither, so a v4 import is unchanged; v36: §7a decided: EMT's backups stay in v4's `/share` namespace; v35: up to ten half-hours whose v4 segments miss its EV columns are carried and named; v34: a moved block's legs take the block's own rate, and a refusal names its half-hours; v33: a below-floor refusal's way on does not depend on v4 being offered; v32: the tariff prices table is v5's and the import leaves it empty; v31: an imported block's standing charge is its local day's; v30: the import reports devices that cost more than the meter; v29: the agreements table left empty by the import (G1); v28: v4's live rate from its sensor era kept as a fact, transform 3d; v27: what the import heard becomes a bill, transform 3c; v26: the October VAT resync not carried; v25: the settlement source not carried (§6, transform 5); v24: HA's reads kept apart, transform 7; v23: a device's sensors in one place, transform 6; v22: a settled IOG-SMB block takes its cached bill's split, §5.2 BILL SPLIT; v21: the floor rises to 4.5.23; v20: §3a, a mismatch on the fork asks and imports, it does not stop the import; v19: the `night` relabel dropped; v18: the importer as built; v17: floor raised to 4.5.22; v16: a held-rate block's segments are refitted to its kWh; v15: `imp_cost_exc` carried; v14: EV segments written before the EV columns drop). §3's gate verified end to end against a real 4.5.14 database (v7). Numbers below
 are measured from a real 4.5.12 production database (135,482 blocks, 3 meters, ~2 years) unless
 stated; provenance counts in §9 are refreshed from a 4.5.13 prod-dev DB.
 
@@ -607,6 +607,13 @@ completed dispatch still decides. v5's schema must keep those separable.
 `imp_read_start/end`, `exp_read_start/end`, `standing_charge`, `carbon_g`, `carbon_intensity_g`,
 `source`, `is_provisional`, `finalised_from_cad`, `needs_review`, `review_reason`,
 `review_dismissed`, `derivation_id`, `rate_corrected`.
+
+**NOT IN v4, WRITTEN AFTER (v38, 28 Nov 2026):** `imp_kwh_grid_oct`, `imp_cost_oct`,
+`imp_cost_exc_oct` — a device's share in Octopus's view, the car at Octopus's figure
+([the car's share stored design](EMT-v5_car_share_stored_design.md)). A v4 database has none, so
+there is nothing to carry; the settle sweep the import forces writes them on every half-hour whose
+cached bill holds IOG-SMB's breakdown (v4's own settled half-hours, 4.5.7 on), and leaves them NULL on
+v4's imported API history, which has no breakdown (`tests/test_v4import_car_share.py`).
 
 **CARRY — authoritative totals:** `imp_rate`, `imp_cost`, `imp_cost_exc` *(v15)*, `exp_rate`,
 `exp_cost`. `imp_cost` on a settled block **is the bill** and must not be recomputed from segments;
@@ -1363,8 +1370,7 @@ silently stops testing anything the day v4 reaches .15.
    *Action, not an answer:* `FLOOR_VERSION` is pinned as the last step before v5's first release,
    from whatever v4 has actually reached by then, and §9's positive fixture is regenerated at that
    version. On the release checklist, not in this paragraph. **Currently `4.5.23`** (v21; was `4.5.22` in v17,
-   `4.5.21` in v13, `4.5.19` in v12, `4.5.18` in v11, `4.5.17` in v10, `4.5.16` in v9, `4.5.15` in v8). The release-checklist step stays: confirm the final v4 release, and capture
-   the positive fixture at it.
+   `4.5.21` in v13, `4.5.19` in v12, `4.5.18` in v11, `4.5.17` in v10, `4.5.16` in v9, `4.5.15` in v8). **Pinned for the first release on 23 Nov 2026:** v4 has reached 4.5.25, and neither 4.5.24 nor 4.5.25 carries a heal, so the floor stays `4.5.23` and its positive fixture (12 Oct 2026) stands. On release day (1 Dec 2026) only a v4 heal released before then would move it.
 
    *(This question originally read "does the required `heal_level` ever rise?" and the answer is
    unchanged in substance — only the thing being compared is now a version rather than an integer.)*

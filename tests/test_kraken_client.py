@@ -853,16 +853,16 @@ class TestDetectOhmeChargeMode(unittest.TestCase):
         self.assertTrue(d["found"])
         self.assertEqual(d["integration"], "official")
 
-    def test_danr_charge_slot_active(self):
+    def test_danr_charge_slot_active_spotted_not_read(self):
+        # dan-r's integration is no longer read (29 Nov 2026): spotted, for Settings and the log
         d = kc.detect_ohme_charge_mode([
             self._st("binary_sensor.ohme_epod_charge_slot_active", "on"),
         ])
-        self.assertTrue(d["found"])
-        self.assertEqual(d["integration"], "danr")
-        self.assertEqual(d["mode"], "on")
-        self.assertIsNone(d["is_boost"])  # danr slot signal can't flag boost alone
+        self.assertFalse(d["found"])
+        self.assertIsNone(d["integration"])
+        self.assertEqual(d["danr_entity"], "binary_sensor.ohme_epod_charge_slot_active")
 
-    def test_official_wins_over_danr_regardless_of_order(self):
+    def test_official_read_beside_danr_regardless_of_order(self):
         danr = self._st("binary_sensor.ohme_epod_charge_slot_active", "on")
         official = self._st("select.ohme_epod_charge_mode", "Max charge")
         # danr first

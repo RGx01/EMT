@@ -220,7 +220,7 @@ class TheCar(unittest.TestCase):
 class TheHybridEV(unittest.TestCase):
     """An account WITH an EV meter (4 Nov 2026, staging): the Devices view shows the hybrid EV —
     Octopus's split where a half-hour has one, else the charger's own reading — and moves the
-    difference to or from the house (`_hybrid_ev_slot_folds`). The brackets gave the car the
+    difference to or from the house (`_hybrid_ev_slot_moves`). The brackets gave the car the
     charger's reading, ~0.04% off over staging's solar era, the house off the other way. Now its
     brackets are the fold's, at the EV slices' rates.
 
@@ -237,6 +237,10 @@ class TheHybridEV(unittest.TestCase):
         # Octopus split this half-hour: the car 1.0 kWh at 7p; the charger read 1.3
         _main(self.st, "2026-09-10T01:00:00", [(1.0, 0.07, "ev"), (0.5, 0.28, "house")])
         _block(self.st, "2026-09-10T01:00:00", "ev_charger", 1.3, 0.07)
+        # settle() wrote Octopus's view of it: the car Octopus's 1.0 at 7p (the car's share stored
+        # design, 28 Nov 2026)
+        self.st._conn.execute("UPDATE blocks SET imp_kwh_grid_oct = 1.0, imp_cost_oct = 0.07 "
+                              "WHERE block_start = '2026-09-10T01:00:00' AND meter_id = 'ev_charger'")
         # no split: the charger's reading stands
         _main(self.st, "2026-09-10T13:00:00", [(1.5, 0.28, "house")])
         _block(self.st, "2026-09-10T13:00:00", "ev_charger", 0.4, 0.28)

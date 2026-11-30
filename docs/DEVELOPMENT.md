@@ -95,6 +95,7 @@ about 1440 × 900, dark theme, the page only.
 | Repository | Holds |
 |---|---|
 | `RGx01/EMT` (this one, public) | EMT from 2 Nov 2026, when its history was rewritten clean of real account details |
+| `RGx01/EMT_beta` (public) | The betas from the first release on: this repository's `dev` plus two commits that make it the separate add-on "EMT (beta)" (*Betas*, below). Its betas are tagged and released there. Issues off. |
 | `RGx01/EMT-archive` (private) | The same work before that: its issues and PRs. A `#NNN` in a history document, or `RGx01/EMT-archive#NNN` in a commit message, is there. |
 | `RGx01/energy-meter-tracker-addon` (public) | v4 from 10 Nov 2026, when it was recreated as one commit: 4.5.25's runtime files, no tests or docs. Critical fixes only. Issues and wiki are off; v4's reports come here. |
 | `RGx01/energy-meter-tracker-addon-archive` (private) | v4 before that: its history, issues, PRs, wiki and tests, and `docs/ROADMAP_archive.md`, which records why v4's decisions were made. A v4 `#NNN` is there. |
@@ -105,26 +106,57 @@ the public repository's files by a PR there.
 
 ## Releasing
 
-Versions are CalVer, `YYYY.M.PATCH`, the month the release's: `2026.11.0`, `2026.11.1`, `2026.12.0`.
-A beta is Home Assistant's `bN` on the version it leads to: `2026.11.0b1`, `2026.11.0b2`, then
-`2026.11.0`. `_version_key` (`web/server.py`) sorts a beta before its release.
+Versions are CalVer, `YYYY.M.PATCH`, the month the release's: `2026.12.0` (the first release, 1 December
+2026), `2026.12.1`, `2027.1.0`. A beta is Home Assistant's `bN` on the version it leads to: `2027.1.0b1`,
+`2027.1.0b2`, then `2027.1.0`. `_version_key` (`web/server.py`) sorts a beta before its release. The betas
+before the first release were `2026.11.0b1` to `2026.11.0b33`; they never led to a `2026.11.0`.
+
+**`main` takes releases only.** Home Assistant's add-on store reads `config.yaml` on a repository's default
+branch and has no beta channel, so anything merged to `main` reaches every install. Until the first
+release that was every beta (b1 to b33); from it, betas come from **`RGx01/EMT_beta`** (below).
 
 1. On a branch from `dev`: `config.yaml`'s `version:`, and `CHANGELOG.md`'s `[Unreleased]` heading is
-   **renamed** to that version with its date (`## [2026.11.0b1] — 2026-11-02`), leaving no `[Unreleased]`
+   **renamed** to that version with its date (`## [2026.12.0] — 2026-12-01`), leaving no `[Unreleased]`
    above it: the add-on store shows the top of the file, and an empty one there made b30 read as
    unreleased. The next change's entry adds the heading back. `tests/test_changelog_shape.py` checks it,
    and on a PR into `main` that no `[Unreleased]` heading is left at all. PR to `dev`, merge.
 2. PR `dev` → `main`; the PR body is the release note. Merge once its **CodeQL** check is green with no new alerts (below).
-3. Tag `main` and push the tag: `git tag -s v2026.11.0b1 -m 2026.11.0b1 && git push origin v2026.11.0b1`.
-4. A GitHub release on the tag. **Until the first release, `2026.11.0`, a beta is a full release marked
-   Latest** (from b17, 10 Nov 2026), so the repository page shows it; GitHub's sidebar shows only the latest
-   full release, and lists tags when there is none. **From `2026.11.0` on, a beta is a pre-release** — a
-   stable install asks for `/latest` (below), which would otherwise offer it a beta.
+3. Tag `main` and push the tag: `git tag -s v2026.12.0 -m 2026.12.0 && git push origin v2026.12.0`.
+4. A GitHub release on the tag, a full release marked **Latest**.
 
-A supervised install sees the update from `config.yaml` on `main` (the add-on store reads the default
-branch). A standalone install has no store: its *update available* notice reads this repository's
-GitHub releases (`/api/update-check`) — the latest release, or, on a beta, the newest of the last 20
-including pre-releases. So step 4 is what tells standalone users.
+A supervised install sees the update from `config.yaml` on `main`. A standalone install has no store: its
+*update available* notice reads this repository's GitHub releases (`/api/update-check`) — the latest
+release, or, on a beta, the newest of the last 20 including pre-releases. So step 4 is what tells
+standalone users.
+
+### Betas: `RGx01/EMT_beta`
+
+A separate public repository, so a beta reaches only those who add it. Its `main` is this repository's
+`dev` plus **two commits** that make it its own add-on beside EMT: the first gives it its name "EMT (beta) —
+Energy Meter Tracker", slug `emt_beta`, direct port **8090**, sidebar "EMT beta", its `repository.json` and a
+README banner; the second (24 Nov 2026) points the update notice at EMT_beta's releases
+(`web/server.py` `_RELEASES_API`). `tests/test_beta_manifest.py` pins both. Everything else — the code's
+links to this repository's issues included — is EMT's. A different slug is a different add-on (the slug
+rule, above): a tester moves between EMT and EMT (beta) with a backup and a restore.
+
+A beta is versioned, tagged and released **on EMT_beta** (24 Nov 2026), not here: this repository's
+`dev` keeps its `[Unreleased]` changelog section building to the next release, and its `config.yaml` the
+last release's version.
+
+1. In a clone of EMT_beta with this repository as a second remote (`emt`): `git fetch emt && git merge
+   emt/dev`. The two commits stay on top; a conflict is only ever in the lines they change. **Then read
+   the top of `CHANGELOG.md`:** git merges this repository's new `[Unreleased]` entries in **without a
+   conflict, under the last beta's heading** (b35's entry landed under b34's, 25 Nov 2026), so move
+   them under the new beta's heading in step 2.
+2. Set the beta's version in EMT_beta's `config.yaml` — `b1`, `b2`, … on the version it leads to — and
+   rename its `[Unreleased]` heading `## [<version>] — <date>` (`tests/test_changelog_shape.py`, and the
+   store shows the top of the changelog); run the suite, commit, push its `main`.
+3. Tag it there (`git tag -s vX -m X`) and make a GitHub release on EMT_beta marked **Latest** (24 Nov 2026:
+   everything there is a beta, so the newest is its latest; GitHub's Latest cannot be a pre-release), its
+   notes this repository's `[Unreleased]` section. A beta install's update notice reads EMT_beta's whole
+   release list; a stable install asks this repository's `/latest`, never EMT_beta's.
+
+Its issues are off: beta reports come here, saying it is a beta.
 
 ## CodeQL
 

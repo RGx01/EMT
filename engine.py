@@ -635,7 +635,8 @@ def _capped_schedules() -> bool:
 
 def _iog_slot_is_boost(block_start: str, store=None) -> bool:
     """True when a bump/boost dispatch covers the slot (source on the planned/
-    started record; completed rows carry no source). `store` defaults to the
+    started record, or a `boost` row: the charger's own report, Ohme's charge-mode select, 29 Nov
+    2026; completed rows carry no source). `store` defaults to the
     module store; the one-off rate repair passes an explicit store (testable)."""
     st = store if store is not None else _store
     if st is None:
@@ -954,7 +955,7 @@ async def _detect_and_log_integrations(ha) -> dict:
 
     BCD (BottlecapDave Octopus): its `current_demand` sensor lets the live-power
     tile read off BCD instead of EMT polling the Mini (~60/hr saved). OHME: a
-    charge-mode signal (official `ohme` select or dan-r binary) upgrades the
+    charge-mode signal (the official `ohme` integration's select) upgrades the
     optimistic off-peak default to VERIFIED smart-vs-boost. One REST round-trip,
     non-fatal; stored in _detected_integrations for the overlay + tile to read.
     Re-run each startup so a mid-life install is picked up.
@@ -987,6 +988,16 @@ async def _detect_and_log_integrations(ha) -> dict:
         bool(ohme.get("found")),
         ohme.get("integration") or "none",
         "verified" if ohme.get("found") else "optimistic")
+    if not ohme.get("found") and not ohme.get("danr_entity") and ohme.get("ohme_entities"):
+        # Ohme's entities are there but no charge-mode select matched: renamed? (29 Nov 2026)
+        logger.warning("config-state: Home Assistant has %d Ohme entit%s but no Ohme Charge mode select EMT "
+                       "recognises — if the official Ohme integration renamed it, EMT cannot tell a smart "
+                       "charge from a boost; please report it", ohme["ohme_entities"],
+                       "y" if ohme["ohme_entities"] == 1 else "ies")
+    if ohme.get("danr_entity") and not ohme.get("found"):
+        logger.warning("config-state: %s is dan-r's HomeAssistant-Ohme, which EMT no longer reads (archived "
+                       "March 2025) — install the official Ohme integration, in Home Assistant since 2025.1, "
+                       "for EMT to tell a smart charge from a boost", ohme["danr_entity"])
     return _detected_integrations
 
 
@@ -7911,8 +7922,9 @@ async def run_iog_split_carve(max_blocks: int = 2000, starts=None) -> dict:
 
 _SETTLE_HISTORY_MARKER = "settle_history_state"    # store_meta key (engine step 4d)
 # raise to settle every half-hour again (settle()'s rules changed) — 2: the device grid split
-# proportional after the EV (BL-76, 29 Oct 2026)
-_SETTLE_HISTORY_VERSION = 2
+# proportional after the EV (BL-76, 29 Oct 2026); 3: Octopus's view of the devices, the car at
+# Octopus's figure (the car's share stored design §3.4, 28 Nov 2026)
+_SETTLE_HISTORY_VERSION = 3
 _SETTLE_HISTORY_DAY = timedelta(days=1)
 _SETTLE_HISTORY_PACE_S = 0.02
 _SETTLE_HISTORY_PASS_PACE = 1.0
@@ -8014,6 +8026,12 @@ def settle_history_in_progress() -> bool:
         return False
     if _settle_history_running:
         return True
+    # Not scheduled without Octopus's API (`_maybe_settle_history`): a restore whose account stamp
+    # differs from the credentials leaves the API off, and the schedule loaded before it in memory —
+    # the banner read "(31 days of history left)" for good, and the daily share copy waited on a
+    # sweep that could not run (the soak, 28 Nov 2026). Once the API is on, it is scheduled.
+    if not kraken_available():
+        return False
     _isched = _kraken_rate_schedules.get("import")
     if _isched is None or _isched.is_empty():
         return False
@@ -8142,6 +8160,47 @@ async def _run_settle_history_sweep(*, force: bool = False, max_days: int = 1000
 _SWEEP_STARTUP_HOLD_S = 60.0
 _SWEEP_STARTUP_HOLD_MAX_S = 300.0
 _SWEEP_STARTUP_HOLD_POLL_S = 1.0
+
+
+# ── The panels' yield (the solar yield design, 29 Nov 2026) ─────────────────
+# Synced from HA's statistics for the Site's yield sensor (solar_yield.py), never live: once startup's
+# writes have settled, then a couple of minutes after each half-hour (HA compiles its 5-minute
+# statistics at each 5 minutes and a few seconds), and within a minute of the sensor being set or
+# changed. Paused with the tick (a restore, a delete, a vacuum). Nothing it writes is a block.
+_SOLAR_AFTER_HH_S = 150
+
+
+def _solar_yield_sensor():
+    mid = _main_meter_id()
+    meta = (((load_config().get("meters") or {}).get(mid) or {}).get("meta") or {}) if mid else {}
+    return (meta.get("solar_yield_sensor") or "").strip() or None
+
+
+async def solar_yield_task(ha) -> None:
+    """Once per process (main.py), like the lag monitor: reads the store afresh at each pass, so a
+    restore's new store is the one written. Never raises out."""
+    import asyncio as _aio
+    import solar_yield as _sy
+    await _hold_sweep_after_startup()
+    done_for = None                       # (sensor, half-hour) of the last pass
+    while True:
+        try:
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            hh = _sy.half_hour_floor(now)
+            sensor = _solar_yield_sensor()
+            due = sensor and (done_for is None or done_for[0] != sensor
+                              or (done_for[1] != hh and (now - hh).total_seconds() >= _SOLAR_AFTER_HH_S))
+            if due and not _engine_paused and _store is not None and _engine_ha is not None:
+                r = await _sy.sync(_engine_ha, get_store(), sensor, now,
+                                   yield_fn=lambda: _aio.sleep(0.05))
+                if r["reason"] != "error":
+                    done_for = (sensor, hh)
+                if r["five_minute"] or r["hours"] or r["cleared"]:
+                    logger.info("solar yield: %d half-hour(s) from HA's 5-minute statistics, %d from its hours",
+                                r["five_minute"], r["hours"])
+        except Exception as e:
+            logger.warning("solar_yield_task: %s", e)
+        await _aio.sleep(60)
 
 
 async def _hold_sweep_after_startup() -> None:
@@ -10217,10 +10276,7 @@ def _ohme_interpret_mode(integration, state) -> str:
                      normalised so the display form 'Smart charge' also resolves
                      (#286: the raw state is 'smart_charge', so matching only
                      'smart charge' left every tick idle → nothing off-peak).
-    dan-r binary:    'on'→smart, else idle. dan-r cannot report boost directly,
-                     so boost is left to inference-by-absence (an out-of-window
-                     drawn slot with the binary off is never captured → stays
-                     peak), per the agreed dan-r asymmetry.
+    Any other integration (dan-r's, no longer read since 29 Nov 2026) → idle.
     """
     sl = str(state or "").strip().lower().replace(" ", "_")
     if integration == "official":
@@ -10229,9 +10285,35 @@ def _ohme_interpret_mode(integration, state) -> str:
         if sl == "smart_charge":
             return "smart"
         return "idle"
-    if integration == "danr":
-        return "smart" if sl in ("on", "true", "active") else "idle"
     return "idle"
+
+
+# What the official Ohme integration reports today (29 Nov 2026), as normalised slugs — the deprecation
+# check: a value outside these is logged once (`_ohme_unexpected`), never acted on.
+_OHME_STATUS_VALUES = {"unplugged", "pending_approval", "plugged_in", "charging", "paused",
+                       "finished", "finished_charging"}
+_OHME_IGNORED_VALUES = {"", "unknown", "unavailable", "none"}
+_ohme_told: set = set()
+
+
+def _ohme_unexpected(what, entity, value) -> bool:
+    """Log once that an Ohme entity reported a value EMT does not know (29 Nov 2026, the user: check
+    for the integration changing). Flags only. Returns whether it is unexpected. `what`: 'mode'
+    or 'status'."""
+    sl = str(value or "").strip().lower().replace(" ", "_")
+    if sl in _OHME_IGNORED_VALUES:
+        return False
+    from kraken_api_client import _OHME_MODE_VALUES
+    if sl in (_OHME_MODE_VALUES if what == "mode" else _OHME_STATUS_VALUES):
+        return False
+    key = (what, entity, sl)
+    if key not in _ohme_told:
+        _ohme_told.add(key)
+        logger.warning("_capture_ohme_slots: %s reported %s %r, which EMT does not know — the official Ohme "
+                       "integration may have changed; EMT treats it as %s. Please report it",
+                       entity, what, value, "idle (no smart charge, no boost)" if what == "mode"
+                       else "not charging")
+    return True
 
 
 def _ohme_status_charging(status) -> bool:
@@ -10253,7 +10335,7 @@ def _parse_ohme_slots(raw, now_utc, tz_name: str) -> list:
     """Parse Ohme's OWN charge-slot plan into naive-UTC 30-min slot_start ISO strings.
 
     Tested end-to-end by Ohme owners, who report it working (22 Oct 2026, the user; the author is
-    on Zappi), and unit-tested here. Accepts either Ohme HA integration shape, defensively:
+    on Zappi), and unit-tested here. The official integration's shape:
 
       * OFFICIAL `sensor.<ohme>_slot_list` STATE — a string like ``"01:00-02:30, 03:30-04:00"``
         in **local** time (merged half-hour slots; ohmepy ``ChargeSlot.__str__`` is
@@ -10261,8 +10343,8 @@ def _parse_ohme_slots(raw, now_utc, tz_name: str) -> list:
         the local date that places its start nearest ``now`` (within ±12h); a range whose end
         ``<=`` start crosses midnight (+1 day). Shape confirmed against home-assistant/core
         ``ohme/sensor.py`` + ohmepy ``utils.ChargeSlot``.
-      * dan-r attribute shape — a list of dicts carrying ISO ``start``/``end`` (ohmepy
-        ``ChargeSlot.to_dict``). Unambiguous, no anchoring; authoritative for pricing.
+
+    dan-r's list-of-dicts attribute shape is no longer read (29 Nov 2026).
 
     Returns sorted unique naive-UTC 30-min slot_start ISO strings the ranges cover.
     Best-effort: returns [] on anything unparseable (never raises).
@@ -10284,22 +10366,8 @@ def _parse_ohme_slots(raw, now_utc, tz_name: str) -> list:
         return out
 
     slots = []
-    # dan-r attribute shape: list of {'start','end'} ISO dicts (authoritative)
-    if isinstance(raw, (list, tuple)):
-        for d in raw:
-            try:
-                sd = _dt.fromisoformat(str(d.get("start")))
-                ed = _dt.fromisoformat(str(d.get("end")))
-                if sd.tzinfo is not None:
-                    sd = sd.astimezone(_tz.utc).replace(tzinfo=None)
-                if ed.tzinfo is not None:
-                    ed = ed.astimezone(_tz.utc).replace(tzinfo=None)
-                if ed > sd:
-                    slots += _expand(sd, ed)
-            except Exception:
-                continue
-        return sorted(set(slots))
-
+    if not isinstance(raw, str):
+        return []
     # official HH:MM string shape (local time; anchor + convert)
     txt = str(raw or "").strip()
     if not txt or txt.lower() in ("unknown", "unavailable", "none", "-"):
@@ -10366,6 +10434,19 @@ def _ohme_capture_slots(provider, planned, sensor_present, mode, status, now):
     return [(_ohme_slot_for_now(now), "ohme_verified")]
 
 
+def _ohme_boost_slot(sensor_present, mode, status, now):
+    """The half-hour to record as a boost this tick, or None. PURE. The official charge-mode select
+    reads Max charge (`mode == 'boost'`) and, where the Status sensor is there, the charger is
+    charging: a boost the charger itself reports (29 Nov 2026, the user: use the sensor, keep the
+    dispatch lifecycle's guess as the fallback). A half-hour with a smart tick and a boost tick is a
+    boost: the EV leg goes to peak, as a bump does."""
+    if not sensor_present or mode != "boost":
+        return None
+    if status is not None and not _ohme_status_charging(status):
+        return None
+    return _ohme_slot_for_now(now)
+
+
 def _capture_ohme_slots(provider, planned) -> int:
     """OHME branch of _capture_dispatch_slots (the I/O side). Reads the detected
     charge-mode sensor (if any), decides slots via the pure _ohme_capture_slots
@@ -10388,12 +10469,14 @@ def _capture_ohme_slots(provider, planned) -> int:
                            entity, e)
             raw = None
         mode = _ohme_interpret_mode(ohme.get("integration"), raw)
+        _ohme_unexpected("mode", entity, raw)
         # Official Status sensor: the real charging-state gate (#286). Absent on
-        # dan-r / older setups → status_raw stays None → mode-only fallback.
+        # older setups → status_raw stays None → mode-only fallback.
         status_entity = ohme.get("status_entity")
         if status_entity:
             try:
                 status_raw = _engine_ha.get_state(status_entity)
+                _ohme_unexpected("status", status_entity, status_raw)
             except Exception as e:
                 logger.warning("_capture_ohme_slots: status read failed (%s): %s",
                                status_entity, e)
@@ -10413,10 +10496,12 @@ def _capture_ohme_slots(provider, planned) -> int:
     except Exception:
         dist = {}
 
+    boost_slot = _ohme_boost_slot(sensor_present, mode, status_raw, now)
     if not sensor_present:
         decision = "optimistic (no charge-mode sensor; all planned slots)"
     elif mode == "boost":
-        decision = "verified-boost (veto — stays peak)"
+        decision = ("verified-boost (veto — stays peak; recorded)" if boost_slot
+                    else "verified-boost but status not charging (veto — stays peak)")
     elif mode != "smart":
         decision = "verified-idle (mode not smart)"
     elif status_raw is not None and not _ohme_status_charging(status_raw):
@@ -10446,6 +10531,17 @@ def _capture_ohme_slots(provider, planned) -> int:
             except Exception as e:
                 logger.warning("_capture_ohme_slots: persist %s failed: %s",
                                slot_start, e)
+        if boost_slot:
+            # The boost as the charger reported it (29 Nov 2026): a `boost` row whose source is one
+            # `_iog_slot_is_boost` reads — so settle prices the EV leg at peak and the 6-hour cap leaves
+            # it out, now, not by guessing from the dispatch lifecycle hours later. Its own kind, so no
+            # reader of planned / started / completed sees it. Written only when new or changed.
+            try:
+                _store.record_dispatch_history(
+                    boost_slot, "boost", provider=provider, source="boost",
+                    energy_kwh=None, refresh_seen=False)
+            except Exception as e:
+                logger.warning("_capture_ohme_slots: boost record %s failed: %s", boost_slot, e)
     logger.info(
         "_capture_ohme_slots: provider=%s integration=%s mode=%s raw_mode=%r "
         "status=%r %s — captured %d slot(s) planned=%d source_dist=%s",
@@ -10483,12 +10579,17 @@ def _record_ohme_dispatch_history(provider, planned, completed) -> int:
         _sl_ent = _ohme.get("slot_list_entity")
         if _sl_ent and _engine_ha is not None:
             _raw = _engine_ha.get_state(_sl_ent)
-            if _raw in (None, "", "unknown", "unavailable"):
-                _attrs = _engine_ha.get_attributes(_sl_ent) or {}
-                _raw = (_attrs.get("slots") or _attrs.get("charge_slots")
-                        or _attrs.get("planned_dispatches") or _raw)
             _now2 = datetime.now(timezone.utc).replace(tzinfo=None)
             own_slots = _parse_ohme_slots(_raw, _now2, _iog_site_tz())
+            _txt = str(_raw or "").strip()
+            if (not own_slots and _txt.lower() not in _OHME_IGNORED_VALUES | {"-"}
+                    and ("slot_list", _sl_ent) not in _ohme_told):
+                # a plan EMT cannot read: the format may have changed (29 Nov 2026). Once.
+                _ohme_told.add(("slot_list", _sl_ent))
+                logger.warning("_record_ohme_dispatch_history: %s reported %r, which EMT cannot read as "
+                               "Ohme's charge plan (HH:MM-HH:MM, …) — the official Ohme integration may "
+                               "have changed; EMT uses Octopus's plan instead. Please report it",
+                               _sl_ent, _txt[:120])
     except Exception as _oe:
         logger.debug("_record_ohme_dispatch_history: own-plan read failed: %s", _oe)
     # One commit for the poll; completed rows written only when they change
@@ -12197,6 +12298,7 @@ def settle_facts(m: dict, subs: list, store, vat_cal=None, *, kwh=None):
         f.predicted = _sb
     if bd and bd.get("ev_kwh") is not None and split_at(bs):
         f.ev_kwh = min(max(float(bd["ev_kwh"]), 0.0), kwh)
+        f.split = True                    # Octopus has split it: settle() writes Octopus's view too
     else:
         f.ev_kwh = dispatch_ev_kwh(bs, kwh, store)
     f.capped = bool(capped_at(bs) and _capped_schedules())
@@ -12256,6 +12358,21 @@ def _settle_parts(m: dict, subs: list, segs: list, f, s):
                            % (d.meter_id, float(x.get("imp_kwh") or 0.0), g, c, d.kwh_grid, d.cost))
     if dev_txt:
         parts.append("devices")
+    # Octopus's view of the devices (the car's share stored design §3.4): written where settle() has
+    # one and the store does not (or holds another), cleared where the store has one settle() does not
+    # — so the sweep fills history, and a half-hour no longer split loses it
+    want_oct = {d.meter_id: d for d in (s.devices_oct or [])}
+    for mid, x in stored_dev.items():
+        have_k, have_c = x.get("imp_kwh_grid_oct"), x.get("imp_cost_oct")
+        d = want_oct.get(mid)
+        if d is None:
+            if have_k is not None or have_c is not None:
+                parts.append("octopus view")
+                break
+        elif (have_k is None or have_c is None or abs(float(have_k) - d.kwh_grid) > _SETTLE_KWH_EPS
+              or abs(float(have_c) - d.cost) > _BAND_PARITY_GBP):
+            parts.append("octopus view")
+            break
     return parts, dev_txt, st_ev
 
 
@@ -12296,7 +12413,8 @@ def _settle_write(store, m: dict, subs: list, segs: list, cal) -> dict:
         return {"status": s.status, "parts": [], "written": False}
     w = store.apply_measured_to_main if s.status == "settled" else store.write_predicted
     w(bs, rate=s.imp_rate, cost=s.imp_cost, cost_exc=s.imp_cost_exc,
-      segments=_settled_segments(s), devices=_settled_devices(f, s))
+      segments=_settled_segments(s), devices=_settled_devices(f, s),
+      devices_oct=_settled_devices_oct(f, s))
     return {"status": s.status, "parts": parts, "written": True}
 
 
@@ -13004,10 +13122,21 @@ def _measured_history_backlog() -> int:
         return 0
 
 
-def _maybe_drain_measured_history() -> None:
+async def _drain_after_poll() -> None:
+    """Ask Octopus for the bills a poll cycle's settled kWh now allow, and wait for the answer. Non-fatal."""
+    try:
+        t = _maybe_drain_measured_history()
+        if t is not None:
+            await t
+    except Exception as e:
+        logger.warning("kraken_poll_task: asking for the bills failed (non-fatal): %s", e)
+
+
+def _maybe_drain_measured_history():
     """Schedule the SMB history drain as a loop TASK when a first-time / bulk import has left a
     backlog of capped slots without Octopus's billed breakdown. Guarded by an in-process flag; a
-    no-op with no backlog, no API, or a running import/delete. Re-arms whenever a new backlog appears."""
+    no-op with no backlog, no API, or a running import/delete. Re-arms whenever a new backlog appears.
+    Returns the task, or None where none was scheduled: the poll cycle waits on it (25 Nov 2026)."""
     global _measured_history_drain_running
     try:
         if _store is None or _measured_history_drain_running or not _any_intelligent():
@@ -13043,7 +13172,7 @@ def _maybe_drain_measured_history() -> None:
         _measured_history_drain_running = True
         logger.info("octopus asks: scheduling — %d half-hour(s) to ask Octopus about",
                     _measured_history_backlog())
-        loop.create_task(_task())
+        return loop.create_task(_task())
     except Exception as e:
         logger.warning("_maybe_drain_measured_history: schedule failed: %s", e)
         _measured_history_drain_running = False
@@ -13190,7 +13319,7 @@ def apply_measured_to_block(bs: str, *, cost_incl: float, cost_excl=None,
         store.apply_measured_to_main(
             bs, rate=st.imp_rate, cost=st.imp_cost, cost_exc=st.imp_cost_exc,
             segments=_settled_segments(st), devices=_settled_devices(f, st),
-            replace_correction=replace_correction)
+            replace_correction=replace_correction, devices_oct=_settled_devices_oct(f, st))
     except Exception as e:
         logger.warning("apply_measured: write failed for %s, left for the next pass: %s", bs, e)
         return _refuse("the write failed")
@@ -13236,6 +13365,13 @@ def _settled_devices(f, st) -> list:
     as the legs' (design §4 (c))."""
     return [(d.meter_id, d.kwh_grid, d.rate, d.cost, round(d.cost / (1.0 + (f.vat or 0.0)), 6))
             for d in st.devices]
+
+
+def _settled_devices_oct(f, st) -> dict:
+    """settle()'s Octopus view of the devices (the car's share stored design §3) as {meter_id: (grid
+    kWh, £, ex-VAT £)}, ex-VAT as `_settled_devices`; empty where Octopus has not split the half-hour."""
+    return {d.meter_id: (d.kwh_grid, d.cost, round(d.cost / (1.0 + (f.vat or 0.0)), 6))
+            for d in (st.devices_oct or [])}
 
 
 def _stored_band(store, bs: str) -> "str | None":
@@ -13307,7 +13443,7 @@ async def reconcile_dispatch_overlay() -> dict:
     try:
         # Pass the tariff window so a completed-only dispatch OUTSIDE the off-peak
         # window, where EMT was up and saw no plan, is materialised as a PEAK bump
-        # (is_boost hook reserved for chargers that flag a boost directly, e.g. Ohme).
+        # (is_boost: a charger that flags a boost directly — Ohme's select, a `boost` row).
         n_mat = store.materialise_completed_only_slots(
             _RECONCILE_SMALL_COMPLETED_KWH,
             is_off_peak=getattr(sched, "is_off_peak", None),
@@ -13536,6 +13672,10 @@ async def kraken_poll_task(ha: HAClient):
             # (late/out-of-order DCC settlement). Runs on the first poll after
             # startup too, so downtime gaps catch up. Self-gated + non-fatal.
             await _maybe_run_settlement_sweep()
+            # The bills for the kWh just settled (25 Nov 2026, the user: the pill's Retry settlement
+            # settled a day's kWh and left its cost for the hourly asker, so the day came back an
+            # estimate). Backlog-gated and paced as ever; the cycle — and the pill — waits for it.
+            await _drain_after_poll()
         except Exception as e:
             logger.error("kraken_poll_task: poll failed: %s", e)
         finally:

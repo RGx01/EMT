@@ -10,7 +10,7 @@ fixed.*
 |---|---|---|
 | Entry | `main.py`, `run.sh` | `run.sh` picks the mode — supervised when a Supervisor token is present, else standalone (`HA_URL`, `HA_TOKEN` required) — and starts `main.py`, which opens the store, binds the readers (`store_access.bind`), and starts the engine loop and the web server. |
 | Engine | `engine.py` | One asyncio loop: Home Assistant's WebSocket, finalising half-hours, the Octopus calls, the settle sweep, the asker, backups. |
-| Domain | `settle.py`, `settlement_state.py`, `billing.py`, `iog_cap.py`, `kraken_rates.py`, `vat_calendar.py`, `pricing_segments.py`, `direct_import.py`, `ev_split.py`, `carbon.py`, `overview_days.py` | Pure rules: pricing a half-hour, its settlement state, the bill, the 6-hour cap, rate schedules, VAT, the house's Direct import, the EV split, carbon, the Overview's today-against-yesterday lines. No store, no clock. |
+| Domain | `settle.py`, `settlement_state.py`, `billing.py`, `iog_cap.py`, `kraken_rates.py`, `vat_calendar.py`, `pricing_segments.py`, `direct_import.py`, `statement_kwh.py`, `agile_bill.py`, `ev_split.py`, `car_first.py`, `carbon.py`, `overview_days.py` | Pure rules: pricing a half-hour, its settlement state, the bill, the 6-hour cap, rate schedules, VAT, the house's Direct import, an Agile statement's kWh and which half-hours take it, the EV split and the car's share on the charts, carbon, the Overview's today-against-yesterday lines. No store, no clock. |
 | Storage | `block_store.py`, `store_access.py`, `store_types.py` | One SQLite database, `blocks.db`; the schema (`EMT_SCHEMA = 5`); typed readers. |
 | Suppliers | `kraken_api_client.py`, `kraken_ingester.py`, `kraken_mini.py`, `agile_public.py`, `suppliers.py` | Octopus's GraphQL and REST APIs; the Home Mini; public Agile prices. |
 | Import | `v4import/` | Bringing a v4 database across: the gate, the carry, the transforms, the checks. See [v4-import-and-first-run.md](v4-import-and-first-run.md). |
@@ -29,8 +29,11 @@ fixed.*
   `web/server.py` run the write on the loop and wait for it. Long background workers (a restore, a
   delete) open their own connection (`_own_store`).
 - The database runs in WAL mode with `synchronous=NORMAL`. On an SD card a single commit can stall the
-  loop for seconds for about a minute after a restore or an update; a writer thread is designed for
-  it and held in reserve ([ROADMAP](../ROADMAP.md)).
+  loop: 2–6 s for about a minute after a restore or an update, and in normal running several times a
+  day, mostly at a half-hour rollover, for up to ~26 s. Home Assistant may drop the WebSocket during
+  one; EMT reconnects and re-subscribes, and re-runs its startup only if Home Assistant itself was
+  down (a reconnect attempt was refused). A writer thread is designed for the stalls and held in
+  reserve ([ROADMAP](../ROADMAP.md)).
 
 ## The job coordinator
 
@@ -73,6 +76,7 @@ How the coordinator came to be, and the figures as they stood then:
 | `device_sensors` | Each device's primary sensor and its history sensors. |
 | `tariff_agreements`, `tariff_prices` | The account's agreements as Octopus states them; their prices, for display. |
 | `deleted_ranges` | Tombstones over deleted spans, so nothing refills them unasked. |
+| `solar_yield` | The panels' yield each half-hour, from Home Assistant's statistics for the Site's yield sensor — read by Usage Stats alone, never consumption. |
 | `config_periods`, `meters`, `meter_channels` | The configuration over time: the site, billing day, timezone, supplier; the meters and their channels. |
 | `dispatch_slots`, `dispatch_history` | Intelligent Octopus Go's dispatches, as captured. |
 | `store_meta`, `kraken_state` | Small keyed state: `written_by`, `emt_schema`, the import audit, home eras, the EV's style, the carbon backfill's cursor and the half-hours it has stopped asking for (`carbon_unavailable`: empty from the Carbon Intensity API on three passes at least 12 hours apart, a week old or more; they keep no carbon, and a region change asks again); Octopus's account and discovery state. |
@@ -85,7 +89,7 @@ query budgets, reachability (`check_reachability.py`, whose headline the archite
 the GraphQL deprecation and field watch. A change that moves one of these updates its baseline in the
 same PR.
 
-**Reachability today: 10 of 1,622 definitions unreachable** (`check_reachability.py`). The suite
+**Reachability today: 10 of 1,655 definitions unreachable** (`check_reachability.py`). The suite
 asserts this line (`tests/test_b_design_figures.py`): a PR that adds or removes a definition updates it.
 The history of the figure is in the [architecture record](../history/design/EMT-v5_architecture.md) §4.
 

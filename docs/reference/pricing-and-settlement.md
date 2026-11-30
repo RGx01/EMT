@@ -66,9 +66,14 @@ The bill wins over the prediction; where they disagree the detail panel notes it
 - Counts **actual completed charging** per noon→noon cap-day (`iog_cap.cap_usage`): a slot's charge time
   is its energy ÷ the charge power, taken as twice the cap-day's fullest half-hour, so a part-filled
   slot counts the part it charged and the 6 hours can run out mid-slot.
-- **Left out of the count** (`cap_excluded`): a bump or boost by its source; a charge whose EV bucket
+- **Left out of the count** (`cap_excluded`): a bump or boost by its source — including a boost the
+  charger itself reports: Ohme's charge-mode select reading Max charge while the charger charges, which
+  the capture records as a `boost` row in `dispatch_history` (`_ohme_boost_slot`; settle prices that
+  half-hour's EV leg at peak by the same row); a charge whose EV bucket
   Octopus billed at peak; with no EV bucket billed, a lifecycle-peak charge outside the guaranteed
-  window. A charge past the 6 hours not yet billed still counts.
+  window. A charge past the 6 hours not yet billed still counts. A charge left out adds no time but still
+  sets the charge power (it is passed with `counted` False): taken from what was left, a trickle after a
+  bump was the fullest half-hour and counted 30 minutes (29 Nov 2026).
 - On a capped half-hour with EV, the cap's four rates price the legs (EV off-peak within the allowance,
   EV peak past it, the house's).
 - **Shown** on the Smart Charging card per cap-day, and on the Overview's EV card for today's: the minutes
@@ -92,7 +97,10 @@ The bill wins over the prediction; where they disagree the detail panel notes it
   breakdown, where the cached bill is cost-only and a completed dispatch drew — or the half-hour is an
   API import's, which has no dispatch to say), an imported half-hour's own (asked after everything else).
 - Newest first, a page at a time (3 local days of costs, or 48 breakdown half-hours); it stops when
-  under 25% of the API allowance is left. Runs from the 5-minute dispatch tick and after an import.
+  under 25% of the API allowance is left. Runs with the hourly reconcile (on the 5-minute dispatch tick,
+  at most once an hour), after an import, and at the end of every poll cycle — the 6-hourly one and the
+  pill's *Retry settlement* — which waits for it (`_drain_after_poll`), so the bills for the kWh it has
+  just settled are asked at once.
 - **Costs are asked** a local day at a time, then the local month for what the day leaves, then noon
   to noon for what the month leaves (`recover_measurement_costs`). Octopus answers some windows
   that start at a day's midnight with no costs at all, and the same half-hours in a window that
@@ -138,3 +146,61 @@ the asker has given up on, and on an Intelligent tariff replaces a correction.
 A CSV import (PDF bills build CSVs) fills missing half-hours, and leaves held ones — except that a
 settled Intelligent half-hour with no bill and no correction, whose CSV kWh is its settled kWh, takes
 the CSV's cost as an `IMPORTED` bill, its block untouched; it is then banded from it and reads grey.
+
+## What is stored, and what the bill card shows
+
+A half-hour is stored as it happened: the meter's kWh (Octopus reads to 0.001 kWh) and its cost — the
+bill's (`rate_source='measured'`) or `settle()`'s kWh × rate. Every surface but the bill card reads the
+stored figures. The bill card (`period_summary` → `_bill_method_breakdown`, and `bill_card.bill_total` for
+the Overview's This Bill) is the statement's method: ex VAT summed raw, each line rounded once, VAT on
+top — and, on **Agile**, each half-hour's kWh rounded to 0.01 **half to even** before pricing
+(`statement_kwh`, 26 Nov 2026). The Agile agreements (the AGILE family by tariff code, Agile Outgoing
+included) are read in `billing_context` (`agile_bill`); the import is rounded in `_bill_method_breakdown`, the main
+meter's export in `billing._summarise` (`statement_export`). `main_export_raw` and the stored figures stay
+the meter's.
+
+Why: a beta tester's Agile statement priced every half-hour at its rate × that kWh — the rule reproduced
+all 1,440 of a month's half-hours and its totals — and a battery home's hundreds of few-watt-hour
+half-hours a month are charged nothing, so the card read above the statement. An Intelligent
+statement prints its kWh rounded half up but charges Octopus's own cost, which EMT stores as it is: the
+user's own Mar–Aug 2026 statements match EMT's stored costs within 1p a month, and rounding would move
+them away. The help page *How EMT counts* explains the difference to users (`#kept-and-billed`).
+The Billing tab's picker labels take the same rounding by the day, and the Overview's This Bill, whose
+rows are the meter's, shows a **?** on Agile ([api.md](api.md)); Today and This Year are what was used.
+
+## The car's share on the charts
+
+Octopus splits each Intelligent half-hour's grid import between the car and the house, a day or two
+later (IOG-SMB's breakdown, cached in `measured_cost`); the bill card's breakdown always shows that
+split. Each device's share of the import is stored by settle() (`settle.device_grid_shares`, written
+with the main in one transaction):
+
+- **an account with no EV charger**: the car is reserved first — Octopus's EV once it has split the
+  half-hour, else the completed dispatch — and every device shares what is left. That is Octopus's view;
+  the pages place the car beside the devices from the main's EV split (`_dispatch_ev_slot_map`,
+  `_ev_slot_share`), and there is no switch;
+- **an account with an EV charger**: the charger's reading first, then the other devices from what is
+  left (`imp_kwh_grid`, the charger's view) — and, on a half-hour Octopus has split (`Facts.split`: its
+  breakdown held, the agreement IOG-SMB), Octopus's view beside it (`imp_kwh_grid_oct`, `imp_cost_oct`,
+  `imp_cost_exc_oct`): the car at Octopus's EV, the other devices by the same rule with Octopus's car
+  reserved (`settle._devices_octopus`). Where the battery charged from the grid beside the car and the two
+  meters overlap, the battery is cut, in proportion, to what Octopus's car leaves.
+
+The **EV Split** switch on the Charts page (`car=meter` when off; [api.md](api.md)) chooses which the
+Billing day charts and Usage Stats (Devices, HH, Rate brackets, Flow) read: on (the default),
+`COALESCE(imp_kwh_grid_oct, imp_kwh_grid)`; off, `imp_kwh_grid` (`usage_view._dev_cols`,
+`energy_charts.day_chart_data`). Before Octopus splits a half-hour there is no Octopus view, so the switch
+moves nothing on today's half-hours: the main's EV segments then hold EMT's dispatch estimate, which no
+page reads for an account with a charger. The Overview card and Insights have no switch and read it on.
+Direct import is the main less the devices in whichever view is read (`direct_import`); the half-hour's
+kWh and £ are the same in both. In the rate brackets the car in Octopus's view goes over the main's EV
+legs' rates, and a device that overshoots one of the main's brackets gives it up from the half-hour's
+others (`usage_view._house_brackets`). Where a charger account's sensor history does not reach a
+half-hour (no charger row there), the car is the main's EV split — Octopus's, or the dispatch's before it
+splits — under the charger's series on every page, as settle() reserved it there
+(`usage_view._split_without_charger`).
+
+The settle sweep (version 3) writes Octopus's view over history: on an upgrade, a restored backup and
+an imported v4 database. A whole-row rewrite of a device row (a device history rebuild) is re-settled
+straight after it (`_settle_written`), which writes both views again. The design and why it is stored,
+not worked out on read: [the car's share stored design](../design/EMT-v5_car_share_stored_design.md).

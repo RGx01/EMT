@@ -5,6 +5,86 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2026.12.0] — 2026-12-01
+
+The first release of EMT. It follows the public beta, `2026.11.0b1` to `2026.11.0b33` from this repository and
+`2026.11.0b34` to `2026.11.0b40` from EMT (beta); coming from `2026.11.0b33`, everything below is new to you.
+Betas now come from EMT (beta) only, and this repository takes releases.
+
+- **Backups restore forward.** A backup made by this release, or by any beta since 10 October, restores into
+  this version and every later one.
+- **An Ohme boost no longer uses the 6 hours.** With the official Ohme integration, EMT already priced a
+  half-hour at peak when the charger's Charge mode read Max charge, but kept nothing of it. Later, a boost in
+  a half-hour Octopus had planned looked like a paused smart charge, and it counted toward the 6 hours. Now
+  EMT records the boost as the charger reports it, so the 6 hours leave it out, the car's share of it is
+  priced at peak, and the Smart Charging card shows it as a boost. Without the official integration EMT
+  still judges from Octopus's dispatches. **dan-r's HomeAssistant-Ohme is no longer read**: it was archived
+  in March 2025, and the official Ohme integration has been in Home Assistant since 2025.1. If EMT finds
+  dan-r's sensor, Settings and the log say to install the official one. And should the official integration
+  change what it reports, a charge mode or charger status EMT does not know, Ohme entities with no Charge
+  mode EMT recognises, or a charge plan it cannot read, the log now says so once, naming the entity and the
+  value, where before EMT carried on quietly.
+- **A bump's last trickle no longer counts as half an hour of the 6.** The Smart Charging card and the
+  Overview's EV card count charging time from each half-hour's energy and the charger's power, and took the
+  power from the charges left once a bump was set aside. When a bump ended with a few hundredths of a kWh in
+  its last half-hour, that trickle was all that was left, and it counted as a full 30 minutes. The power now
+  comes from all the day's charges, bump included, so the trickle counts the seconds it took. The same count
+  sets where the 6 hours run out for the car's price.
+- **Solar yield in Usage Stats.** With solar panels, set the Site's new **Solar Yield Sensor** — the kWh
+  total HA's Energy dashboard takes for solar production — and Usage Stats gains a **Solar yield** view
+  beside Devices: what the panels made each half-hour, day, month or year, and with **Export** ticked the
+  grid export below the axis. EMT reads the sensor's history from HA's statistics, so the chart reaches back
+  as far as HA has kept it: the last ten days or so to the half-hour, older days from HA's hourly figures
+  with each hour split in two (the hover and the table say where). The yield is never part of the bill or
+  the devices. The **Solar / PV Power Sensor** moves from the battery to the Site too, so a home with panels
+  and no battery can have its PV dial on Live Power: on the battery's card as before, or a Solar card of its
+  own. A PV sensor set on a battery moves to the Site by itself.
+- **The car on the charts: Octopus's split or your charger's meter.** With an EV charger set up, Billing's
+  day charts and Usage Stats now have an **EV Split** switch, which redraws the page in place. On (the default), a half-hour Octopus has
+  split shows the car as Octopus split it, as the bill card and EMT-Lite do; until Octopus splits it (today,
+  and usually yesterday) it shows your charger's reading. Where your battery charged from the grid while the
+  car did, Octopus's car and the battery's meter can claim a few hundredths of a kWh more than the
+  half-hour's import, and the battery is now the one cut to fit: the charts cut the car, which left it
+  neither Octopus's figure nor your charger's. Off shows the car as your charger read it, the battery as its
+  meter read it, and the house the rest. The Overview and Insights show the car as the switch on does, and the
+  Overview's rows now add up to its Total Import (its battery kept its whole figure beside Octopus's car). The
+  bill card always shows Octopus's split, and the import and its cost are the same either way. EMT now stores
+  both views as it settles each half-hour, so every page shows the same figures; after the update it works
+  them out over your history once, in the background. The help's EMT-Lite link now goes to its site.
+- **Billing's day charts: the cost on the hover.** Hovering a half-hour gave each bar's kWh only. Each now
+  has its cost in brackets after it, and the hover's last line is the half-hour's total import and its cost.
+  A half-hour not priced yet shows no cost.
+- **The re-pricing banner no longer waits on Octopus that is not connected.** After restoring a backup
+  made under another Octopus account, EMT leaves the connection off until you reconnect, so the history
+  can't be re-priced; the banner still said "Finishing your upgrade" with a count of days that never
+  moved, and the daily backup copy waited on it. Both now wait only while Octopus is connected.
+- **The bill card matches an Agile statement.** Octopus prices each Agile half-hour at its rate × its kWh
+  rounded to 0.01 kWh, so a half-hour of a few watt-hours — a home running from its battery has hundreds a
+  month — costs nothing on the statement. The bill card, and the Overview's This Bill, now round the same way
+  on Agile and Agile Outgoing, and match the statement. What EMT keeps, and Usage Stats, stay the meter's
+  measured kWh, so on Agile the two can differ by tens of pence a month: a new section of *How EMT counts*
+  explains which to compare with your statement. Intelligent statements charge Octopus's own cost, as before.
+  The Billing tab's period list rounds the same way, so each label matches its card, and on Agile This Bill
+  has a small **?** saying its lines are the meter's. Today and This Year stay what you used.
+- **Retry settlement asks for the bill too.** The settlement pill's *Retry settlement* fetched the meter's
+  half-hours and stopped there: a day it settled stayed an estimate until the hourly check asked for its
+  bill. It now asks for the bill straight after, and the pill says "Asking Octopus…" until both are in.
+- **Rate brackets: Import & export.** Where you export, the picker offers both at once, first in its list: import above the axis
+  and export below, each in its own colours, with a section each in the table. In Cost the bars are money —
+  above the axis what you paid, below what you were paid — so a plunge's credit sits below with the export.
+- **Usage Stats: Period or Span, then the bars.** The period row was HH, Daily, Monthly, Yearly and Span,
+  with Day, Month and Year under Span only, and Flow renamed the buttons. It is now **Period** or **Span**, and
+  one row for what each bar holds: **HH**, **Day**, **Month** or **Year**. Under Period, HH shows a day, Day a
+  month, Month and Year the years, picked in the row below as before; a span's bars are a day, a month or a
+  year. Your view is remembered as it was. Each group of buttons has a rule between it and the next.
+- **Usage Stats: Running total by the day, the month or the year.** As HH has: the net so far from the first
+  bar, drawn on its own axis; its last point is the table's Total. With many bars (a span by the day) the Net and
+  Running total lines drop their dots and thin, so they read as lines.
+- **A slow moment no longer restarts EMT's work.** On an SD card, saving can hold EMT for 20 seconds or
+  more; Home Assistant may drop the connection meanwhile, and on reconnecting EMT ran its whole startup
+  again, which held it as long a second time. It now reconnects and carries on, and runs its startup
+  again only when Home Assistant itself was down.
+
 ## [2026.11.0b33] — 2026-11-23
 
 **The last beta here.** EMT's first release, **2026.12.0**, comes to this repository on 1 December 2026,

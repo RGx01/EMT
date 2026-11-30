@@ -84,12 +84,25 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   `{series: {n: [kWh, £, g]}}` per day or half-hour, for `meter`, the house (`electricity_main`), each
   device, `export`, and on an account with no EV meter the car (`ev_series`, `ev_dispatch`) by the Devices
   view's split. `g` is grams of CO₂ (since 4 Nov 2026, for Flow).
+- `car=meter` (28 Nov 2026): on an account with an EV charger set up as a device, the day charts
+  (`include=billing` at `day`), the stats rows and the brackets read each device's stored share in the
+  charger's view (`imp_kwh_grid`). Without it, Octopus's view where settle() stored one (a half-hour
+  Octopus has split), else the charger's ([pricing-and-settlement.md](pricing-and-settlement.md#the-cars-share-on-the-charts)).
+  The Charts page sends it when its **EV Split** switch is off; the bill card's breakdown is always
+  Octopus's split.
+- `fields=stats` (at `day` or `block`): the Usage Stats rows. With a yield sensor on the Site (`has_solar`,
+  29 Nov 2026) each row also has `solar_kwh` and `solar_est_kwh` — the panels' yield and the part of it from HA's
+  hourly statistics — None where none is held ([data-management-and-devices.md](data-management-and-devices.md#solar-yield)).
 - Capped: 31 days at `block`, 366 at `period` (`_ENERGY_MAX_DAYS`).
 - `/api/periods` lists the periods to choose from (`kind` = billing, month, quarter, year, live).
   With `include=net_cost`, each period's total is each local day's net to the penny, summed — except
   `kind=live`'s *This Bill*, which is the Billing card's Total Bill (`bill_card.bill_total`): the
   statement's rounding, import and standing rounded once less the export credit. The two can differ by
-  pennies; the Overview card matches the Billing tab (22 Nov 2026).
+  pennies; the Overview card matches the Billing tab (22 Nov 2026). On Agile the Billing tab's cards take
+  each half-hour at the statement's kWh (`statement_kwh`), so for every kind but `live` each day's net takes
+  what that moves it by (`agile_bill.statement_day_adjustments`), and a label stays within pennies of its
+  card; Today and This Year stay what was used. This Bill carries `statement_rounded` — its period has
+  Agile half-hours — for the card's **?**: its total is the statement's, its rows the meter's (26 Nov 2026).
 
 ## Route families
 

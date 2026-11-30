@@ -21,6 +21,7 @@ import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import car_first as _car_first
 import direct_import as _direct
 import ev_split as _evsplit
 
@@ -375,37 +376,6 @@ def _dispatch_ev_split_by_bucket(main_by_slot, ev_by_slot, bucket_fn,
     return out
 
 
-def _hybrid_ev_by_block(main_ev_by_block, phys_ev_by_block=None):
-    """Single source of truth for the EV of a block, HYBRID across the dispatch seam —
-    shared by every surface (charts/spiral, Usage Stats, usage + carbon insights) so they
-    can never disagree. Per block:
-
-      * SYNTHETIC (dispatch) is authority WHENEVER it exists — the seam signal is
-        the block HAS an EV split (ev_split: its EV segments, the ones the bill prices; it was
-        `imp_kwh_ev IS NOT NULL` until step 5), written only on dispatched IOG slots, so it is
-        exactly the seam, per block, no date hard-coded). Yields (ev kWh, ev £, 'synthetic'); the physical EV meter is SUPERSEDED
-        for that block — its metered draw is the same car, so it is never added.
-      * else RECORDED — the physical EV sub-meter (HA-recorder / live Zappi) is authority:
-        its metered grid kWh + cost at the block's own rate. Yields (kwh, cost, 'recorded').
-      * neither → the block has no EV; omitted.
-
-    Pure/testable. `main_ev_by_block` is {block_start: (ev kWh|None, ev £|None)} (ev_split);
-    `phys_ev_by_block` is {block_start: (kwh, cost)} or None (no physical EV meter). A
-    non-IOG / no-dispatch account has no EV split anywhere, so with no physical EV
-    meter this returns {} and every caller stays byte-identical (the standing guard)."""
-    phys = phys_ev_by_block or {}
-    out: dict = {}
-    for _bs in (set(main_ev_by_block) | set(phys)):
-        _syn = main_ev_by_block.get(_bs)
-        if _syn is not None and _syn[0] is not None:      # an EV split → synthetic wins
-            _k = float(_syn[0]); _c = float(_syn[1] or 0.0)
-            if _k > 1e-9 or abs(_c) > 1e-12:
-                out[_bs] = {"kwh": _k, "cost": _c, "source": "synthetic"}
-            continue                                       # synthetic is authority even at 0 — no fallback
-        _p = phys.get(_bs)                                 # else the recorded physical device
-        if _p is not None and float(_p[0] or 0.0) > 1e-9:
-            out[_bs] = {"kwh": float(_p[0]), "cost": float(_p[1] or 0.0), "source": "recorded"}
-    return out
 
 
 def _apply_ev_split_to_summary_rows(rows, meters_list, ev_by_bucket,
@@ -450,70 +420,6 @@ def _apply_ev_split_to_summary_rows(rows, meters_list, ev_by_bucket,
     return applied
 
 
-def _apply_hybrid_ev_to_summary_rows(rows, meters_list, ev_meter_id, hybrid_by_bucket,
-                                     key_fn=None, color="#8b5cf6", label="EV"):
-    """Fold a PHYSICAL EV sub-meter's chart series into the HYBRID EV series so every
-    surface tells one story. Per bucket the EV value becomes the resolver's hybrid figure
-    (synthetic post-seam, recorded physical pre-seam, via _hybrid_ev_by_block); the
-    DIFFERENCE against the physical value already in the row is moved to/from the 'Direct'
-    (electricity_main) segment, so the bucket TOTAL — and the bill — never move. The series
-    is relabelled to one continuous 'EV' identity (colour + label). Import kWh/cost only;
-    carbon is unified separately (its axis is grid-intensity derived, not a stored sub-meter
-    column). Mutates in place; returns True if any bucket's split changed. Pure/testable.
-
-    `hybrid_by_bucket` is {bucket: {'kwh','cost'}}. `key_fn(row)` -> bucket key; defaults to
-    the local date (daily/monthly/yearly); the HH view passes the slot key."""
-    def _date_key(_row):
-        return "%04d-%02d-%02d" % (_row["year"], _row["month"], _row["day"])
-    _key = key_fn or _date_key
-    changed = False
-    for _row in rows:
-        _meters = _row.get("meters")
-        if not _meters:
-            continue
-        _hv = hybrid_by_bucket.get(_key(_row))
-        _new_k = float(_hv["kwh"])  if _hv else 0.0
-        _new_c = float(_hv["cost"]) if _hv else 0.0
-        _mm = _meters.get(ev_meter_id)
-        _old_k = float(_mm["imp_kwh"])  if _mm else 0.0
-        _old_c = float(_mm["imp_cost"]) if _mm else 0.0
-        _dk = round(_new_k - _old_k, 6)
-        _dc = round(_new_c - _old_c, 6)
-        if _mm is not None and abs(_dk) <= 1e-9 and abs(_dc) <= 1e-9:
-            continue                                    # pre-seam / recorded: identical, no move
-        _main = _meters.get("electricity_main")
-        # H2-fix: never push the house remainder (Direct import) below zero. On a slot where
-        # the BATTERY also drew from the grid, the dispatch-derived synthetic EV can exceed the
-        # grid actually available to the car (the rest of its charge came from the battery, which
-        # dispatch can't see); moving that excess out of Direct would render a spurious NEGATIVE
-        # bar. Cap the move to what Direct holds (kWh + its proportional cost); the EV then shows
-        # the grid-available amount and the bucket total is still preserved.
-        if _main is not None and _dk > 0:
-            _avail = max(float(_main["imp_kwh"]), 0.0)
-            if _dk > _avail:
-                # B5 (H2-cost-fix): the kWh cap floors Direct to 0 — its COST must floor with
-                # it. Move ALL of Direct's held cost, not the kWh-proportional slice (which
-                # prices the excess at the car's rate and leaves a spurious ± residual — a
-                # negative Direct £ bar — when the car's rate differs from the displaced house
-                # rate). EV absorbs the whole grid slot; the bucket total is still preserved.
-                _dc = round(float(_main["imp_cost"]), 6)
-                _dk = round(_avail, 6)
-        if _main is not None:                           # hold the bucket total invariant
-            _main["imp_kwh"]  = round(float(_main["imp_kwh"])  - _dk, 4)
-            _main["imp_cost"] = round(float(_main["imp_cost"]) - _dc, 4)
-        _meters[ev_meter_id] = {
-            "imp_kwh": round(_old_k + _dk, 4), "imp_cost": round(_old_c + _dc, 4),
-            "exp_kwh": 0.0, "exp_cost": 0.0, "carbon_g": (_mm or {}).get("carbon_g"),
-        }
-        changed = True
-    for _m in meters_list:                              # one continuous 'EV' identity
-        if _m.get("id") == ev_meter_id:
-            _m["label"] = label
-            # H6c: keep the device's own legend colour (its palette index) — do NOT force the
-            # synthetic purple, so 'EV' sits at the device colour that came before and stays
-            # distinguishable from the blue house line (accessibility — see roadmap BL-29).
-            break
-    return changed
 
 
 # ── The rows, for /api/energy and (until deleted) the two /api/charts routes ──────────
@@ -560,10 +466,52 @@ def page_meta(cfg) -> dict:
             "block_minutes": int(meta.get("block_minutes") or 30),
             "meters": meters,
             "export_color": colors.get("electricity_main_export", "#ff7f0e"),
-            "has_postcode": bool(postcode)}
+            "has_postcode": bool(postcode),
+            # the Solar yield view (the solar yield design, 29 Nov 2026): a yield sensor on the Site
+            "has_solar": bool((meta.get("solar_yield_sensor") or "").strip())}
 
 
-def _raw_rows(store, utc_start, utc_end):
+def _solar_by(store, utc_start, utc_end, key_of) -> dict:
+    """The panels' yield over [utc_start, utc_end), summed by `key_of(half-hour start)`:
+    `{key: [kWh, kWh estimated from HA's hours]}` (the solar yield design). Read from its own
+    table, never a block: no device, bill or pricing figure includes it."""
+    out = {}
+    try:
+        rows = store.solar_yield_rows(utc_start, utc_end)
+    except Exception as e:                    # an older store, mid-upgrade: no yield, not an error page
+        logger.debug("solar yield: %s", e)
+        return out
+    for ps, kwh, est in rows:
+        a = out.setdefault(key_of(ps), [0.0, 0.0])
+        a[0] += kwh
+        if est:
+            a[1] += kwh
+    return out
+
+
+def _put_solar(rows, solar, key_fn) -> None:
+    """Each row's `solar_kwh` and `solar_est_kwh` (4 dp, so the page sums across rows without
+    per-row rounding error); None where no yield is held for it — "not known", not 0."""
+    for r in rows:
+        v = solar.get(key_fn(r))
+        r["solar_kwh"] = round(v[0], 4) if v else None
+        r["solar_est_kwh"] = round(v[1], 4) if v else None
+
+
+def _dev_cols(car):
+    """SQL: a device row's grid kWh, rate and £ in the view the EV Split chooses (the car's share
+    stored design §3.3) — on: Octopus's view where settle() wrote one (a half-hour Octopus has split,
+    with an EV meter), else the stored share; off: the stored share, the charger's view. A main row
+    has no Octopus view, so it reads as stored either way."""
+    if _car_first.mode(car) == _car_first.METER:
+        return "b.imp_kwh_grid", "b.imp_rate", "b.imp_cost"
+    return ("COALESCE(b.imp_kwh_grid_oct, b.imp_kwh_grid)",
+            "CASE WHEN b.imp_kwh_grid_oct IS NOT NULL AND b.imp_kwh_grid_oct > 1e-9 "
+            "THEN b.imp_cost_oct / b.imp_kwh_grid_oct ELSE b.imp_rate END",
+            "CASE WHEN b.imp_kwh_grid_oct IS NOT NULL THEN b.imp_cost_oct ELSE b.imp_cost END")
+
+
+def _raw_rows(store, utc_start, utc_end, car=_car_first.OCTOPUS):
     """Every block in [utc_start, utc_end), with the meter's device flag from the ACTIVE
     config period (as the two routes always read it).
 
@@ -574,10 +522,11 @@ def _raw_rows(store, utc_start, utc_end):
     another on CI's Linux runners."""
     active = ("SELECT id FROM config_periods "
               "WHERE effective_to IS NULL ORDER BY effective_from DESC LIMIT 1")
+    _gk, _gr, _gc = _dev_cols(car)
     return store._conn.execute(f"""
         SELECT b.block_start, b.meter_id, m.is_sub_meter, m.parent_meter_id,
-               b.imp_kwh, b.imp_kwh_grid,
-               b.imp_rate, b.imp_cost, b.exp_kwh, b.exp_cost,
+               b.imp_kwh, {_gk} AS imp_kwh_grid,
+               {_gr} AS imp_rate, {_gc} AS imp_cost, b.exp_kwh, b.exp_cost,
                {_evsplit.sql_kwh('b')} AS ev_kwh, {_evsplit.sql_cost('b')} AS ev_cost, b.rate_source, b.source,
                b.standing_charge, b.carbon_g,
                b.interpolated, cp.billing_day
@@ -594,7 +543,7 @@ _ACTIVE_PERIOD = ("SELECT id FROM config_periods "
                   "WHERE effective_to IS NULL ORDER BY effective_from DESC LIMIT 1")
 
 
-def _day_tuples(store, utc_start, utc_end):
+def _day_tuples(store, utc_start, utc_end, car=_car_first.OCTOPUS):
     """`_raw_rows`' blocks as `_aggregate_tuples` rows: the columns the aggregation reads,
     as plain tuples, with no joins (#47, 2 Oct 2026).
 
@@ -625,9 +574,10 @@ def _day_tuples(store, utc_start, utc_end):
         + [utc_start, utc_end]
     cur = c.cursor()
     cur.row_factory = None
+    _gk, _gr, _gc = _dev_cols(car)
     return cur.execute(f"""
         SELECT b.block_start, b.meter_id, {sub_case}, {bd_case},
-               b.imp_kwh, b.imp_kwh_grid, b.imp_rate, b.imp_cost,
+               b.imp_kwh, {_gk}, {_gr}, {_gc},
                b.exp_kwh, b.exp_cost, b.standing_charge, b.carbon_g
         FROM blocks b
         WHERE +b.config_period_id IN ({",".join("?" * len(periods))})
@@ -643,12 +593,12 @@ def _ev_rows(store, cfg, meters, utc_start, utc_end):
     instant overwrite an earlier one, so for each instant it reads, EVERY non-device row is
     returned, in block order. The instants are the ones that can carry EV: an EV split
     (ev_split), a completed dispatch, or, with an EV sub-meter, that meter's blocks."""
-    ev_mid = _configured_ev_meter_id(cfg)
     # Octopus's car wherever no EV meter is configured, whatever other devices there are
-    # (21 Nov 2026, as the day charts, the Overview and the bill's breakdown have it).
-    dispatch = ev_mid is None
-    if ev_mid is None and not dispatch:
+    # (21 Nov 2026, as the day charts, the Overview and the bill's breakdown have it). With an EV
+    # meter its own rows hold the car (the car's share stored design §3.3): nothing to read.
+    if _configured_ev_meter_id(cfg) is not None:
         return []
+    ev_mid, dispatch = None, True
     instants = _evsplit.sql_instants()
     params = [utc_start, utc_end]
     if dispatch:
@@ -674,10 +624,65 @@ def _ev_rows(store, cfg, meters, utc_start, utc_end):
     """, [utc_start, utc_end] + params).fetchall()
 
 
-def _apply_ev(store, cfg, raw, rows, meters, utc_start, utc_end, bucket_of, key_fn,
-              per_slot=False):
-    """The display-only EV split onto `rows` (in place), bucketed by `bucket_of`.
-    `per_slot`: the rows ARE half-hour slots (the HH view)."""
+def _split_without_charger(store, ev_mid, utc_start, utc_end) -> dict:
+    """{block_start: (kWh, £)}: a charger account's half-hours where the charger has no row and the
+    main has an EV split (the charger set up after Intelligent began, its history not brought from
+    HA). settle() reserved the car there, as with no charger, so the other devices' stored shares
+    leave it room; the car is the split (the car's share stored design §7, 28 Nov 2026) — as the
+    Overview and Insights place it."""
+    if ev_mid is None:
+        return {}
+    out = {}
+    for bs, k, c in store._conn.execute(
+            "SELECT m.block_start, " + _evsplit.sql_kwh("m") + ", " + _evsplit.sql_cost("m") + " "
+            "FROM blocks m WHERE m.meter_id = 'electricity_main' "
+            "AND m.block_start >= ? AND m.block_start < ? "
+            "AND m.block_start IN (" + _evsplit.sql_instants() + ") "
+            "AND NOT EXISTS (SELECT 1 FROM blocks s WHERE s.block_start = m.block_start "
+            "                AND s.meter_id = ?)",
+            (utc_start, utc_end, utc_start, utc_end, ev_mid)):
+        if k is not None and float(k) > 1e-9:
+            out[bs] = (float(k), float(c or 0.0))
+    return out
+
+
+def _place_split_car(rows, ev_mid, split, bucket_of, key_fn) -> None:
+    """Move each half-hour's split car (`_split_without_charger`) from Direct import into the EV
+    meter's series, bucket by bucket. In place; a bucket's totals never move."""
+    if not split:
+        return
+    acc: dict = {}
+    for bs, (k, c) in split.items():
+        a = acc.setdefault(bucket_of(bs), [0.0, 0.0])
+        a[0] += k
+        a[1] += c
+    for row in rows:
+        mv = acc.get(key_fn(row))
+        _meters = row.get("meters")
+        if not mv or _meters is None:
+            continue
+        ev = _meters.setdefault(ev_mid, {"imp_kwh": 0.0, "imp_cost": 0.0, "exp_kwh": 0.0,
+                                         "exp_cost": 0.0, "carbon_g": None})
+        ev["imp_kwh"] = round(float(ev.get("imp_kwh") or 0.0) + mv[0], 4)
+        ev["imp_cost"] = round(float(ev.get("imp_cost") or 0.0) + mv[1], 4)
+        main = _meters.get("electricity_main")
+        if main is not None:
+            main["imp_kwh"] = round(float(main.get("imp_kwh") or 0.0) - mv[0], 4)
+            main["imp_cost"] = round(float(main.get("imp_cost") or 0.0) - mv[1], 4)
+
+
+def _ev_identity(meters_list, ev_meter_id, label="EV"):
+    """The EV meter's series is labelled 'EV' on every surface, keeping its own legend colour (H6c:
+    its palette index, not the synthetic purple, so it stays apart from the blue house line)."""
+    for _m in meters_list:
+        if _m.get("id") == ev_meter_id:
+            _m["label"] = label
+            break
+
+
+def _apply_ev(store, cfg, raw, rows, meters, utc_start, utc_end, bucket_of, key_fn):
+    """The display-only EV split onto `rows` (in place), bucketed by `bucket_of`: on an account with
+    no EV meter, the car carved from Direct import; with one, its rows already hold the car."""
     if _configured_ev_meter_id(cfg) is None:
         # No EV meter: the car is Octopus's split, or a completed dispatch, beside any other device
         # (21 Nov 2026; it was shown only on an account with no devices at all, while the day
@@ -708,113 +713,17 @@ def _apply_ev(store, cfg, raw, rows, meters, utc_start, utc_end, bucket_of, key_
         import energy_charts as _ec
         _apply_ev_split_to_summary_rows(rows, meters, by_bucket, key_fn=key_fn,
                                         color=_ec.ev_dispatch_style(store)["bar"])
-    elif _configured_ev_meter_id(cfg) is not None:
-        # Hybrid EV (H2): physical sub-meter pre-seam, synthetic dispatch post-seam.
+    else:
+        # An EV meter: its rows hold the car in the view the EV Split chose (the car's share stored
+        # design §3.3) — nothing to move; the series is the one 'EV' identity. Where it has no row
+        # and the main has an EV split, the split is the car (§7).
         ev_mid = _configured_ev_meter_id(cfg)
-        try:
-            main_ev, phys_ev = {}, {}
-            for rr in raw:
-                if rr["meter_id"] == ev_mid:
-                    gk = rr["imp_kwh_grid"]
-                    phys_ev[rr["block_start"]] = (float(gk if gk is not None else (rr["imp_kwh"] or 0.0)),
-                                                  float(rr["imp_cost"] or 0.0))
-                elif not rr["is_sub_meter"]:
-                    main_ev[rr["block_start"]] = (rr["ev_kwh"], rr["ev_cost"])
-            hyb_slot = _hybrid_ev_by_block(main_ev, phys_ev)
-        except Exception:
-            hyb_slot = {}
-        if per_slot:
-            _apply_hybrid_ev_to_summary_rows(rows, meters, ev_mid, hyb_slot, key_fn=key_fn)
-        else:
-            _apply_hybrid_ev_by_slot(store, rows, meters, ev_mid, hyb_slot, phys_ev,
-                                     bucket_of, key_fn)
+        _ev_identity(meters, ev_mid)
+        _place_split_car(rows, ev_mid, _split_without_charger(store, ev_mid, utc_start, utc_end),
+                         bucket_of, key_fn)
 
 
-def _slot_rows_for(store, slots):
-    """`_raw_rows`' columns for the blocks at `slots` (every meter), in `_raw_rows`' order."""
-    slots = sorted(slots)
-    active = ("SELECT id FROM config_periods "
-              "WHERE effective_to IS NULL ORDER BY effective_from DESC LIMIT 1")
-    out = []
-    for i in range(0, len(slots), 500):
-        part = slots[i:i + 500]
-        out += store._conn.execute(f"""
-            SELECT b.block_start, b.meter_id, m.is_sub_meter, m.parent_meter_id,
-                   b.imp_kwh, b.imp_kwh_grid,
-                   b.imp_rate, b.imp_cost, b.exp_kwh, b.exp_cost,
-                   {_evsplit.sql_kwh('b')} AS ev_kwh, {_evsplit.sql_cost('b')} AS ev_cost, b.rate_source, b.source,
-                   b.standing_charge, b.carbon_g,
-                   b.interpolated, cp.billing_day
-            FROM blocks b
-            JOIN config_periods cp ON b.config_period_id = cp.id
-            LEFT JOIN meters m ON m.meter_id = b.meter_id
-              AND m.config_period_id = ({active})
-            WHERE b.block_start IN ({",".join("?" * len(part))})
-            ORDER BY b.block_start, b.id
-        """, part).fetchall()
-    return out
 
-
-def _hybrid_ev_slot_folds(store, ev_mid, hyb_slot, phys_ev) -> dict:
-    """The hybrid EV fold of each half-hour it changes: {slot: (EV kWh, £ before, EV kWh, £ after)},
-    each folded as the HH view folds it (`_apply_hybrid_ev_to_summary_rows` on the slot's own row,
-    its Direct capping the move). Shared by `_apply_hybrid_ev_by_slot` and the rate brackets (4 Nov
-    2026), so the Devices view's EV and the brackets' cannot disagree."""
-    slots = {bs for bs in set(hyb_slot) | set(phys_ev)
-             if abs(float((hyb_slot.get(bs) or {}).get("kwh", 0.0))
-                    - float((phys_ev.get(bs) or (0.0, 0.0))[0])) > 1e-9
-             or abs(float((hyb_slot.get(bs) or {}).get("cost", 0.0))
-                    - float((phys_ev.get(bs) or (0.0, 0.0))[1])) > 1e-9}
-    out = {}
-    if slots:
-        data = _aggregate_block_rows(_slot_rows_for(store, slots), lambda bs: bs,
-                                     standing_scope="global")
-        for bs, dd in data.items():
-            row = {"slot": bs}
-            row.update(_bucket_to_row_values(dd))
-            before = dict(row["meters"].get(ev_mid) or {"imp_kwh": 0.0, "imp_cost": 0.0})
-            _apply_hybrid_ev_to_summary_rows([row], [], ev_mid, hyb_slot,
-                                             key_fn=lambda r: r["slot"])
-            after = row["meters"].get(ev_mid) or before
-            out[bs] = (float(before.get("imp_kwh") or 0.0), float(before.get("imp_cost") or 0.0),
-                       float(after["imp_kwh"]), float(after["imp_cost"]))
-    return out
-
-
-def _apply_hybrid_ev_by_slot(store, rows, meters, ev_mid, hyb_slot, phys_ev, bucket_of,
-                             key_fn):
-    """The hybrid EV fold for buckets coarser than a half-hour (day, month, year), done PER
-    SLOT and summed into each bucket (#31, 5 Oct 2026).
-
-    The fold caps what it moves out of Direct at what Direct holds. Folded per DAY, one
-    slot's surplus covered another's shortfall, so the day view moved more EV than its own
-    48 half-hours summed — the same day read differently in the two views (36 of 60 days on a
-    production-like database). The half-hour cap is the physical one: a car cannot take more
-    grid in a half-hour than that half-hour had. So each slot the fold can change is folded
-    exactly as the HH view folds it — its Direct from `_aggregate_block_rows` bucketed by
-    slot, the move from `_apply_hybrid_ev_to_summary_rows` itself — and the moves are added to
-    the slot's bucket. Bucket totals still never move; a day now equals its slots."""
-    moves = {}
-    for bs, (bk, bc, ak, ac) in _hybrid_ev_slot_folds(store, ev_mid, hyb_slot, phys_ev).items():
-        acc = moves.setdefault(bucket_of(bs), [0.0, 0.0])
-        acc[0] += ak - bk
-        acc[1] += ac - bc
-    for row in rows:
-        mv = moves.get(key_fn(row))
-        _meters = row.get("meters")
-        if not mv or not _meters or (abs(mv[0]) <= 1e-9 and abs(mv[1]) <= 1e-9):
-            continue
-        _main = _meters.get("electricity_main")
-        if _main is not None:
-            _main["imp_kwh"] = round(float(_main["imp_kwh"]) - mv[0], 4)
-            _main["imp_cost"] = round(float(_main["imp_cost"]) - mv[1], 4)
-        _mm = _meters.get(ev_mid)
-        _meters[ev_mid] = {
-            "imp_kwh": round(float((_mm or {}).get("imp_kwh") or 0.0) + mv[0], 4),
-            "imp_cost": round(float((_mm or {}).get("imp_cost") or 0.0) + mv[1], 4),
-            "exp_kwh": 0.0, "exp_cost": 0.0, "carbon_g": (_mm or {}).get("carbon_g"),
-        }
-    _apply_hybrid_ev_to_summary_rows([], meters, ev_mid, {})     # the one 'EV' identity
 
 
 def _local_day_of(utc_start, utc_end, tz):
@@ -848,7 +757,7 @@ def _local_day_of(utc_start, utc_end, tz):
     return _day
 
 
-def day_stats(store, cfg, tz_name, utc_start, utc_end) -> dict:
+def day_stats(store, cfg, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) -> dict:
     """One row per LOCAL day with blocks in [utc_start, utc_end) — what /blocks-summary
     returned for the whole history before it was deleted: `year`, `month`, `day`, the billing period the day
     falls in, and `_bucket_to_row_values`' figures, EV split applied. Plus page_meta."""
@@ -859,7 +768,7 @@ def day_stats(store, cfg, tz_name, utc_start, utc_end) -> dict:
 
     _day = _local_day_of(utc_start, utc_end, tz)
 
-    data = _aggregate_tuples(_day_tuples(store, utc_start, utc_end), _day,
+    data = _aggregate_tuples(_day_tuples(store, utc_start, utc_end, car), _day,
                              standing_scope="bucket", billing_day_fallback=meta["billing_day"],
                              export_g=_export_g(store))
     bp = {}
@@ -885,10 +794,13 @@ def day_stats(store, cfg, tz_name, utc_start, utc_end) -> dict:
     _apply_ev(store, cfg, _ev_rows(store, cfg, meta["meters"], utc_start, utc_end), rows,
               meta["meters"], utc_start, utc_end, _day,
               key_fn=lambda r: "%04d-%02d-%02d" % (r["year"], r["month"], r["day"]))
+    if meta["has_solar"]:
+        _put_solar(rows, _solar_by(store, utc_start, utc_end, _day),
+                   lambda r: "%04d-%02d-%02d" % (r["year"], r["month"], r["day"]))
     return dict(meta, rows=rows)
 
 
-def slot_stats(store, cfg, tz_name, utc_start, utc_end) -> dict:
+def slot_stats(store, cfg, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) -> dict:
     """One row per half-hour SLOT in [utc_start, utc_end), every slot present (zero-filled),
     keyed by its UTC start: `slot` (naive-UTC ISO) and `label` (local HH:MM). Keyed by the
     instant, a clock-change day has its 46 or 50 slots — /blocks-day keyed by local HH:MM, so
@@ -898,7 +810,7 @@ def slot_stats(store, cfg, tz_name, utc_start, utc_end) -> dict:
     bm = meta["block_minutes"]
     tz = ZoneInfo(tz_name)
     utc = ZoneInfo("UTC")
-    raw = _raw_rows(store, utc_start, utc_end)
+    raw = _raw_rows(store, utc_start, utc_end, car)
     data = _aggregate_block_rows(raw, lambda bs: bs, standing_scope="global",
                                  billing_day_fallback=meta["billing_day"],
                                  export_g=_export_g(store))
@@ -921,7 +833,16 @@ def slot_stats(store, cfg, tz_name, utc_start, utc_end) -> dict:
         rows.append(row)
         t += timedelta(minutes=bm)
     _apply_ev(store, cfg, raw, rows, meta["meters"], utc_start, utc_end, lambda bs: bs,
-              key_fn=lambda r: r.get("slot"), per_slot=True)
+              key_fn=lambda r: r.get("slot"))
+    if meta["has_solar"]:
+        # the yield is held by the half-hour: a shorter block takes its share of its half-hour
+        n = max(1, 30 // bm) if bm < 30 else 1
+        solar = {}
+        for k, v in _solar_by(store, utc_start, utc_end, lambda ps: ps).items():
+            t0 = datetime.fromisoformat(k)
+            for i in range(n):
+                solar[(t0 + timedelta(minutes=bm * i)).isoformat()] = [v[0] / n, v[1] / n]
+        _put_solar(rows, solar, lambda r: r.get("slot"))
     return dict(meta, rows=rows)
 
 
@@ -974,7 +895,7 @@ def _import_intensity(imp, exp, cg):
     return 0.0
 
 
-def _rate_brackets(store, utc_start, utc_end, bucket_of) -> dict:
+def _rate_brackets(store, utc_start, utc_end, bucket_of, car=_car_first.OCTOPUS) -> dict:
     """{bucket: {series: {n: [kWh, £, g]}}} over [utc_start, utc_end) (design §3):
 
     - `meter`: each of the main's import slices (`block_segments`) at its own rate — on IOG-SMB
@@ -1022,16 +943,12 @@ def _rate_brackets(store, utc_start, utc_end, bucket_of) -> dict:
                  ek * (g_per if export_g is None else export_g))
     main: dict = {}
     ev_slices: dict = {}
-    ev_main: dict = {}              # the main's EV split, as `ev_split`'s SQL sums it (a 0 kWh split too)
     for bs, k, r, att in c.execute(
             "SELECT block_start, kwh, inc_rate, attribution FROM block_segments "
             "WHERE meter_id = 'electricity_main' AND channel = 'import' "
             "AND block_start >= ? AND block_start < ? ORDER BY block_start, seq",
             (utc_start, utc_end)):
         k = float(k or 0.0)
-        if att == "ev":
-            e = ev_main.get(bs, (0.0, 0.0))
-            ev_main[bs] = (e[0] + k, e[1] + k * float(r or 0.0))
         if k <= 0.0:
             continue
         g_per = intensity.get(bs, 0.0)
@@ -1040,25 +957,42 @@ def _rate_brackets(store, utc_start, utc_end, bucket_of) -> dict:
             ev_slices.setdefault(bs, []).append((k, float(r)))
     devs: dict = {}
     if subs:
-        phys_ev: dict = {}
-        for bs, mid, k, raw, r, cost, cg in c.execute(
-                "SELECT block_start, meter_id, COALESCE(imp_kwh_grid, imp_kwh), imp_kwh, imp_rate, "
-                "imp_cost, carbon_g "
-                "FROM blocks WHERE meter_id IN (%s) AND block_start >= ? AND block_start < ? "
-                "ORDER BY block_start, id" % ",".join("?" * len(subs)),
+        # each device in the view the EV Split chooses (`_dev_cols`; the car's share stored design
+        # §3.3). The car in Octopus's view is the main's EV legs, so it goes over their rates (two on
+        # a capped half-hour) rather than in one bracket at their blend.
+        _gk, _gr, _gc = _dev_cols(car)
+        _oct = _car_first.mode(car) == _car_first.OCTOPUS
+        for bs, mid, k, raw, r, cost, cg, has_oct in c.execute(
+                "SELECT b.block_start, b.meter_id, COALESCE(%s, b.imp_kwh), b.imp_kwh, %s, %s, "
+                "b.carbon_g, b.imp_kwh_grid_oct IS NOT NULL "
+                "FROM blocks b WHERE b.meter_id IN (%s) AND b.block_start >= ? AND b.block_start < ? "
+                "ORDER BY b.block_start, b.id" % (_gk, _gr, _gc, ",".join("?" * len(subs))),
                 list(subs) + [utc_start, utc_end]):
             k = float(k or 0.0)
-            if mid == ev_mid:
-                phys_ev[bs] = (k, float(cost or 0.0))
             if k <= 0.0:
                 continue
             cost = float(cost or 0.0)
             rate = float(r) if r is not None else cost / k
             raw = float(raw or 0.0)
             g = float(cg) * (k / raw) if cg is not None and raw > 1e-9 else 0.0
-            _add(devs.setdefault(bs, {}).setdefault(mid, {}), rate_bracket(rate), k, cost, g)
+            acc = devs.setdefault(bs, {}).setdefault(mid, {})
+            sl = ev_slices.get(bs) or []
+            sk = sum(x for x, _r in sl)
+            if mid == ev_mid and _oct and has_oct and sk > 1e-9:
+                sc = sum(x * y for x, y in sl)
+                for x, y in sl:
+                    _add(acc, rate_bracket(y), k * x / sk,
+                         (cost * x * y / sc) if abs(sc) > 1e-12 else cost * x / sk, g * x / sk)
+            else:
+                _add(acc, rate_bracket(rate), k, cost, g)
         if ev_mid is not None:
-            _hybrid_ev_brackets(store, ev_mid, ev_main, phys_ev, ev_slices, devs)
+            # a half-hour the charger has no row for: the car is the main's EV split (§7), over its
+            # slices at their own rates
+            for bs in _split_without_charger(store, ev_mid, utc_start, utc_end):
+                g_per = intensity.get(bs, 0.0)
+                acc = devs.setdefault(bs, {}).setdefault(ev_mid, {})
+                for x, y in ev_slices.get(bs) or []:
+                    _add(acc, rate_bracket(y), x, x * y, x * g_per)
     if ev_mid is None:
         # The car of an account with no EV meter, half-hour by half-hour as the Devices view splits
         # it (`_apply_ev`): its dispatches, its stored split, and whether the bill has spoken. Beside
@@ -1088,13 +1022,15 @@ def _rate_brackets(store, utc_start, utc_end, bucket_of) -> dict:
         b = out.setdefault(bucket_of(bs), {})
         m = main.get(bs) or {}
         d = devs.get(bs) or {}
+        rest = {}
         for n, (k, cost, g) in m.items():
             _add(b.setdefault(METER_SERIES, {}), n, k, cost, g)
             dk = sum(x[n][0] for x in d.values() if n in x)
             dc = sum(x[n][1] for x in d.values() if n in x)
             dg = sum(x[n][2] for x in d.values() if n in x)
-            if k - dk > 1e-9:
-                _add(b.setdefault("electricity_main", {}), n, k - dk, cost - dc, max(0.0, g - dg))
+            rest[n] = (k - dk, cost - dc, max(0.0, g - dg))
+        for n, (k, cost, g) in _house_brackets(rest).items():
+            _add(b.setdefault("electricity_main", {}), n, k, cost, g)
         for mid, nb in d.items():
             for n, (k, cost, g) in nb.items():
                 _add(b.setdefault(mid, {}), n, k, cost, g)
@@ -1103,32 +1039,28 @@ def _rate_brackets(store, utc_start, utc_end, bucket_of) -> dict:
     return out
 
 
-def _hybrid_ev_brackets(store, ev_mid, ev_main, phys_ev, ev_slices, devs):
-    """An account WITH an EV meter: the car's brackets are the Devices view's hybrid EV (4 Nov 2026,
-    staging: Flow's EV was the charger's own reading, ~0.04% off the Devices view, the house the
-    other way). Each half-hour the fold changes (`_hybrid_ev_slot_folds`, the Devices view's own)
-    takes its folded kWh and £: over the main's EV slices at their own rates where the half-hour is
-    synthetic (Octopus's split), else in one bracket at its rate. Its carbon stays the charger's, as
-    the Devices view keeps it. The house, the meter less the devices, follows. In place on `devs`."""
-    hyb = _hybrid_ev_by_block(ev_main, phys_ev)
-    for bs, (_bk, _bc, ak, ac) in _hybrid_ev_slot_folds(store, ev_mid, hyb, phys_ev).items():
-        was = (devs.get(bs) or {}).get(ev_mid) or {}
-        g = sum(v[2] for v in was.values())
-        new: dict = {}
-        sl = ev_slices.get(bs) or []
-        sk, sc = sum(k for k, _r in sl), sum(k * r for k, r in sl)
-        if ak > 1e-9 and (hyb.get(bs) or {}).get("source") == "synthetic" and sk > 1e-9:
-            for k, r in sl:
-                kk = k * ak / sk
-                _add(new, rate_bracket(r), kk, k * r * ac / sc if abs(sc) > 1e-12 else kk * ac / ak, g * kk / ak)
-        elif ak > 1e-9:
-            _add(new, rate_bracket(ac / ak), ak, ac, g)
-        elif g > 0 and was:
-            _add(new, min(was), 0.0, 0.0, g)               # no grid left to it: its carbon still its own
-        if new:
-            devs.setdefault(bs, {})[ev_mid] = new
-        elif bs in devs:
-            devs[bs].pop(ev_mid, None)
+
+
+def _house_brackets(rest):
+    """The house's brackets for one half-hour from {bracket: (meter − devices kWh, £, g)}. A bracket
+    the devices overshoot (the charger's reading at the car's rate, beside Octopus's smaller car
+    slice there) gives up its overshoot from the half-hour's other brackets, in proportion, so the
+    house is the meter less the devices over the half-hour, floored — the Devices view's figure. It
+    was floored bracket by bracket, the overshoot dropped (28 Nov 2026)."""
+    pos = {n: v for n, v in rest.items() if v[0] > 1e-9}
+    pk = sum(v[0] for v in pos.values())
+    short = -sum(v[0] for v in rest.values() if v[0] <= 1e-9)
+    if pk <= 1e-9:
+        return {}
+    if short <= 1e-9:
+        return pos
+    f = max(0.0, pk - short) / pk
+    if f <= 1e-9:
+        return {}
+    pc = sum(v[1] for v in pos.values())
+    allc = sum(v[1] for v in rest.values())
+    fc = allc / pc if abs(pc) > 1e-12 else f
+    return {n: (k * f, c * fc, g * f) for n, (k, c, g) in pos.items()}
 
 
 def _bracket_values(b):
@@ -1136,21 +1068,21 @@ def _bracket_values(b):
             for s, nb in b.items()}
 
 
-def day_brackets(store, tz_name, utc_start, utc_end) -> dict:
+def day_brackets(store, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) -> dict:
     """The rate brackets per LOCAL day in [utc_start, utc_end): `rows` [{day, b: {series:
     {n: [kWh, £, g]}}}], `n` the bracket index (`width_p` × n pence and up), `g` grams of CO₂ (Flow
     design §5). Kept at 4 dp so the page sums days into months and years without per-day rounding."""
     data = _rate_brackets(store, utc_start, utc_end,
-                          _local_day_of(utc_start, utc_end, ZoneInfo(tz_name)))
+                          _local_day_of(utc_start, utc_end, ZoneInfo(tz_name)), car)
     return {"width_p": RATE_BRACKET_P, "meter_series": METER_SERIES, "export_series": EXPORT_SERIES,
             "ev_series": EV_SERIES,
             "rows": [{"day": d, "b": _bracket_values(data[d])} for d in sorted(data)]}
 
 
-def slot_brackets(store, utc_start, utc_end) -> dict:
+def slot_brackets(store, utc_start, utc_end, car=_car_first.OCTOPUS) -> dict:
     """The rate brackets per half-hour in [utc_start, utc_end), keyed by its naive-UTC start
     (`slot`, as slot_stats). Only half-hours with grid import appear."""
-    data = _rate_brackets(store, utc_start, utc_end, lambda bs: bs)
+    data = _rate_brackets(store, utc_start, utc_end, lambda bs: bs, car)
     return {"width_p": RATE_BRACKET_P, "meter_series": METER_SERIES, "export_series": EXPORT_SERIES,
             "ev_series": EV_SERIES,
             "rows": [{"slot": s, "b": _bracket_values(data[s])} for s in sorted(data)]}

@@ -149,17 +149,23 @@ class HAClient:
             except Exception as e:
                 logger.warning("ha_client: listen error: %s — reconnecting in 10s", e)
 
-            # Reconnect — keep retrying until successful
+            # Reconnect — keep retrying until successful. A refused attempt means Home
+            # Assistant itself was down (a restart answers 502 for a minute or more); a
+            # first attempt that succeeds means HA stayed up and only this socket dropped —
+            # usually because EMT's own loop was held by a slow commit on an SD card.
+            failed = 0
             while True:
                 await asyncio.sleep(10)
                 try:
                     self._connected.clear()
                     await self.connect()
-                    logger.info("ha_client: reconnected successfully")
+                    logger.info("ha_client: reconnected successfully%s",
+                                f" after {failed} refused attempt(s)" if failed else "")
                     if self._on_reconnect:
-                        await self._on_reconnect()
+                        await self._on_reconnect(ha_was_down=failed > 0)
                     break
                 except Exception as e:
+                    failed += 1
                     logger.warning("ha_client: reconnect failed: %s — will retry in 10s", e)
 
     async def _subscribe_state_changes(self):
@@ -358,17 +364,20 @@ class HAClient:
                              start_time: str, end_time: str,
                              period: str = "hour",
                              types: list[str] | None = None,
-                             timeout: float = 45.0) -> dict:
+                             timeout: float = 45.0,
+                             units: dict | None = None) -> dict:
         """`recorder/statistics_during_period` — long-term statistics for the
         given sensors over [start_time, end_time). Returns
         {statistic_id: [{start, end, sum?, state?, mean?, ...}]}. Read-only.
 
         `start_time`/`end_time` are ISO-8601 strings; `period` is
         'hour'/'day'/'5minute'/'month'. `types` selects the columns
-        (default: state, sum, mean, min, max, change)."""
+        (default: state, sum, mean, min, max, change). `units`: HA converts to these, e.g.
+        {"energy": "kWh"} (the solar yield, 29 Nov 2026)."""
+        extra = {"units": units} if units else {}
         res = await self.ws_command(
             "recorder/statistics_during_period", timeout=timeout,
             start_time=start_time, end_time=end_time,
             statistic_ids=list(statistic_ids), period=period,
-            types=types or ["state", "sum", "mean", "min", "max", "change"])
+            types=types or ["state", "sum", "mean", "min", "max", "change"], **extra)
         return res or {}

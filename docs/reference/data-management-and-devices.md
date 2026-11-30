@@ -252,3 +252,25 @@ it. A size estimate warns over 10 MB.
   check: rows naming its sensor or none, only the new sensor's once a flagged one is replaced; a banner
   and a card note from `/api/battery-sensor/flagged`'s `whole_house`; *Keep this sensor anyway*
   (`kind: "whole_house"`); nothing in the data changes.
+
+## Solar yield
+
+[Solar yield design](../design/EMT-v5_solar_yield_design.md), 29 Nov 2026.
+
+- **The Site's sensors.** `solar_yield_sensor` (a kWh total) and `pv_power_sensor` (live W/kW) are the
+  main meter's (`meters` columns); `BlockStore._pv_power_to_site` moves a device's PV sensor to the main
+  meter on every open, so a restored backup or an imported v4 database is moved too.
+- **`solar_yield`** holds a half-hour's kWh, its `source` and the `sensor` it came from; nothing that prices,
+  settles or splits reads it, so it is never consumption. `solar_yield.sync` fills it from HA's statistics
+  (asked in kWh): 5-minute ones to the half-hour (`engine._recorder_half_hours`' rule) from a little before
+  the newest held, else the ten days HA keeps; hourly ones over the whole history once per sensor, then from
+  a day before the last pass (`store_meta` `solar_yield_history`), each hour halved and marked `hour`. A
+  5-minute figure replaces an hour's; never the reverse. Another sensor clears the table.
+- **When:** `engine.solar_yield_task`, once per process — after startup's writes settle
+  (`_hold_sweep_after_startup`), then 2½ minutes after each half-hour and within a minute of the sensor
+  changing; skipped while the tick is paused. A delete of blocks leaves the table.
+- **Readers:** `usage_view.day_stats` / `slot_stats` add `solar_kwh` and `solar_est_kwh` (None where none is
+  held) when the Site has a sensor (`page_meta` `has_solar`); `day_fingerprints`, `history_token` and the
+  change poll's token fold it in.
+- **Live Power:** the Site's PV dial sits on the first battery's card, else a Solar card of its own.
+

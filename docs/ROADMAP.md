@@ -1,6 +1,6 @@
 # Roadmap
 
-*What is open, as of 2026.11.0b33 (23 Nov 2026). Each item says what is wrong or
+*What is open, as of 2026.12.0 (1 Dec 2026). Each item says what is wrong or
 missing and where it stands; the done history, with every decision's story, is in
 [history/ROADMAP-done.md](history/ROADMAP-done.md), and what users see is in the
 [changelog](../CHANGELOG.md). Numbers like BL-80 carry over from that record. A PR number written
@@ -10,9 +10,9 @@ missing and where it stands; the done history, with every decision's story, is i
 
 ## Before the first release
 
-- **The import floor, pinned on release day.** `v4import/gate.py` `FLOOR_VERSION` is 4.5.23, the last
-  v4 release that added a heal. It is set again from what v4 has reached when EMT's first release is
-  cut, and the positive import fixture retaken at that version.
+- **On release day (2026.12.0, 1 December 2026): confirm the import floor.** Pinned at 4.5.23 on
+  23 Nov 2026 (history/ROADMAP-done.md, *The first release's commitments*). If v4 ships a release with a heal before then, the floor rises to it and
+  the positive import fixture is retaken there; otherwise nothing.
 
 ## Open
 
@@ -35,9 +35,11 @@ missing and where it stands; the done history, with every decision's story, is i
 - **Comparing eras.** Home eras mark the home's changes on the charts; usage, cost and carbon *per
   era*, compared like for like, is not built (history G.1).
 - **The writer thread, held in reserve** (A.1). On an SD card single commits stall the loop 2–6 s for
-  about a minute after a restore or an update. A writer thread is designed
-  ([design/EMT-v5_A1_writer_thread_design.md](design/EMT-v5_A1_writer_thread_design.md)), not built;
-  the stall was accepted on 5 Oct 2026.
+  about a minute after a restore or an update, and — the soak of 21–23 Nov 2026 showed — in normal
+  running too: several a day, mostly at a half-hour rollover, up to ~26 s. Nothing is lost; a
+  reconnect no longer re-runs startup on top of one unless Home Assistant was down. A writer thread is
+  designed ([design/EMT-v5_A1_writer_thread_design.md](design/EMT-v5_A1_writer_thread_design.md)), not
+  built; the stall was accepted on 5 Oct 2026, and again for the first release.
 
 ## Open questions
 

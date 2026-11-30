@@ -43,8 +43,9 @@ fix went v5 → v4). **Each new v4 release:** port its forward fixes, not its he
 floor if it carries a heal (`v4import/gate.py` `FLOOR_VERSION`, the import spec, `docs/reference/v4-import-and-first-run.md`,
 README, BETA.md, the v4-import issue form, this file — `git grep 4.5.23` finds them).
 The deconstruction (steps 1–7, workstreams A–E) is done; its record is `docs/history/design/` and
-`docs/history/ROADMAP-done.md`. The Pi runs from an **SD card**: about a minute of 2–6 s commit stalls
-after a restore or upgrade; the writer-thread design is held in reserve.
+`docs/history/ROADMAP-done.md`. The Pi runs from an **SD card**: single commits stall the loop in normal running too — several a day,
+mostly at a half-hour rollover, up to ~26 s (soak, 21–23 Nov 2026), beyond the minute of 2–6 s stalls
+after a restore or upgrade; nothing is lost, and the writer-thread design is held in reserve.
 
 **Repositories (2 Nov 2026).** This repo was created that day from a history rewritten clean of real
 account details; the work before it, with its issues and PRs, is the private `RGx01/EMT-archive`
@@ -52,8 +53,13 @@ account details; the work before it, with its issues and PRs, is the private `RG
 in a commit message, is there. **Never push from the archive clone to `RGx01/EMT`,** nor from the v4
 archive clone to the public v4 repository.
 
-**Versions:** CalVer `YYYY.M.PATCH`, betas `2026.11.0b1`, `b2`, …; `main` holds the latest beta,
-2026.11.0b33. The slug is `emt`, the direct port 8098. Releasing: `docs/DEVELOPMENT.md`.
+**Versions:** CalVer `YYYY.M.PATCH`. `main` held the betas, `2026.11.0b1` to **2026.11.0b33** (the last here);
+the first release was **2026.12.0, on 1 December 2026**, and from it `main` takes releases only. Betas
+ship from `RGx01/EMT_beta` (local clone `~/code/EMT_beta`: this repo's `dev` plus two commits — slug
+`emt_beta`, port 8090, its update notice reading its own releases), versioned, tagged and released there
+from `2026.11.0b34` (24 Nov 2026), each a full release marked Latest; the next is `2026.12.1b1`. The slug is `emt`, the direct port 8098.
+Releasing: `docs/DEVELOPMENT.md`. EMT's own backups must restore forward from revision 5
+(`EMT_SCHEMA_RELEASED`).
 
 **Soaking on the Pi:** `.build/soak_prepare_db.py` → restore via Data Management (through ingress
 since 14 Oct 2026, when the upload went up in pieces; `http://<homeassistant>:8098/data-management` still works) → `.build/soak.py run --base http://<homeassistant>:8098` (or `EMT_SOAK_BASE`) → save the log with

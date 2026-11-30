@@ -1,12 +1,12 @@
 name: Beta feedback
-description: Anything else — what worked, what was confusing, what's missing.
+description: Testing EMT (beta), or anything else — what worked, what was confusing, what's missing.
 labels: ["beta-feedback"]
 body:
   - type: input
     id: version
     attributes:
       label: EMT version
-      placeholder: 2026.11.0b33
+      placeholder: 2026.12.0
   - type: textarea
     id: feedback
     attributes:

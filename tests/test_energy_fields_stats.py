@@ -144,8 +144,8 @@ def _single_meter_store():
 def _old_sources():
     """day_stats as it was: every block's row, through the adapter, for both the
     aggregation and the EV split."""
-    def tuples(store, s, e):
-        rows = uv._raw_rows(store, s, e)
+    def tuples(store, s, e, car="octopus"):
+        rows = uv._raw_rows(store, s, e, car)
         out = []
         for r in rows:
             out.append((r["block_start"], r["meter_id"], r["is_sub_meter"], r["billing_day"],

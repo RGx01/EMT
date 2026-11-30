@@ -2129,12 +2129,11 @@ def detect_bottlecapdave(states: list[dict]) -> dict:
 # OHME is structurally different from Zappi: Ohme controls the charge, not
 # Octopus, so Octopus dispatch data can't reliably separate a genuine smart
 # charge from a user boost (completed dispatches report source=null in practice).
-# Two HA integrations expose an OHME signal that CAN, which EMT consults to turn
-# the optimistic off-peak default into a VERIFIED one when present:
-#   - Official `ohme` integration: a charge-mode SELECT whose state is one of
-#     {"Smart charge","Max charge","Paused"} ("Max charge" = boost/full-speed).
-#   - Unofficial dan-r/HomeAssistant-Ohme: a "Charge Slot Active" binary_sensor,
-#     on while a (smart) charge slot is in progress — mimics an Octopus dispatch.
+# The official `ohme` integration (in Home Assistant since 2025.1) exposes a signal that CAN, which
+# EMT consults to turn the optimistic off-peak default into a VERIFIED one when present: a
+# charge-mode SELECT whose state is one of {"Smart charge","Max charge","Paused"} ("Max charge" =
+# boost/full-speed). The unofficial dan-r/HomeAssistant-Ohme (archived March 2025) is no longer read
+# (29 Nov 2026, the user): its sensor is only spotted, so Settings and the log can say to switch.
 # Canonical charge-mode state values from the official HA `ohme` integration
 # select: the STATE is the underscore slug (smart_charge / max_charge / paused);
 # only the DISPLAY is "Smart charge" etc. We normalise space↔underscore before
@@ -2162,22 +2161,23 @@ def detect_ohme_charge_mode(states: list[dict]) -> dict:
     Returns:
         {
           "found": bool,                  # any OHME charge-mode signal present
-          "integration": "official"|"danr"|None,
-          "charge_mode_entity": str|None, # the select / binary_sensor entity_id
+          "integration": "official"|None,
+          "charge_mode_entity": str|None, # the select entity_id
           "mode": str|None,               # current raw state
           "is_boost": bool|None,          # True=boost(Max); False=smart; None=unknown
           "status_entity": str|None,      # official Status sensor if present
+          "slot_list_entity": str|None,   # official Charge slot list sensor if present
+          "danr_entity": str|None,        # dan-r's Charge Slot Active, spotted but NOT read
+          "ohme_entities": int,           # entities with "ohme" in their id (a rename check)
         }
 
     Detection is by entity_id pattern cross-checked with the select's state.
-    Conservative: returns found=False rather than guess. The official select
-    wins over the dan-r binary when both are present (it distinguishes boost
-    directly; the dan-r binary only signals slot-active).
+    Conservative: returns found=False rather than guess.
     """
     result: dict[str, Any] = {
         "found": False, "integration": None, "charge_mode_entity": None,
         "mode": None, "is_boost": None, "status_entity": None,
-        "slot_list_entity": None,
+        "slot_list_entity": None, "danr_entity": None, "ohme_entities": 0,
     }
     if not states:
         return result
@@ -2188,6 +2188,7 @@ def detect_ohme_charge_mode(states: list[dict]) -> dict:
         sl = _norm_ohme_state(state)   # space↔underscore normalised (#286)
         if "ohme" not in leid:
             continue
+        result["ohme_entities"] += 1
         # Official ohme: a charge-mode SELECT (or any select reporting a known
         # charge-mode value). Distinguishes smart vs boost directly.
         if leid.startswith("select.") and (
@@ -2201,24 +2202,14 @@ def detect_ohme_charge_mode(states: list[dict]) -> dict:
         elif (leid.startswith("sensor.") and leid.endswith("status")
               and result["status_entity"] is None):
             result["status_entity"] = eid
-        # dan-r unofficial: "Charge Slot Active" binary sensor. Signals an active
-        # smart slot (on); it does NOT itself flag boost, so is_boost stays None —
-        # the overlay infers boost from slot-off-with-draw. Yield to the official
-        # select if that was/will be found.
+        # dan-r's "Charge Slot Active" binary sensor: spotted, never read (archived March 2025)
         elif (leid.startswith("binary_sensor.")
               and ("charge_slot_active" in leid or "slot_active" in leid)):
-            if result["integration"] != "official":
-                result["found"] = True
-                result["integration"] = "danr"
-                result["charge_mode_entity"] = eid
-                result["mode"] = state
-                result["is_boost"] = None
+            result["danr_entity"] = result["danr_entity"] or eid
         # Ohme's OWN plan (BL-31 card upgrade): the official `slot_list` sensor
-        # (state = "HH:MM-HH:MM, ..."), or the dan-r "planned/charge slots" sensor.
-        # Recorded independently of found — it feeds the card/lifecycle, not the veto.
-        elif (leid.startswith("sensor.")
-              and ("slot_list" in leid or "charge_slots" in leid
-                   or "planned_slots" in leid)
+        # (state = "HH:MM-HH:MM, ..."). Recorded independently of found — it feeds the
+        # card/lifecycle, not the veto.
+        elif (leid.startswith("sensor.") and "slot_list" in leid
               and result["slot_list_entity"] is None):
             result["slot_list_entity"] = eid
     return result

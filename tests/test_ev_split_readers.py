@@ -67,6 +67,11 @@ def _store():
                     "INSERT INTO block_segments (block_start, meter_id, channel, seq, kwh, inc_rate, "
                     "exc_rate, band, attribution) VALUES (?, 'electricity_main', 'import', ?, ?, ?, "
                     "?, 'off_peak', ?)", (bs, seq, k, RATE, round(RATE / 1.05, 6), attr))
+            ev = sum(k for k, a in segs if a == "ev")
+            if ev:                       # Octopus split it: settle() wrote its view of the charger
+                st._conn.execute("UPDATE blocks SET imp_kwh_grid_oct = ?, imp_cost_oct = ? "
+                                 "WHERE block_start = ? AND meter_id = 'ev_charger'",
+                                 (ev, round(ev * RATE, 6), bs))
     return st
 
 
