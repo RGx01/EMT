@@ -97,7 +97,7 @@ about 1440 × 900, dark theme, the page only.
 | `RGx01/EMT` (this one, public) | EMT from 2 Nov 2026, when its history was rewritten clean of real account details |
 | `RGx01/EMT_beta` (public) | The betas from the first release on: this repository's `dev` plus two commits that make it the separate add-on "EMT (beta)" (*Betas*, below). Its betas are tagged and released there. Issues off. |
 | `RGx01/EMT-archive` (private) | The same work before that: its issues and PRs. A `#NNN` in a history document, or `RGx01/EMT-archive#NNN` in a commit message, is there. |
-| `RGx01/energy-meter-tracker-addon` (public) | v4 from 10 Nov 2026, when it was recreated as one commit: 4.5.25's runtime files, no tests or docs. Critical fixes only. Issues and wiki are off; v4's reports come here. |
+| `RGx01/energy-meter-tracker-addon` (public) | v4 from 10 Nov 2026, when it was recreated as one commit: 4.5.25's runtime files, no tests or docs. Ended at 4.5.26 (30 Nov 2026), the farewell release pointing to EMT. Issues and wiki are off; v4's reports come here. |
 | `RGx01/energy-meter-tracker-addon-archive` (private) | v4 before that: its history, issues, PRs, wiki and tests, and `docs/ROADMAP_archive.md`, which records why v4's decisions were made. A v4 `#NNN` is there. |
 
 Never push from a clone of either archive to a public repository: the archives' history still holds
