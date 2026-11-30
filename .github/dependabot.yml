@@ -31,3 +31,9 @@ updates:
       interval: "weekly"
     commit-message:
       prefix: "ci"
+    groups:
+      # init and analyze must run the same version, or CodeQL fails ("Loaded a configuration file
+      # for version …, but running version …"): one PR for every codeql-action step.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
