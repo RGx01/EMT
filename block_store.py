@@ -424,15 +424,51 @@ CREATE INDEX IF NOT EXISTS idx_mix_history_time ON mix_history (captured_at);
 -- settle, bill or device code reads it, so it is never consumption. `source`: '5minute' (HA's 5-minute
 -- statistics, the half-hour exact) or 'hour' (HA's hourly long-term statistics, the hour split evenly
 -- between its half-hours — an estimate, replaced where the 5-minute ones reach). `sensor`: the entity the
--- figure came from; the table holds one sensor's yield, cleared when the Site's sensor changes to another.
+-- figure came from. Since the solar arrays design (2 Dec 2026) each sensor's half-hours are kept apart,
+-- keyed (sensor, period_start), and an array's figure is worked out from its sensors when it is read
+-- (solar_yield.resolve): a history sensor added, removed or reordered asks HA for nothing. A database from
+-- before it, keyed by the half-hour alone, is rebuilt on its first open (_solar_to_arrays).
 -- A delete of blocks leaves it, as it leaves ha_reads.
 CREATE TABLE IF NOT EXISTS solar_yield (
-    period_start  TEXT    NOT NULL PRIMARY KEY,   -- naive UTC, a half-hour start
+    sensor        TEXT    NOT NULL,
+    period_start  TEXT    NOT NULL,               -- naive UTC, a half-hour start
     kwh           REAL    NOT NULL,
     source        TEXT    NOT NULL CHECK (source IN ('5minute', 'hour')),
-    sensor        TEXT    NOT NULL,
-    recorded_at   TEXT    NOT NULL
+    recorded_at   TEXT    NOT NULL,
+    PRIMARY KEY (sensor, period_start)
 );
+
+-- The solar arrays design (2 Dec 2026): the Site's panels as arrays. An array with arrays under it
+-- (`parent_id`) is a combined array: its own yield sensor where it has one (an inverter's total, say),
+-- else its arrays added up. One level only. The Site's yield is its top-level arrays'. `show_power`: the
+-- array's PV dial on Live Power. Their own tables, never `meters`: the yield is not consumption.
+CREATE TABLE IF NOT EXISTS solar_arrays (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT    NOT NULL,
+    parent_id   INTEGER,                          -- the combined array it sits in; NULL at the top
+    position    INTEGER NOT NULL DEFAULT 0,       -- order among its siblings
+    show_power  INTEGER NOT NULL DEFAULT 1,
+    added_at    TEXT    NOT NULL
+);
+-- An array's sensors, as a device's (device sensors design §2): one primary per kind, read live (the
+-- yield synced each half-hour, the PV power for the dial); `secondary` yield sensors are for its history,
+-- newest first by `position`. Where they overlap the newest holding a half-hour wins; a 0 gives way to an
+-- older sensor holding more. `use_until` (naive UTC, exclusive): a history sensor still reporting after it
+-- was replaced is not used from then. An entity is on one array only, per kind.
+CREATE TABLE IF NOT EXISTS solar_sensors (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    array_id    INTEGER NOT NULL,
+    kind        TEXT    NOT NULL CHECK (kind IN ('yield', 'power')),
+    entity_id   TEXT    NOT NULL,
+    role        TEXT    NOT NULL CHECK (role IN ('primary', 'secondary')),
+    position    INTEGER,
+    use_until   TEXT,
+    origin      TEXT    NOT NULL DEFAULT 'configured',   -- configured | rename | site (the upgrade)
+    added_at    TEXT    NOT NULL,
+    UNIQUE (kind, entity_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_solar_sensors_primary
+    ON solar_sensors (array_id, kind) WHERE role = 'primary';
 
 -- High-resolution net power history (engine-tick cadence ~10s, 48hr retention).
 -- Only written when a power sensor is configured. intensity is denormalised from
@@ -1635,6 +1671,7 @@ class BlockStore:
                     pass  # already exists or table missing — migrate will handle it
 
         self._pv_power_to_site()
+        self._solar_to_arrays()
 
         # ── BL-53: backfill rate_source from the existing flags (pure derivation,
         # no data invented). corrected > reconciled > schedule. One-shot: only
@@ -2741,18 +2778,157 @@ class BlockStore:
         except Exception as e:
             logger.warning("pv power sensor: the move to the Site failed: %s", e)
 
-    # ── Solar yield (the solar yield design, 29 Nov 2026) ─────────────────────
-    def solar_yield_sensor_stored(self):
-        """The sensor the stored yield came from, or None when the table is empty."""
-        r = self._conn.execute("SELECT sensor FROM solar_yield LIMIT 1").fetchone()
-        return r[0] if r else None
+    def _solar_to_arrays(self) -> None:
+        """The solar arrays design (2 Dec 2026), on every open, a no-op once done:
+        - `solar_yield` keyed by the half-hour alone (29 Nov 2026) is rebuilt keyed by sensor and
+          half-hour, its rows kept;
+        - with no array yet, the Site's yield and PV power sensors (the main meter's, newest config
+          period) become one top-level array, "Solar", its primaries; the columns are cleared, so
+          Settings' Solar section is the one place they are set. Its history mark becomes its sensor's,
+          so nothing is fetched again. A restored backup and an imported database are upgraded on open."""
+        try:
+            pk = [r[1] for r in self._conn.execute("PRAGMA table_info(solar_yield)") if r[5]]
+            if pk == ["period_start"]:
+                with self._conn:
+                    self._conn.execute("ALTER TABLE solar_yield RENAME TO solar_yield_v1")
+                    self._conn.execute(
+                        "CREATE TABLE solar_yield (sensor TEXT NOT NULL, period_start TEXT NOT NULL, "
+                        "kwh REAL NOT NULL, source TEXT NOT NULL CHECK (source IN ('5minute', 'hour')), "
+                        "recorded_at TEXT NOT NULL, PRIMARY KEY (sensor, period_start))")
+                    n = self._conn.execute(
+                        "INSERT OR IGNORE INTO solar_yield (sensor, period_start, kwh, source, recorded_at) "
+                        "SELECT sensor, period_start, kwh, source, recorded_at FROM solar_yield_v1").rowcount
+                    self._conn.execute("DROP TABLE solar_yield_v1")
+                logger.info("solar yield: kept by sensor (%d half-hour(s))", n)
+        except Exception as e:
+            logger.warning("solar yield: the rebuild by sensor failed: %s", e)
+        try:
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(meters)")}
+            if "solar_yield_sensor" not in cols or self._conn.execute(
+                    "SELECT 1 FROM solar_arrays LIMIT 1").fetchone():
+                return
+            r = self._conn.execute(
+                "SELECT solar_yield_sensor, pv_power_sensor FROM meters WHERE is_sub_meter = 0 "
+                "AND (COALESCE(solar_yield_sensor, '') != '' OR COALESCE(pv_power_sensor, '') != '') "
+                "ORDER BY config_period_id DESC, id LIMIT 1").fetchone()
+            if not r:
+                return
+            ys, ps = (r[0] or "").strip(), (r[1] or "").strip()
+            now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+            with self._conn:
+                aid = self._conn.execute(
+                    "INSERT INTO solar_arrays (name, parent_id, position, show_power, added_at) "
+                    "VALUES ('Solar', NULL, 0, 1, ?)", (now,)).lastrowid
+                for kind, ent in (("yield", ys), ("power", ps)):
+                    if ent:
+                        self._conn.execute(
+                            "INSERT OR IGNORE INTO solar_sensors (array_id, kind, entity_id, role, position, "
+                            "origin, added_at) VALUES (?, ?, ?, 'primary', NULL, 'site', ?)", (aid, kind, ent, now))
+                self._conn.execute("UPDATE meters SET solar_yield_sensor = NULL, pv_power_sensor = NULL "
+                                   "WHERE is_sub_meter = 0")
+                h = self._conn.execute("SELECT value FROM store_meta WHERE key = 'solar_yield_history'").fetchone()
+                try:
+                    hv = json.loads(h[0]) if h and h[0] else None
+                except (TypeError, ValueError):
+                    hv = None
+                if isinstance(hv, dict) and hv.get("sensor"):       # one sensor's mark: now one of many
+                    self._conn.execute(
+                        "UPDATE store_meta SET value = ? WHERE key = 'solar_yield_history'",
+                        (json.dumps({hv["sensor"]: {k: v for k, v in hv.items() if k != "sensor"}}),))
+            logger.info("solar arrays: the Site's sensors are now the array 'Solar' (yield %s, power %s)",
+                        ys or "none", ps or "none")
+        except Exception as e:
+            logger.warning("solar arrays: the upgrade failed: %s", e)
 
-    def clear_solar_yield(self) -> int:
+    # ── Solar arrays and their yield (the solar yield design, 29 Nov 2026; arrays, 2 Dec 2026) ──
+    def solar_config(self) -> dict:
+        """`{arrays: [...], sensors: [...]}` — every array (id, name, parent_id, position, show_power)
+        and sensor (id, array_id, kind, entity_id, role, position, use_until, origin), in order: arrays
+        by parent then position, sensors primary first then by position."""
+        try:
+            rows = [dict(r) for r in self._conn.execute(
+                "SELECT id, name, parent_id, position, show_power FROM solar_arrays ORDER BY position, id")]
+            arrays = []                        # each top-level array, then the arrays inside it
+            for t in (r for r in rows if r["parent_id"] is None):
+                arrays.append(t)
+                arrays.extend(r for r in rows if r["parent_id"] == t["id"])
+            sensors = [dict(r) for r in self._conn.execute(
+                "SELECT id, array_id, kind, entity_id, role, position, use_until, origin FROM solar_sensors "
+                "ORDER BY array_id, kind, role = 'secondary', position, id")]
+        except Exception:                      # a store not upgraded yet: none
+            return {"arrays": [], "sensors": []}
+        return {"arrays": arrays, "sensors": sensors}
+
+    def solar_config_token(self) -> str:
+        """The arrays and their sensors in one string, for `_config_token`: a reorder or a use-until
+        date moves what the page shows without moving any stored half-hour."""
+        try:                                   # one statement: the change poll asks it every minute
+            r = self._conn.execute(
+                "SELECT (SELECT GROUP_CONCAT(l, char(31)) FROM (SELECT id || ',' || name || ',' || "
+                "COALESCE(parent_id, '') || ',' || position || ',' || show_power AS l FROM solar_arrays ORDER BY id)), "
+                "(SELECT GROUP_CONCAT(l, char(31)) FROM (SELECT array_id || ',' || kind || ',' || entity_id || ',' || "
+                "role || ',' || COALESCE(position, '') || ',' || COALESCE(use_until, '') AS l FROM solar_sensors "
+                "ORDER BY id))").fetchone()
+        except Exception:
+            return ""
+        return "" if not r[0] else "%s|%s" % (r[0], r[1] or "")
+
+    def solar_yield_sensors(self) -> list:
+        """`[(entity_id, role)]`: every yield sensor on an array, primaries first."""
+        try:
+            return [(r[0], r[1]) for r in self._conn.execute(
+                "SELECT entity_id, role FROM solar_sensors WHERE kind = 'yield' "
+                "ORDER BY role = 'secondary', array_id, position, id")]
+        except Exception:
+            return []
+
+    def save_solar_config(self, arrays: list, sensors: list, dropped: list = ()) -> dict:
+        """Replace the arrays and their sensors with `arrays` ([{key, name, parent, show_power, id}], `parent`
+        another entry's key or None, `id` an array's own to keep; in order) and `sensors` ([{array, kind, entity_id, role, use_until,
+        origin}], `array` an entry's key; secondaries in order, newest first). The half-hours of the yield
+        sensors in `dropped` go with them; any other sensor's are kept. Returns {array key: id}.
+        Validated by the caller (web/server.py's api_solar_save); the store's constraints stand behind it."""
+        now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+        ids = {}
+        old = {r[0]: r[1] for r in self._conn.execute("SELECT id, added_at FROM solar_arrays")}
         with self._conn:
-            return self._conn.execute("DELETE FROM solar_yield").rowcount
+            self._conn.execute("DELETE FROM solar_sensors")
+            self._conn.execute("DELETE FROM solar_arrays")
+            pos = {}
+            for a in arrays:
+                par = ids.get(a.get("parent")) if a.get("parent") is not None else None
+                n = pos[par] = pos.get(par, -1) + 1
+                # an array that was there keeps its id (its key is "a<id>", as solar_config gave it): the
+                # page's rows name arrays by id
+                keep = a.get("id") if isinstance(a.get("id"), int) and a["id"] in old else None
+                ids[a["key"]] = self._conn.execute(
+                    "INSERT INTO solar_arrays (id, name, parent_id, position, show_power, added_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)", (keep, a["name"], par, n, 1 if a.get("show_power", True) else 0,
+                                                  old.get(keep) or now)).lastrowid
+            sec = {}
+            for x in sensors:
+                aid = ids[x["array"]]
+                role = x["role"]
+                p = None
+                if role == "secondary":
+                    p = sec[(aid, x["kind"])] = sec.get((aid, x["kind"]), -1) + 1
+                self._conn.execute(
+                    "INSERT INTO solar_sensors (array_id, kind, entity_id, role, position, use_until, origin, "
+                    "added_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (aid, x["kind"], x["entity_id"], role, p,
+                     x.get("use_until") if role == "secondary" else None,
+                     x.get("origin") or "configured", now))
+            for e in dropped or ():
+                self._conn.execute("DELETE FROM solar_yield WHERE sensor = ?", (e,))
+        return ids
+
+    def solar_sensor_spans(self) -> dict:
+        """`{sensor: (first half-hour held, last half-hour held, count)}` for every sensor's yield."""
+        return {r[0]: (r[1], r[2], r[3]) for r in self._conn.execute(
+            "SELECT sensor, MIN(period_start), MAX(period_start), COUNT(*) FROM solar_yield GROUP BY sensor")}
 
     def upsert_solar_yield(self, rows: dict, source: str, sensor: str) -> int:
-        """Write `{half-hour start (naive UTC ISO): kWh}` from `source` ('5minute' or 'hour').
+        """Write `{half-hour start (naive UTC ISO): kWh}` for `sensor` from `source` ('5minute' or 'hour').
         An hour's estimate never replaces a 5-minute figure; a 5-minute figure replaces either.
         Returns the rows written."""
         if not rows:
@@ -2763,24 +2939,25 @@ class BlockStore:
         with self._conn:
             for ps, kwh in sorted(rows.items()):
                 n += self._conn.execute(
-                    "INSERT INTO solar_yield (period_start, kwh, source, sensor, recorded_at) "
-                    "VALUES (?, ?, ?, ?, ?) ON CONFLICT (period_start) DO UPDATE SET "
-                    "kwh = excluded.kwh, source = excluded.source, sensor = excluded.sensor, "
+                    "INSERT INTO solar_yield (sensor, period_start, kwh, source, recorded_at) "
+                    "VALUES (?, ?, ?, ?, ?) ON CONFLICT (sensor, period_start) DO UPDATE SET "
+                    "kwh = excluded.kwh, source = excluded.source, "
                     "recorded_at = excluded.recorded_at" + keep,
-                    (ps, round(float(kwh), 6), source, sensor, now)).rowcount
+                    (sensor, ps, round(float(kwh), 6), source, now)).rowcount
         return n
 
-    def solar_yield_latest(self, source: str):
-        """The newest half-hour start held from `source`, or None."""
-        r = self._conn.execute("SELECT MAX(period_start) FROM solar_yield WHERE source = ?",
-                               (source,)).fetchone()
+    def solar_yield_latest(self, source: str, sensor: str = None):
+        """The newest half-hour start held from `source` (for `sensor`, when given), or None."""
+        r = self._conn.execute(
+            "SELECT MAX(period_start) FROM solar_yield WHERE source = ?" + (" AND sensor = ?" if sensor else ""),
+            (source, sensor) if sensor else (source,)).fetchone()
         return r[0] if r else None
 
     def solar_yield_rows(self, utc_start: str, utc_end: str) -> list:
-        """`(period_start, kwh, estimated)` over [utc_start, utc_end), in time order."""
-        return [(r[0], r[1], r[2] == "hour") for r in self._conn.execute(
-            "SELECT period_start, kwh, source FROM solar_yield WHERE period_start >= ? AND period_start < ? "
-            "ORDER BY period_start", (utc_start, utc_end))]
+        """`(sensor, period_start, kwh, estimated)` over [utc_start, utc_end), every sensor's, in time order."""
+        return [(r[0], r[1], r[2], r[3] == "hour") for r in self._conn.execute(
+            "SELECT sensor, period_start, kwh, source FROM solar_yield WHERE period_start >= ? AND period_start < ? "
+            "ORDER BY period_start, sensor", (utc_start, utc_end))]
 
     def solar_yield_by_day(self, utc_start: str, utc_end: str) -> dict:
         """`{UTC day: token}` — the yield's part of day_fingerprints."""

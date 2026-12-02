@@ -8162,18 +8162,23 @@ _SWEEP_STARTUP_HOLD_MAX_S = 300.0
 _SWEEP_STARTUP_HOLD_POLL_S = 1.0
 
 
-# ── The panels' yield (the solar yield design, 29 Nov 2026) ─────────────────
-# Synced from HA's statistics for the Site's yield sensor (solar_yield.py), never live: once startup's
-# writes have settled, then a couple of minutes after each half-hour (HA compiles its 5-minute
-# statistics at each 5 minutes and a few seconds), and within a minute of the sensor being set or
-# changed. Paused with the tick (a restore, a delete, a vacuum). Nothing it writes is a block.
+# ── The panels' yield (the solar yield design, 29 Nov 2026; arrays, 2 Dec 2026) ─────────────
+# Synced from HA's statistics for each array's yield sensors (solar_yield.py), never live: once startup's
+# writes have settled, then a couple of minutes after each half-hour for each array's live sensor (HA
+# compiles its 5-minute statistics at each 5 minutes and a few seconds), within a minute of a sensor being
+# added, and a history sensor once a day after its first pass (it is the past: a still-reporting one is
+# cut by its use-until date when read). Paused with the tick (a restore, a delete, a vacuum). Nothing it
+# writes is a block.
 _SOLAR_AFTER_HH_S = 150
+_SOLAR_HISTORY_EVERY_S = 86400
 
 
-def _solar_yield_sensor():
-    mid = _main_meter_id()
-    meta = (((load_config().get("meters") or {}).get(mid) or {}).get("meta") or {}) if mid else {}
-    return (meta.get("solar_yield_sensor") or "").strip() or None
+def _solar_yield_sensors() -> list:
+    """`[(entity_id, role)]` — every array's yield sensors, the live ones first."""
+    try:
+        return get_store().solar_yield_sensors() if _store is not None else []
+    except Exception:
+        return []
 
 
 async def solar_yield_task(ha) -> None:
@@ -8182,22 +8187,25 @@ async def solar_yield_task(ha) -> None:
     import asyncio as _aio
     import solar_yield as _sy
     await _hold_sweep_after_startup()
-    done_for = None                       # (sensor, half-hour) of the last pass
+    done = {}                             # sensor -> (half-hour of its last pass, when)
     while True:
         try:
             now = datetime.now(timezone.utc).replace(tzinfo=None)
             hh = _sy.half_hour_floor(now)
-            sensor = _solar_yield_sensor()
-            due = sensor and (done_for is None or done_for[0] != sensor
-                              or (done_for[1] != hh and (now - hh).total_seconds() >= _SOLAR_AFTER_HH_S))
-            if due and not _engine_paused and _store is not None and _engine_ha is not None:
-                r = await _sy.sync(_engine_ha, get_store(), sensor, now,
-                                   yield_fn=lambda: _aio.sleep(0.05))
+            for sensor, role in _solar_yield_sensors():
+                last = done.get(sensor)
+                if role == "primary":
+                    due = last is None or (last[0] != hh and (now - hh).total_seconds() >= _SOLAR_AFTER_HH_S)
+                else:
+                    due = last is None or (now - last[1]).total_seconds() >= _SOLAR_HISTORY_EVERY_S
+                if not due or _engine_paused or _store is None or _engine_ha is None:
+                    continue
+                r = await _sy.sync(_engine_ha, get_store(), sensor, now, yield_fn=lambda: _aio.sleep(0.05))
                 if r["reason"] != "error":
-                    done_for = (sensor, hh)
-                if r["five_minute"] or r["hours"] or r["cleared"]:
-                    logger.info("solar yield: %d half-hour(s) from HA's 5-minute statistics, %d from its hours",
-                                r["five_minute"], r["hours"])
+                    done[sensor] = (hh, now)
+                if r["five_minute"] or r["hours"]:
+                    logger.info("solar yield: %s — %d half-hour(s) from HA's 5-minute statistics, %d from its hours",
+                                sensor, r["five_minute"], r["hours"])
         except Exception as e:
             logger.warning("solar_yield_task: %s", e)
         await _aio.sleep(60)

@@ -522,6 +522,23 @@
 }
 .entity-drop div:hover { background: rgba(0,212,170,0.15); color: var(--accent); }
 .entity-input { text-overflow: ellipsis; }
+
+/* Solar arrays (the solar arrays design, 2 Dec 2026) */
+.solar-array { border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
+.solar-child { margin:12px 0 0 18px; border-style:dashed; }
+.solar-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+.solar-name { font-weight:600; max-width:260px; }
+.solar-badge { font-size:11px; padding:2px 8px; border-radius:10px; background:rgba(245,179,1,.18); color:#f5b301; }
+.solar-tools { margin-left:auto; display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.solar-row { margin:8px 0; }
+.solar-row > label { display:block; margin-bottom:4px; }
+.solar-line { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.solar-hist { margin:0 0 8px; }
+.solar-until, .solar-tick { display:inline-flex; align-items:center; gap:6px; font-size:12px; text-transform:none;
+                            letter-spacing:normal; margin:0; color:var(--muted); white-space:nowrap; }
+.solar-until input { width:auto; }
+.solar-muted { color:var(--muted); font-weight:400; font-size:12px; text-transform:none; letter-spacing:normal; }
+.solar-foot { display:flex; align-items:center; gap:10px; margin-top:8px; }
 .entity-input:focus { text-overflow: clip; }
 
 /* Wizard device cards */
@@ -762,6 +779,7 @@ function renderAll() {
       stc.appendChild(cards.site);
       mc.appendChild(cards.meter);
     });
+    stc.appendChild(solarCard());       // the Site's solar arrays (the solar arrays design, 2 Dec 2026)
   }
 
   // Devices (sub-meters)
@@ -1003,15 +1021,7 @@ function buildMainCards(meterId, meter) {
         '<input type="text" class="js-meta" data-meter="' + meterId + '" data-key="postcode_prefix" value="' + esc(meta.postcode_prefix||'') + '" placeholder="e.g. DE, SW1, M" style="max-width:200px;">' +
         '<small style="color:var(--muted);">🇬🇧 UK only — first part of your postcode (e.g. DE1, not just DE). Enables the 48-hour carbon intensity forecast on the Summary page via the National Grid API.</small></div>' +
 
-      // Solar panels (the solar yield design, 29 Nov 2026): the Site's, with a battery or without one
-      '<div class="form-group" style="grid-column:1/-1;"><label>☀️ Solar Yield Sensor <span style="color:var(--muted);font-weight:400;">(optional — adds Solar yield to Usage Stats)</span></label>' +
-        buildEntityInput(meterId + '__solar_yield__solar_yield_sensor', meta.solar_yield_sensor||'', meterId, 'solar_yield', 'solar_yield_sensor', true) +
-        '<small style="color:var(--muted);">What your panels have made, as a kWh total — the sensor HA\u2019s Energy dashboard takes for solar production. ' +
-        'EMT reads its history from HA\u2019s statistics, so the chart goes back as far as HA has kept it. Never part of the bill or the devices.</small></div>' +
-      '<div class="form-group" style="grid-column:1/-1;"><label>☀️ Solar / PV Power Sensor <span style="color:var(--muted);font-weight:400;">(optional — a PV dial on Live Power)</span></label>' +
-        buildEntityInput(meterId + '__pv_power__pv_power_sensor', meta.pv_power_sensor||'', meterId, 'pv_power', 'pv_power_sensor', true) +
-        '<small style="color:var(--muted);">Live PV generation in W or kW: on the battery\u2019s card, or a Solar card of its own. ⓘ Informational only.</small></div>' +
-
+      // Solar panels: the Site's arrays, in their own card below (the solar arrays design, 2 Dec 2026)
     '</div>';
 
   var div = document.createElement('div');
@@ -1884,14 +1894,6 @@ function onContainerChange(e) {
       // device_power_sensor stored in meter meta (EV charger, heat pump)
       if (el.value) config.meters[m].meta['device_power_sensor'] = el.value;
       else delete config.meters[m].meta['device_power_sensor'];
-    } else if (ch === 'solar_yield') {
-      // the Site's yield sensor, in the main meter's meta (the solar yield design)
-      if (el.value) config.meters[m].meta['solar_yield_sensor'] = el.value;
-      else delete config.meters[m].meta['solar_yield_sensor'];
-    } else if (ch === 'pv_power') {
-      // pv_power_sensor stored in the main meter's meta (the Site's PV dial; a battery's before 29 Nov 2026)
-      if (el.value) config.meters[m].meta['pv_power_sensor'] = el.value;
-      else delete config.meters[m].meta['pv_power_sensor'];
     } else if (ch === 'outdoor_temp') {
       // outdoor_temp_sensor stored in meter meta (a heat pump's outdoor temperature)
       if (el.value) config.meters[m].meta['outdoor_temp_sensor'] = el.value;
@@ -2520,6 +2522,260 @@ function renameMeter(oldId, newId) {
   config.meters[newId] = config.meters[oldId];
   delete config.meters[oldId];
   renderAll();
+}
+
+// ── Solar arrays (the solar arrays design, 2 Dec 2026) ───────────────────────────────────────────────
+// The Site's panels as arrays, saved on their own (/api/solar), never in the config: the yield is not a
+// meter's. Each array: a yield sensor (a kWh total), history sensors under it — newest first, each with
+// the dates it covers and an optional "use until" for one still reporting after it was replaced — a PV
+// power sensor and its Live Power tick. An array with arrays inside it is a combined array: its own
+// sensor (an inverter's total) where it has one, else its arrays added up.
+var solar = null;                 // {arrays: [...], orig: {array key: yield entity}, dirty}
+var solarSeq = 0, solarBusy = false;
+var SOLAR_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+function solarDay(d) { return d ? (+d.slice(8, 10)) + ' ' + SOLAR_MON[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4) : ''; }
+
+function solarFromApi(d) {
+  var st = {arrays: [], orig: {}, dirty: false, ents: {}};
+  (d.arrays || []).forEach(function(a) {
+    var key = 'a' + a.id;
+    st.arrays.push({key: key, id: a.id, name: a.name, parent: a.parent_id ? 'a' + a.parent_id : null,
+                    show_power: !!a.show_power, yield: null, power: '', history: []});
+  });
+  var byKey = {};
+  st.arrays.forEach(function(a) { byKey[a.key] = a; });
+  (d.sensors || []).forEach(function(x) {
+    var a = byKey['a' + x.array_id]; if (!a) return;
+    st.ents[x.entity_id] = x;
+    if (x.kind === 'power') { a.power = x.entity_id; return; }
+    var e = {entity: x.entity_id, origin: x.origin, until: x.use_until_date || ''};
+    if (x.role === 'primary') a.yield = e; else a.history.push(e);
+  });
+  st.arrays.forEach(function(a) { st.orig[a.key] = a.yield ? a.yield.entity : ''; });
+  return st;
+}
+
+function solarCard() {
+  var div = document.createElement('div');
+  div.className = 'card'; div.id = 'solar-card';
+  div.innerHTML = '<div class="solar-loading" style="color:var(--muted);font-size:13px;">Loading the solar arrays…</div>';
+  if (solar) setTimeout(solarRender, 0); else solarLoad();
+  return div;
+}
+
+async function solarLoad() {
+  try {
+    var r = await fetch(apiUrl('/api/solar'));
+    var d = await r.json();
+    if (d.error) throw new Error(d.error);
+    solar = solarFromApi(d);
+  } catch (e) {
+    var c = document.getElementById('solar-card');
+    if (c) c.innerHTML = '<div style="color:var(--danger,#e05252);font-size:13px;">Could not load the solar arrays: ' + esc(e.message) + '</div>';
+    return;
+  }
+  solarRender();
+}
+
+function solarKids(key) { return solar.arrays.filter(function(a) { return a.parent === key; }); }
+
+function solarDates(entity, isPrimary) {
+  var x = solar.ents[entity];
+  if (!entity) return '';
+  if (!x || x.kind !== 'yield') return 'Saved and fetched from Home Assistant within a minute of saving.';
+  if (!x.held) return 'Nothing held yet — EMT asks Home Assistant for its statistics within a minute of saving.';
+  var t = 'Holds ' + solarDay(x.held[0]) + ' – ' + solarDay(x.held[1]);
+  if (x.used === null && x.over === null) return t + '. <strong>Not used</strong>: newer sensors cover all it holds.';
+  if (x.used === null) return t + '. <strong>Not used</strong>' + (x.over && x.over.by
+      ? ': ' + esc(x.over.by) + ' covers it.' : (x.over ? ' from ' + solarDay(x.over.from) + ' (use until).' : '.'));
+  if (x.used) t += '. Used ' + solarDay(x.used[0]) + ' – ' + solarDay(x.used[1]);
+  if (x.over) t += x.over.by ? '; superseded by ' + esc(x.over.by) + ' from ' + solarDay(x.over.from)
+                             : '; not used from ' + solarDay(x.over.from) + ' (use until)';
+  return t + '.';
+}
+
+function solarEntity(id, val, field, act, akey, idx) {
+  return '<div class="entity-wrap" style="flex:1;min-width:220px;">' +
+    '<input type="text" id="' + id + '" class="entity-input solar-ent" data-field="' + field + '" data-act="' + act +
+    '" data-a="' + akey + '"' + (idx != null ? ' data-i="' + idx + '"' : '') + ' value="' + esc(val || '') +
+    '" placeholder="Search or type entity ID..." autocomplete="off" style="font-family:var(--mono);font-size:12px;">' +
+    '<div id="' + id + '_drop" class="entity-drop"></div></div>';
+}
+
+function solarArrayHtml(a, isChild) {
+  var kids = solarKids(a.key), combined = kids.length > 0, n = ++solarSeq;
+  var sibs = solar.arrays.filter(function(b) { return b.parent === a.parent; });
+  var at = sibs.indexOf(a);
+  var tops = solar.arrays.filter(function(b) { return !b.parent && b.key !== a.key; });
+  var h = '<div class="solar-array' + (isChild ? ' solar-child' : '') + '">' +
+    '<div class="solar-head">' +
+      '<input type="text" class="solar-name" data-act="name" data-a="' + a.key + '" value="' + esc(a.name) + '" maxlength="40" aria-label="Array name">' +
+      (combined ? '<span class="solar-badge">Combined</span>' : '') +
+      '<span class="solar-tools">' +
+        '<button class="btn btn-secondary btn-sm" data-act="up" data-a="' + a.key + '"' + (at <= 0 ? ' disabled' : '') + ' title="Move up">↑</button>' +
+        '<button class="btn btn-secondary btn-sm" data-act="down" data-a="' + a.key + '"' + (at >= sibs.length - 1 ? ' disabled' : '') + ' title="Move down">↓</button>' +
+        (!isChild ? '<button class="btn btn-secondary btn-sm" data-act="add-inside" data-a="' + a.key + '" title="Add an array inside this one: it becomes a combined array">+ Array inside</button>' : '') +
+        (isChild ? '<button class="btn btn-secondary btn-sm" data-act="move-out" data-a="' + a.key + '">Move out</button>' : '') +
+        (!isChild && !combined && tops.length ? '<select class="solar-move" data-act="move-into" data-a="' + a.key + '"><option value="">Move into…</option>' +
+          tops.map(function(b) { return '<option value="' + b.key + '">' + esc(b.name) + '</option>'; }).join('') + '</select>' : '') +
+        '<button class="btn btn-secondary btn-sm" data-act="remove" data-a="' + a.key + '" title="Remove this array">✕</button>' +
+      '</span></div>';
+  // the yield sensor and its history
+  h += '<div class="solar-row"><label>☀️ Yield sensor' + (combined ? ' <span class="solar-muted">(optional — an inverter’s total; without one, its arrays added up)</span>' : '') + '</label>' +
+    '<div class="solar-line">' + solarEntity('solar_y_' + n, a.yield ? a.yield.entity : '', 'solar_yield_sensor', 'yield', a.key) + '</div>' +
+    '<small class="solar-muted">' + (a.yield ? solarDates(a.yield.entity, true) : (combined ? 'Its arrays added up.' : 'A kWh total — the sensor HA’s Energy dashboard takes for solar production.')) + '</small></div>';
+  h += '<div class="solar-row"><label>History sensors <span class="solar-muted">(optional — older sensors for this array, newest first; where they overlap the newest wins)</span></label>';
+  a.history.forEach(function(e, i) {
+    h += '<div class="solar-hist"><div class="solar-line">' + solarEntity('solar_h_' + n + '_' + i, e.entity, 'solar_yield_sensor', 'hist', a.key, i) +
+      '<label class="solar-until" title="For a sensor still reporting after it was replaced: none of its figures after this day are used">Use until ' +
+        '<input type="date" data-act="until" data-a="' + a.key + '" data-i="' + i + '" value="' + esc(e.until || '') + '"></label>' +
+      '<button class="btn btn-secondary btn-sm" data-act="h-up" data-a="' + a.key + '" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + ' title="Newer">↑</button>' +
+      '<button class="btn btn-secondary btn-sm" data-act="h-down" data-a="' + a.key + '" data-i="' + i + '"' + (i === a.history.length - 1 ? ' disabled' : '') + ' title="Older">↓</button>' +
+      '<button class="btn btn-secondary btn-sm" data-act="h-remove" data-a="' + a.key + '" data-i="' + i + '" title="Remove">✕</button></div>' +
+      '<small class="solar-muted">' + solarDates(e.entity, false) + '</small></div>';
+  });
+  h += '<button class="btn btn-secondary btn-sm" data-act="h-add" data-a="' + a.key + '">+ History sensor</button></div>';
+  // the PV power sensor and its tick
+  h += '<div class="solar-row"><label>☀️ PV power sensor <span class="solar-muted">(optional — a PV dial on Live Power)</span></label>' +
+    '<div class="solar-line">' + solarEntity('solar_p_' + n, a.power, 'pv_power_sensor', 'power', a.key) +
+    '<label class="solar-tick"><input type="checkbox" data-act="show" data-a="' + a.key + '"' + (a.show_power ? ' checked' : '') + '> Show on Live Power</label></div></div>';
+  kids.forEach(function(k) { h += solarArrayHtml(k, true); });
+  return h + '</div>';
+}
+
+function solarRender() {
+  var c = document.getElementById('solar-card'); if (!c || !solar) return;
+  solarSeq = 0;
+  var tops = solar.arrays.filter(function(a) { return !a.parent; });
+  c.innerHTML = '<div class="card-title">☀️ Solar arrays</div>' +
+    '<p class="solar-muted" style="margin:0 0 12px;">What your panels make, for Usage Stats’ Solar yield view and Live Power’s PV dials — never part of the bill or the devices. ' +
+    'Add an array for each set of panels with its own sensor. An array with arrays inside it is a <strong>combined array</strong>: its own sensor (an inverter’s total) where it has one, ' +
+    'else its arrays added up; Usage Stats stacks its arrays inside it. Live Power shows each array’s PV dial that is ticked, or the combined array’s where none is.</p>' +
+    (tops.length ? tops.map(function(a) { return solarArrayHtml(a, false); }).join('') : '<p class="solar-muted">No arrays yet.</p>') +
+    '<div class="solar-foot"><button class="btn btn-secondary btn-sm" data-act="add">+ Array</button>' +
+    '<span style="flex:1"></span><span id="solar-status" class="solar-muted"></span>' +
+    '<button class="btn btn-primary btn-sm" data-act="save"' + (solar.dirty && !solarBusy ? '' : ' disabled') + '>Save solar arrays</button></div>';
+  c.querySelectorAll('.solar-ent').forEach(function(inp) {
+    inp.addEventListener('input', function() { solarSet(inp); showDrop(inp); });
+    inp.addEventListener('change', function() { solarSet(inp); });
+    inp.addEventListener('focus', function() { if (inp.value.length >= 2) showDrop(inp); });
+    inp.addEventListener('blur', function() { setTimeout(function() { hideDrop(inp); }, 200); });
+  });
+  if (!c._solarWired) {
+    c._solarWired = true;
+    c.addEventListener('click', solarClick);
+    c.addEventListener('change', solarChange);
+    c.addEventListener('input', function(ev) {
+      if (ev.target.dataset.act === 'name') { solarArr(ev.target.dataset.a).name = ev.target.value; solarDirty(); }
+    });
+  }
+}
+
+function solarArr(key) { return solar.arrays.filter(function(a) { return a.key === key; })[0]; }
+function solarDirty() {
+  solar.dirty = true;
+  var b = document.querySelector('#solar-card [data-act="save"]'); if (b) b.disabled = solarBusy;
+}
+
+function solarSet(inp) {             // an entity typed or picked: kept in the state, no redraw
+  var a = solarArr(inp.dataset.a), v = inp.value.trim(); if (!a) return;
+  if (inp.dataset.act === 'yield') a.yield = v ? {entity: v, origin: (a.yield && a.yield.entity === v) ? a.yield.origin : 'configured', until: ''} : null;
+  else if (inp.dataset.act === 'power') a.power = v;
+  else if (inp.dataset.act === 'hist') a.history[+inp.dataset.i].entity = v;
+  solarDirty();
+}
+
+function solarChange(ev) {
+  var t = ev.target, a = solarArr(t.dataset.a);
+  if (t.dataset.act === 'show' && a) { a.show_power = t.checked; solarDirty(); }
+  else if (t.dataset.act === 'until' && a) { a.history[+t.dataset.i].until = t.value; solarDirty(); }
+  else if (t.dataset.act === 'move-into' && a && t.value) { a.parent = t.value; solarDirty(); solarRender(); }
+}
+
+function solarMove(list, i, d) { var j = i + d; if (j < 0 || j >= list.length) return; var x = list[i]; list[i] = list[j]; list[j] = x; }
+
+function solarClick(ev) {
+  var b = ev.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT' || b.tagName === 'SELECT') return;
+  var act = b.dataset.act, a = solarArr(b.dataset.a), i = +b.dataset.i;
+  if (act === 'save') return solarSave();
+  if (act === 'add' || act === 'add-inside') {
+    var n = solar.arrays.length + 1, name = 'Array ' + n;
+    while (solar.arrays.some(function(x) { return x.name.toLowerCase() === name.toLowerCase(); })) name = 'Array ' + (++n);
+    var key = 'n' + Date.now() + Math.floor(Math.random() * 1000);
+    var na = {key: key, id: null, name: name, parent: act === 'add-inside' ? a.key : null, show_power: true, yield: null, power: '', history: []};
+    // after its parent's last array, or at the end
+    var at = solar.arrays.length;
+    if (na.parent) { var last = solar.arrays.map(function(x) { return x.key === na.parent || x.parent === na.parent; }).lastIndexOf(true); at = last + 1; }
+    solar.arrays.splice(at, 0, na);
+  } else if (!a) {
+    return;
+  } else if (act === 'up' || act === 'down') {
+    var sibs = solar.arrays.filter(function(x) { return x.parent === a.parent; }), k = sibs.indexOf(a);
+    var other = sibs[k + (act === 'up' ? -1 : 1)]; if (!other) return;
+    var ia = solar.arrays.indexOf(a), io = solar.arrays.indexOf(other);
+    solar.arrays[ia] = other; solar.arrays[io] = a;
+  } else if (act === 'move-out') {
+    a.parent = null;
+  } else if (act === 'remove') {
+    var kids = solarKids(a.key);
+    var held = [a].concat(kids).some(function(x) { return x.yield || x.history.length; });
+    if (!confirm('Remove ' + a.name + (kids.length ? ' and the ' + kids.length + ' array' + (kids.length === 1 ? '' : 's') + ' inside it' : '') + '?' +
+                 (held ? '\n\nOn Save, the half-hours EMT holds from their yield sensors go too.' : ''))) return;
+    solar.arrays = solar.arrays.filter(function(x) { return x !== a && x.parent !== a.key; });
+  } else if (act === 'h-add') {
+    a.history.push({entity: '', origin: 'configured', until: ''});
+  } else if (act === 'h-up' || act === 'h-down') {
+    solarMove(a.history, i, act === 'h-up' ? -1 : 1);
+  } else if (act === 'h-remove') {
+    var e = a.history[i];
+    if (e.entity && solar.ents[e.entity] && !confirm('Remove ' + e.entity + ' from ' + a.name + '?\n\nOn Save, the half-hours EMT holds from it go too.')) return;
+    a.history.splice(i, 1);
+  } else {
+    return;
+  }
+  solarDirty();
+  solarRender();
+}
+
+async function solarSave() {
+  if (solarBusy) return;
+  // A live yield sensor changed: keep the old one as history? (the device sensors design §3: yes by default)
+  solar.arrays.forEach(function(a) {
+    var old = solar.orig[a.key], now = a.yield ? a.yield.entity : '';
+    if (!old || old === now || a.history.some(function(e) { return e.entity === old; })) return;
+    if (solar.arrays.some(function(x) { return x !== a && ((x.yield && x.yield.entity === old) || x.history.some(function(e) { return e.entity === old; })); })) return;
+    if (confirm('Keep ' + old + ' as a history sensor of ' + a.name + '?\n\nOK keeps its half-hours, used wherever ' +
+                (now || 'the new sensor') + ' has none. Cancel removes it and its half-hours.'))
+      a.history.unshift({entity: old, origin: 'rename', until: ''});
+  });
+  var sensors = [];
+  solar.arrays.forEach(function(a) {
+    if (a.yield && a.yield.entity) sensors.push({array: a.key, kind: 'yield', role: 'primary', entity_id: a.yield.entity, origin: a.yield.origin});
+    a.history.forEach(function(e) {
+      if (e.entity) sensors.push({array: a.key, kind: 'yield', role: 'secondary', entity_id: e.entity, origin: e.origin, use_until_date: e.until || null});
+    });
+    if (a.power) sensors.push({array: a.key, kind: 'power', role: 'primary', entity_id: a.power});
+  });
+  var body = {arrays: solar.arrays.map(function(a) { return {key: a.key, name: a.name.trim(), parent: a.parent, show_power: a.show_power}; }),
+              sensors: sensors};
+  var st = document.getElementById('solar-status');
+  solarBusy = true; if (st) st.textContent = 'Saving…';
+  try {
+    var r = await fetch(apiUrl('/api/solar'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    var d = await r.json();
+    if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+    solarBusy = false;
+    solar = solarFromApi(d);
+    solarRender();
+    st = document.getElementById('solar-status');
+    if (st) st.textContent = 'Saved' + (d.dropped && d.dropped.length ? ' — ' + d.dropped.join(', ') + ' and its half-hours removed' : '') + '.';
+  } catch (e) {
+    solarBusy = false;
+    if (st) st.textContent = '';
+    solarRender();
+    showError('Solar arrays not saved: ' + e.message);
+  }
 }
 
 // ── Entity dropdown ───────────────────────────────────────────────────────────

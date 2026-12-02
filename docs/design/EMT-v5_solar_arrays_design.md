@@ -1,0 +1,144 @@
+# Solar arrays: more than one, and their history
+
+*Design — 2 Dec 2026, decided and built the same day. Builds on the solar yield design (29 Nov 2026,
+`docs/design/EMT-v5_solar_yield_design.md`), which gave the Site one yield sensor and one PV power sensor.*
+
+## 1. Why
+
+A home can have more than one set of panels: two roofs, an east and a west string, a garage, each with
+its own yield sensor, and often an inverter whose own total covers some or all of them. The user, 2 Dec
+2026:
+
+> I think we need the ability to add arrays as well as combined arrays. Usage stats should have the
+> ability to stack individual arrays within the combined array. There should also be the ability to
+> add historical sensors much in the same way we can with devices.
+
+Today one sensor is the Site's whole yield, and changing it clears the table and starts again from
+HA's statistics, so a renamed entity loses its history.
+
+## 2. Decided (2 Dec 2026, the user)
+
+- **Arrays, and combined arrays.** An array has a yield sensor. A combined array holds arrays and is a
+  **measured** sensor (an inverter's total, say). Where a combined array has **no sensor of its own**, EMT
+  **adds up its arrays** to make it.
+- **Usage Stats stacks each array inside its combined array.**
+- **History sensors, as devices have them.** Each array (combined ones too) has its live sensor and,
+  for history only, older sensors.
+- **Where two of an array's sensors overlap in time, the newest wins.** EMT takes each half-hour from the
+  newest sensor that holds it, and an older sensor only where the newer ones hold nothing — **or hold 0
+  where an older one holds more** (a sensor HA knew before it was wired up can read 0 for days).
+- **History sensors can be reordered**, and each shows the dates it covers and where a newer one takes
+  over from it: "a user setting up from scratch is bound to make mistakes."
+- **One entity on one array only**: the same sensor on two arrays is refused on save.
+- **A history sensor can have a "use until" date**, for one still reporting after it was replaced (the user:
+  "a great idea if it's still reporting"): none of its half-hours after that day is used.
+- **A combined array that reads more or less than its arrays is the user's to judge.** A home may have
+  three arrays and set up two; the difference shows as the combined array's rest, never as a warning.
+- **PV power per array**, each with a tick to show it on Live Power. Where no array's is ticked, the
+  combined array's PV power sensor is shown, as the Site's is today.
+
+## 3. The design
+
+### 3.1 Arrays
+
+`solar_arrays` (new): `id`, `name`, `parent_id` (the combined array it sits in; NULL at the top),
+`position` (order on the page), `show_power` (the Live Power tick), `added_at`. An array with arrays
+under it is a combined array. One level only: a combined array is not put inside another.
+
+The Site's yield is the sum of its **top-level** arrays: a combined array counts once, its own figure,
+never its arrays as well.
+
+### 3.2 Their sensors
+
+`solar_sensors` (new), shaped as `device_sensors` (device sensors design §2): `id`, `array_id`, `kind`
+(`yield` | `power`), `entity_id`, `role` (`primary` | `secondary`), `position`, `origin`
+(`configured` | `rename`), `added_at`. One primary per array and kind, the live one; secondaries are for
+the yield's history only, never read live.
+
+Their own tables, not `meters` and `device_sensors`: a device is a sub-meter, and dozens of queries sum
+every sub-meter into the bill (solar yield design §3.1). The yield is never consumption.
+
+**Newest** is the array's own order, as a device's: the primary, then the history sensors in their
+order, newest first. A sensor renamed out from under the array goes first among its history sensors
+(§3.5); one added by hand goes last, taken to be older than those listed; either can be moved.
+
+An entity is on one array at most, per kind (`UNIQUE (kind, entity_id)`), so a yield sensor is never
+counted on two arrays; Settings refuses the save and names the other array.
+
+### 3.3 Each sensor's half-hours, kept apart
+
+`solar_yield` is keyed by **sensor and half-hour** (`sensor`, `period_start`; the half-hour alone before).
+A row names no array: which array a sensor is on is `solar_sensors`' to say, so moving a sensor moves
+nothing stored. The sync (`solar_yield.sync`, unchanged in how it reads HA: 5-minute statistics for the
+ten days HA keeps them, hourly ones for the history, an estimate never replacing a 5-minute figure) runs
+**once per yield sensor**, each with its own history mark (`solar_yield_history` becomes one per sensor).
+
+**An array's half-hour is worked out when it is read**, never stored: from its sensors, newest first, the
+first that holds the half-hour — passing over a 0 where an older sensor holds more, and a history sensor's
+half-hours from its use-until date (§2). So adding a history sensor, removing one, reordering them or
+setting a date never asks HA again, and only the sensor added is fetched (`solar_yield.resolve`).
+
+**When:** each array's live sensor 2½ minutes after each half-hour, as before; a sensor added within a minute;
+a history sensor once a day after its first pass.
+
+A combined array with no sensor of its own is its arrays added up, half-hour by half-hour. With a
+sensor, it is its own figure.
+
+### 3.4 Usage Stats
+
+- `has_solar` stays; beside it, `solar_arrays` lists the arrays (id, name, parent, combined, measured), from the
+  store (`usage_view._solar_meta`), only where there is solar: a home without it gets the payload it got.
+- Each day's and half-hour's row gains `solar` — `{array_id: kwh}` for every array — beside `solar_kwh`
+  (the Site's total, §3.1) and `solar_est_kwh`, which keep their meaning. None where nothing is held.
+- **The Solar yield view stacks the arrays.**
+  - Top-level arrays stack side by side in the bar.
+  - A **measured** combined array is drawn as its arrays, stacked, plus **"rest of <name>"**: its own
+    figure less its arrays'. Where its arrays add up to more than it (losses, rounding, clocks), the rest
+    is drawn as 0 and the hover gives both figures. Either way it is the user's to judge (§2): an array
+    not set up shows as the rest, and nothing warns.
+  - An **added-up** combined array is just its arrays.
+  - The hover gives each array, the combined total and the Site total; the table gains a column per
+    array.
+  - Export below the axis, as today.
+- The fingerprints and the change poll fold in every sensor's rows, as they fold the table in today.
+
+### 3.5 Settings
+
+The Site tab's two solar fields become a **Solar** section:
+
+- **The arrays**, in order: add an array, add a combined array, move an array into or out of one, rename,
+  remove.
+- **Each array:** a yield sensor, **History sensors (optional)** under it with the same entity picker (as
+  the device screen's), a PV power sensor and its **Show on Live Power** tick.
+- **The history sensors in order, with their dates.** Each sensor shows the first and last day it holds,
+  the days the array takes from it, and the date a newer sensor takes over from it ("superseded by `<id>`
+  from 3 Mar 2025", or "not used from" its use-until date), or "not used" where newer sensors cover all it
+  holds (`solar_yield.sensor_use`). Up and down move it, and a **Use until** date (a local day, inclusive;
+  stored as the UTC start of the next) cuts it; the dates follow on save, as the array is worked out on
+  read (§3.3). A sensor whose statistics HA hasn't been asked for yet says so.
+- **Changing an array's yield sensor asks "Keep `<old id>` as a history sensor?"**, yes by default (the
+  device sensors design §3). Yes keeps its half-hours and puts it first among the history sensors. No
+  drops it and its half-hours.
+- Removing an array drops its sensors and their half-hours, and says so before it does.
+
+### 3.6 Live Power
+
+One PV dial per array whose PV power sensor is ticked: on the first battery's card as today, or on the
+Solar card without a battery. Where none is ticked, the combined array's PV power sensor, or the one
+top-level array's.
+
+### 3.7 Upgrading
+
+On the first open, the Site's yield sensor and PV power sensor become one top-level array, **"Solar"**,
+with them as its primaries. Its half-hours are kept: they gain its id, and its history mark becomes that
+sensor's, so nothing is fetched again. A Site with no yield sensor gets no array.
+
+The tables are added by `_ensure_schema`, with no revision (as the car-share columns were), so a backup
+from 2026.12.0 restores into this version and is upgraded on its first open. `solar_yield` changes its key,
+so it is rebuilt once, copying its rows. The importer still drops the yield (v4 had none), and a restore
+re-syncs anything HA still holds.
+
+## 4. Open
+
+Nothing. The device sensors design chose no dates on a device's sensors (§2 there); a solar history sensor has
+one because the yield is worked out on read, so a date moves nothing stored and can be changed back.

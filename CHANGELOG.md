@@ -5,6 +5,23 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **Solar arrays.** The Site's solar sensors are now arrays, on Settings → Site → **Solar arrays**: one for each
+  set of panels with its own yield sensor, and a **combined array** (an inverter, say) that holds arrays —
+  measured by its own sensor where it has one, else its arrays added up. Your yield sensor and PV power
+  sensor become an array called "Solar", with everything EMT holds for them kept.
+- **Usage Stats stacks the arrays** in each Solar yield bar. A combined array with a sensor of its own shows
+  its arrays and the rest of it; the hover gives its own figure beside its arrays', and the table has a
+  column for each array.
+- **History sensors for an array**, as a device has them: older sensors for its history, newest first. Where
+  they overlap, the newest wins, unless it reads 0 where an older one has a figure. Each shows the days it
+  holds, the days used, and where a newer sensor takes over. Reorder them, and give one still reporting after
+  it was replaced a **Use until** date. Change an array's sensor and EMT offers to keep the old one as
+  history. Nothing is fetched from Home Assistant again when you do.
+- **A PV dial for each array** on Live Power, where its **Show on Live Power** is ticked; with none ticked,
+  the combined array's.
+
 ## [2026.12.0] — 2026-12-01
 
 The first release of EMT. It follows the public beta, `2026.11.0b1` to `2026.11.0b33` from this repository and
