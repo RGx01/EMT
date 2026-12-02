@@ -5,6 +5,20 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **A click on the carbon heatmaps no longer opens the half-hour's pricing.** On gCO₂ and gCO₂/kWh it
+  showed the cost, rate and export, and nothing about carbon. Now, on every Charts heatmap, a click or tap
+  picks the cell: it is outlined, and its details show (on kWh the import and export, on gCO₂ the grid's
+  intensity too). A day's total gives the day's import and export.
+- **On a phone, touch and hold a heatmap cell, then slide** to read each half-hour without scrolling, as
+  in EMT-Lite. The details sit just under the times, and Android phones give a tick of vibration on each new
+  cell.
+- **Estimates are hatched on the kWh heatmap.** With Octopus, a half-hour whose import or export is not
+  final yet is hatched amber while it waits to settle, and red once it needs a look. A click on one, or on a
+  missing half-hour, opens its pricing and the way to Data Management, and a day with any of them offers the
+  day there. Elsewhere a click no longer opens the pricing; a right click still does.
+
 ## [2026.12.0] — 2026-12-01
 
 The first release of EMT. It follows the public beta, `2026.11.0b1` to `2026.11.0b33` from this repository and

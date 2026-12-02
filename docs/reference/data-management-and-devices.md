@@ -24,7 +24,16 @@ this page is fixed.*
   in [pricing-and-settlement.md](pricing-and-settlement.md).
 
 Charts' heatmap is the same module in chart mode: kWh, gCO₂ and gCO₂/kWh, read-only, with *Open in
-Data Management*.
+Data Management*. A click (or tap) there picks the cell, as EMT-Lite's does: outlined, its details shown
+(`chartText`: kWh's import and export, gCO₂'s grid intensity) and kept on a touch until a scroll or a tap off
+the grid; touch and hold, then slide, reads cell to cell (`attachScrub`). On the kWh view of an account
+whose costs come from Octopus (`/api/billing-source`'s `uses_api` and the `bill` view), the month carries
+its settlement states (`include=settle`) and every estimate is hatched over its colour (`estimateOf`: the
+Import bill's `estimate_cad`, `estimate_dcc` and `split_pending`, or the export's `waiting`, in amber; its
+`overdue`, `abandoned`, `differs` and `flagged`, or the export's `overdue` and `no_data`, in red). Only an
+estimate or a missing half-hour opens a panel on a click, and a day bar opens the day's menu only when the
+day holds one (`chartClick`). The carbon views hatch nothing and open no panel on a click; a right click
+still offers *Show details* and *Open in Data Management* on every view.
 
 ## The tools on a selection
 
