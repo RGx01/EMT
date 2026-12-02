@@ -18,6 +18,11 @@ internal name for everything before the first public release and never appears i
   final yet is hatched amber while it waits to settle, and red once it needs a look. A click on one, or on a
   missing half-hour, opens its pricing and the way to Data Management, and a day with any of them offers the
   day there. Elsewhere a click no longer opens the pricing; a right click still does.
+- **The EV rate line no longer jumps to peak while the car is unplugged** (#277). On an Intelligent
+  Octopus Go day the EV line sits at the off-peak rate outside a dispatch, but a charger's meter that
+  ticks with no car charging (a Zappi's 0.01 kWh step) lifted it to the peak rate for that half-hour, at
+  scattered times. A half-hour now counts as a charge on the line from 0.05 kWh, the floor EMT already
+  uses for "no evidence of a charge". The bars and costs are unchanged.
 - **Rate lines can wait to be asked for on the Billing charts.** Charts → ⚙︎ → Bar colours has a new tick
   box, **Hide the rate lines until clicked in the legend**. With it ticked, each day chart on the Billing tab
   draws the bars alone; every rate line is still in the chart's legend, struck through, and clicking its name
