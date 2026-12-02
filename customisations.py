@@ -8,11 +8,12 @@ What the file carries is what the database keeps of how the charts look and what
   instance has (the user);
 - **each chart style** — a bar colour and a rate line: the house (the main meter's import), its
   export, each device's import (`meter_channels.bar_color` / `rate_line`, the current config period),
-  and the EV of an account with no EV device (`ev_style`, the store's meta);
-- **the Billing charts' rate lines** — drawn, or hidden until clicked in the legend
-  (`billing_rate_lines`, `chart_style.billing_rate_lines`; 2 Dec 2026). Optional in the file: one made
-  before it has none, and imported leaves the option as it is; an older EMT reading a newer file ignores
-  the key (`parse` reads only the keys it knows), so the version stays 1.
+  and the EV of an account with no EV device (`ev_style`, the store's meta). Each style also says
+  whether its rate line starts drawn on the Billing charts, `rate_shown` true or false (3 Dec 2026;
+  `meter_channels.rate_hidden`). Optional in the file: a style from a file made before it has none, and
+  imported leaves the meter's choice as it is; an older EMT reading a newer file ignores the key
+  (`parse` reads only the keys it knows), so the version stays 1. (For a day on `dev` a file carried
+  one `billing_rate_lines` for every line, never in a release: such a file imports, the key ignored.)
 
 A style is matched by **what** a meter is, not its id (the user: ids differ between instances): the
 house, the export, and each device by its role (`meter_roles.role` — its `meter_type`, else a guess
@@ -90,11 +91,10 @@ def collect(store, cfg, ev_shown: bool, source: str = "this database") -> dict:
         if not st:
             continue
         styles.append({"role": t["role"], "label": t["label"], "bar_color": st["bar"],
-                       "rate_line": "dashed" if st["dashed"] else "solid"})
+                       "rate_line": "dashed" if st["dashed"] else "solid", "rate_shown": not st["hidden"]})
     return {"format": FORMAT, "version": VERSION,
             "exported": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "source": source, "eras": home_eras.load(store), "styles": styles,
-            "billing_rate_lines": chart_style.billing_rate_lines(store)}
+            "source": source, "eras": home_eras.load(store), "styles": styles}
 
 
 def collect_from_backup(zip_path: str, ev_shown_of) -> dict:
@@ -125,17 +125,15 @@ def collect_from_backup(zip_path: str, ev_shown_of) -> dict:
 
 
 def parse(data) -> dict:
-    """A file's content checked: {eras: cleaned, styles: [{role, label, bar_color, rate_line}],
-    billing_rate_lines: 'shown' | 'hidden' | None}. Raises ThemeError for something that is not one of
-    these files, or eras that cannot be kept. A file without `eras` leaves the eras alone; one with an
-    empty list clears them. A file without `billing_rate_lines` (or with anything else there) leaves the
-    option alone: None."""
+    """A file's content checked: {eras: cleaned, styles: [{role, label, bar_color, rate_line,
+    rate_shown}]}. Raises ThemeError for something that is not one of these files, or eras that cannot be
+    kept. A file without `eras` leaves the eras alone; one with an empty list clears them. A style without
+    a boolean `rate_shown` has None there: the meter's choice is left as it is."""
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise ThemeError("This is not an EMT eras and colours file")
     if not isinstance(data.get("version"), int) or data["version"] > VERSION:
         raise ThemeError("This file was made by a newer EMT: update EMT to import it")
-    out = {"eras": None, "styles": [],
-           "billing_rate_lines": chart_style.clean_billing_rate_lines(data.get("billing_rate_lines"))}
+    out = {"eras": None, "styles": []}
     if "eras" in data:
         try:
             out["eras"] = home_eras.clean(data["eras"])
@@ -149,10 +147,11 @@ def parse(data) -> dict:
             continue
         role = str(s.get("role") or "")[:32]
         bar, line = chart_style.clean_color(s.get("bar_color")), chart_style.clean_rate_line(s.get("rate_line"))
-        if not role or not (bar or line):
+        shown = chart_style.clean_rate_shown(s.get("rate_shown"))
+        if not role or not (bar or line or shown is not None):
             continue
         out["styles"].append({"role": role, "label": " ".join(str(s.get("label") or role).split())[:64],
-                              "bar_color": bar, "rate_line": line})
+                              "bar_color": bar, "rate_line": line, "rate_shown": shown})
     return out
 
 
@@ -180,10 +179,9 @@ def summary(parsed: dict, p: dict, eras_now: int) -> dict:
     """The page's account of a plan: what replaces what, in words it can show."""
     return {"eras": None if parsed["eras"] is None else len(parsed["eras"]), "eras_now": eras_now,
             "styles": [{"from": s["label"], "to": t["label"], "bar_color": s["bar_color"],
-                        "rate_line": s["rate_line"]} for s, t in p["pairs"]],
+                        "rate_line": s["rate_line"], "rate_shown": s.get("rate_shown")} for s, t in p["pairs"]],
             "skipped": [s["label"] for s in p["skipped"]],
-            "kept": [t["label"] for t in p["kept"]],
-            "billing_rate_lines": parsed.get("billing_rate_lines")}
+            "kept": [t["label"] for t in p["kept"]]}
 
 
 def apply(store, parsed: dict, p: dict, period_id) -> None:
@@ -194,13 +192,15 @@ def apply(store, parsed: dict, p: dict, period_id) -> None:
         home_eras.save(store, parsed["eras"])
     rows, ev = [], None
     for s, t in p["pairs"]:
+        shown = s.get("rate_shown")
         if t["where"] == "ev_dispatch":
             ev = {k: v for k, v in (("bar_color", s["bar_color"]), ("rate_line", s["rate_line"])) if v}
+            was = store.get_meta("ev_style")
+            if shown is False or (shown is None and isinstance(was, dict) and was.get("rate_hidden") is True):
+                ev["rate_hidden"] = True
         else:
-            rows.append((t["where"][0], t["where"][1], s["bar_color"], s["rate_line"]))
+            rows.append((t["where"][0], t["where"][1], s["bar_color"], s["rate_line"], shown))
     if rows and period_id is not None:
         chart_style.apply_styles(store, period_id, rows)
     if ev is not None:
         store.set_meta("ev_style", ev or None)
-    if parsed.get("billing_rate_lines") is not None:
-        chart_style.set_billing_rate_lines(store, parsed["billing_rate_lines"])

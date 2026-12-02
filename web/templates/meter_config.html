@@ -848,6 +848,7 @@ function _inheritEvStyle(imp, shown) {
   if (!shown) return;
   imp.bar_color = EV_STYLE.bar_color || EV_DEFAULT;
   if (EV_STYLE.rate_line) imp.rate_line = EV_STYLE.rate_line;
+  if (EV_STYLE.rate_hidden) imp.rate_hidden = true;
 }
 
 function renderTabs() {

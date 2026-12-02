@@ -23,12 +23,12 @@ internal name for everything before the first public release and never appears i
   ticks with no car charging (a Zappi's 0.01 kWh step) lifted it to the peak rate for that half-hour, at
   scattered times. A half-hour now counts as a charge on the line from 0.05 kWh, the floor EMT already
   uses for "no evidence of a charge". The bars and costs are unchanged.
-- **Rate lines can wait to be asked for on the Billing charts.** Charts → ⚙︎ → Bar colours has a new tick
-  box, **Hide the rate lines until clicked in the legend**. With it ticked, each day chart on the Billing tab
-  draws the bars alone; every rate line is still in the chart's legend, struck through, and clicking its name
-  there draws it. Left unticked, which is how every install starts, the charts are as they were. No other
-  chart changes. The choice goes into the eras & colours file, and a file made before it imports without
-  changing yours.
+- **Rate lines can wait to be asked for on the Billing charts.** In Charts → ⚙︎ → Bar colours, each meter's
+  row — the house, each device, and Export — has a **Show on Billing charts** switch beside its rate line.
+  Switch one off and that meter's rate line starts hidden on the Billing tab's day charts: it is still in
+  each chart's legend, struck through, and clicking its name there draws it. Every switch starts on, so the
+  charts are as they were until you choose. No other chart changes. The choice goes into the eras & colours
+  file, and a file made before it imports without changing yours.
 
 ## [2026.12.0] — 2026-12-01
 

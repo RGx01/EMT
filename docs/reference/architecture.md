@@ -77,9 +77,9 @@ How the coordinator came to be, and the figures as they stood then:
 | `tariff_agreements`, `tariff_prices` | The account's agreements as Octopus states them; their prices, for display. |
 | `deleted_ranges` | Tombstones over deleted spans, so nothing refills them unasked. |
 | `solar_yield` | The panels' yield each half-hour, from Home Assistant's statistics for the Site's yield sensor — read by Usage Stats alone, never consumption. |
-| `config_periods`, `meters`, `meter_channels` | The configuration over time: the site, billing day, timezone, supplier; the meters and their channels. |
+| `config_periods`, `meters`, `meter_channels` | The configuration over time: the site, billing day, timezone, supplier; the meters and their channels, each channel with its chart style (bar colour, rate line, and whether the line starts hidden on the Billing charts). |
 | `dispatch_slots`, `dispatch_history` | Intelligent Octopus Go's dispatches, as captured. |
-| `store_meta`, `kraken_state` | Small keyed state: `written_by`, `emt_schema`, the import audit, home eras, the EV's style, the Billing charts' rate lines option (`billing_rate_lines`), the carbon backfill's cursor and the half-hours it has stopped asking for (`carbon_unavailable`: empty from the Carbon Intensity API on three passes at least 12 hours apart, a week old or more; they keep no carbon, and a region change asks again); Octopus's account and discovery state. |
+| `store_meta`, `kraken_state` | Small keyed state: `written_by`, `emt_schema`, the import audit, home eras, the EV's style, the carbon backfill's cursor and the half-hours it has stopped asking for (`carbon_unavailable`: empty from the Carbon Intensity API on three passes at least 12 hours apart, a week old or more; they keep no carbon, and a region change asks again); Octopus's account and discovery state. |
 
 ## Checks that keep it this way
 
@@ -89,7 +89,7 @@ query budgets, reachability (`check_reachability.py`, whose headline the archite
 the GraphQL deprecation and field watch. A change that moves one of these updates its baseline in the
 same PR.
 
-**Reachability today: 10 of 1,658 definitions unreachable** (`check_reachability.py`). The suite
+**Reachability today: 10 of 1,657 definitions unreachable** (`check_reachability.py`). The suite
 asserts this line (`tests/test_b_design_figures.py`): a PR that adds or removes a definition updates it.
 The history of the figure is in the [architecture record](../history/design/EMT-v5_architecture.md) §4.
 

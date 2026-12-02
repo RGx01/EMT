@@ -394,6 +394,7 @@
   .col-note { font-size:11px; color:var(--muted); }
   .col-row label { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--muted); text-transform:none;
                    letter-spacing:normal; }
+  .col-row label.col-shown { gap:8px; margin-left:auto; }
 </style>
 {% endblock %}
 
@@ -448,13 +449,9 @@
       <h3 id="colours-title">🎨 Bar colours</h3>
       <button class="btn btn-secondary btn-sm" onclick="coloursClose()" aria-label="Close">✕</button>
     </div>
-    <div class="eras-sub">Each meter's bar colour and rate line, as on its Settings tab. The rate line's colour follows its bar.</div>
+    <div class="eras-sub">Each meter's bar colour and rate line, as on its Settings tab. The rate line's colour follows its bar.
+      A rate line switched off on the Billing charts stays in each day chart's legend: click its name there to draw it.</div>
     <div id="colours-list"></div>
-    <div class="col-row">
-      <div class="col-head">Billing charts</div>
-      <label><input type="checkbox" id="colours-rl-hidden"> Hide the rate lines until clicked in the legend</label>
-      <div class="col-note">Every rate line stays in each day chart's legend: click its name there to draw it.</div>
-    </div>
     <div class="era-error" id="colours-error"></div>
     <div style="margin-top:12px;display:flex;gap:8px;">
       <button class="btn btn-primary btn-sm" onclick="coloursSave()">Save</button>
@@ -1195,8 +1192,6 @@ document.addEventListener('keydown', function(e) {
 // colour, the default again, and the rate line solid or dashed. Saved together to /api/chart-styles,
 // without the engine restart a config save makes; the charts follow at once.
 var _colours = [], _coloursPalette = [], _coloursMix = 0.3, _coloursEdit = {};
-// The Billing day charts' rate lines, as loaded: 'shown' (the default) or 'hidden' until clicked in the legend
-var _coloursRateLines = 'shown';
 function _colRate(bar) {                // chart_style.rate_line_color
   var c = /^#[0-9a-f]{6}$/i.test(bar || '') ? bar : '#333333';
   var rgb = [1, 3, 5].map(function(i) { return parseInt(c.slice(i, i + 2), 16); });
@@ -1209,19 +1204,19 @@ function coloursOpen() {
   document.getElementById('colours-list').innerHTML = '<div class="eras-sub">Loading…</div>';
   fetch(apiUrl('/api/chart-styles')).then(function(r) { return r.json(); }).then(function(d) {
     _colours = d.styles || []; _coloursPalette = d.palette || []; _coloursMix = d.rate_mix || 0.3; _coloursEdit = {};
-    _coloursRateLines = d.billing_rate_lines === 'hidden' ? 'hidden' : 'shown';
-    document.getElementById('colours-rl-hidden').checked = _coloursRateLines === 'hidden';
     coloursRender();
   }).catch(function(e) {
     document.getElementById('colours-list').innerHTML = '<div class="era-error">Colours unavailable: ' + _eraEsc(e.message) + '</div>';
   });
 }
 function coloursClose() { document.getElementById('colours-backdrop').classList.remove('open'); }
-// a style as it stands with this modal's changes: {bar, chosen, dashed}
+// a style as it stands with this modal's changes: {bar, chosen, dashed, shown}. `shown`: its rate line
+// starts drawn on the Billing charts (3 Dec 2026); a meter the server says nothing of is shown.
 function _colNow(s) {
   var e = _coloursEdit[s.key] || {};
   var bar = 'bar' in e ? e.bar : (s.chosen ? s.bar : null);
-  return {bar: bar || s.def || s.bar, chosen: !!bar, dashed: 'dashed' in e ? e.dashed : s.dashed};
+  return {bar: bar || s.def || s.bar, chosen: !!bar, dashed: 'dashed' in e ? e.dashed : s.dashed,
+          shown: 'shown' in e ? e.shown : s.shown !== false};
 }
 function coloursRender() {
   var now = {};
@@ -1243,27 +1238,37 @@ function coloursRender() {
       '<div class="cs-row"><span class="col-note">Rate line</span>' + ['solid', 'dashed'].map(function(v) {
           return '<label><input type="radio" name="col-rl-' + k + '"' + ((v === 'dashed') === n.dashed ? ' checked' : '') +
             ' onchange="coloursSet(\'' + k + '\', \'dashed\', ' + (v === 'dashed') + ')"> ' + (v === 'solid' ? 'Solid' : 'Dashed') + '</label>';
-        }).join('') + '</div>' +
+        }).join('') + _colShownSwitch(s, n) + '</div>' +
       (same.length ? '<div class="col-note">Same colour as ' + same.join(', ') + ' — the charts will not tell them apart.</div>' : '') +
       '</div>';
   }).join('');
 }
+// The row's switch: its rate line drawn on the Billing day charts (on, the default), or hidden there —
+// still in each chart's legend, struck through, until clicked. Billing only: no other chart has rate lines.
+function _colShownSwitch(s, n) {
+  var k = _eraEsc(s.key);
+  return '<label class="emt-switch col-shown" title="Off: the line starts hidden on the Billing charts; click its name in a chart\u2019s legend to draw it.">' +
+    '<input type="checkbox" role="switch" aria-label="' + _eraEsc(s.label) + ' rate line on the Billing charts"' +
+    (n.shown ? ' checked' : '') + ' onchange="coloursSet(\'' + k + '\', \'shown\', this.checked)">' +
+    '<span class="emt-switch-track"><span class="emt-switch-thumb"></span></span>' +
+    '<span class="emt-switch-label">Show on Billing charts</span></label>';
+}
 function coloursSet(key, what, val) {
   var e = _coloursEdit[key] || (_coloursEdit[key] = {});
-  if (what === 'bar') e.bar = val ? String(val).toLowerCase() : null; else e.dashed = !!val;
+  if (what === 'bar') e.bar = val ? String(val).toLowerCase() : null;
+  else if (what === 'shown') e.shown = !!val;
+  else e.dashed = !!val;
   coloursRender();
 }
 function coloursSave() {
   var styles = _colours.filter(function(s) { return _coloursEdit[s.key]; }).map(function(s) {
     var n = _colNow(s);
-    return {key: s.key, bar_color: n.chosen ? n.bar : '', rate_line: n.dashed ? 'dashed' : 'solid'};
+    return {key: s.key, bar_color: n.chosen ? n.bar : '', rate_line: n.dashed ? 'dashed' : 'solid', shown: n.shown};
   });
   var err = document.getElementById('colours-error');
-  var rl = document.getElementById('colours-rl-hidden').checked ? 'hidden' : 'shown', body = {styles: styles};
-  if (rl !== _coloursRateLines) body.billing_rate_lines = rl;    // sent only when changed
-  if (!styles.length && !body.billing_rate_lines) { coloursClose(); return; }
+  if (!styles.length) { coloursClose(); return; }
   fetch(apiUrl('/api/chart-styles'), {method: 'POST', headers: {'Content-Type': 'application/json'},
-                                       body: JSON.stringify(body)})
+                                       body: JSON.stringify({styles: styles})})
     .then(function(r) { return r.json(); }).then(function(d) {
       if (!d.ok) throw new Error(d.error || 'Not saved');
       coloursClose();

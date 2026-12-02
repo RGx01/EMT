@@ -58,11 +58,11 @@ def build_meter_colors(blocks):
 
 
 def build_meter_styles(cfg: dict) -> dict:
-    """{meter: {"bar": colour, "rate": rate line colour, "dashed": bool}} for every meter that
-    draws: electricity_main (the main meter's import), each sub-meter, and
+    """{meter: {"bar": colour, "rate": rate line colour, "dashed": bool, "hidden": bool}} for every
+    meter that draws: electricity_main (the main meter's import), each sub-meter, and
     electricity_main_export. A channel's chosen style (chart_style.py) wins; unset, the bar is the
-    palette colour by position (`build_meter_colors_from_config`'s order) and the rate line is
-    dashed for export only."""
+    palette colour by position (`build_meter_colors_from_config`'s order), the rate line is
+    dashed for export only, and it is shown (`hidden`: it starts hidden on the Billing charts)."""
     palette = _palette_by_position(cfg)
     chans = {}
     for meter_id, meter_cfg in (cfg.get("meters") or {}).items():
@@ -78,19 +78,21 @@ def build_meter_styles(cfg: dict) -> dict:
         bar = _chart_style.clean_color(c.get("bar_color")) or default
         line = _chart_style.clean_rate_line(c.get("rate_line")) or (
             "dashed" if m == "electricity_main_export" else "solid")
-        out[m] = {"bar": bar, "rate": _chart_style.rate_line_color(bar), "dashed": line == "dashed"}
+        out[m] = {"bar": bar, "rate": _chart_style.rate_line_color(bar), "dashed": line == "dashed",
+                  "hidden": c.get("rate_hidden") is True}
     return out
 
 
 # BL-97 (1 Nov 2026): the EV an account with no EV device draws (`ev_dispatch` — Octopus's split of
 # the bill, or a completed dispatch where the bill has not said yet) has no meter, so no channel to
-# keep a style on: it is kept in the store's meta, `ev_style` {bar_color, rate_line}, chosen on its
+# keep a style on: it is kept in the store's meta, `ev_style` {bar_color, rate_line, rate_hidden}, chosen on its
 # own Settings tab. The config is stored as columns, which would drop a key of its own on the meter.
 EV_DISPATCH_COLOR = "#8b5cf6"
 
 
 def ev_dispatch_style(store) -> dict:
-    """{"bar", "rate", "dashed"} for `ev_dispatch`: the chosen style, else the purple it always had."""
+    """{"bar", "rate", "dashed", "hidden"} for `ev_dispatch`: the chosen style, else the purple it always
+    had, its rate line shown."""
     try:
         st = (store.get_meta("ev_style") if store is not None else None) or {}
     except Exception:
@@ -99,7 +101,8 @@ def ev_dispatch_style(store) -> dict:
         st = {}
     bar = _chart_style.clean_color(st.get("bar_color")) or EV_DISPATCH_COLOR
     line = _chart_style.clean_rate_line(st.get("rate_line")) or "solid"
-    return {"bar": bar, "rate": _chart_style.rate_line_color(bar), "dashed": line == "dashed"}
+    return {"bar": bar, "rate": _chart_style.rate_line_color(bar), "dashed": line == "dashed",
+            "hidden": st.get("rate_hidden") is True}
 
 
 def has_had_ev(store) -> bool:
@@ -760,7 +763,7 @@ def _is_capped_day(day, cap_from) -> bool:
     return bool(cap_from) and str(day) >= str(cap_from)
 
 
-def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, timezone_name, block_minutes=30, currency='£', ev_slot_map=None, bill_rounding=False, fallback_vat=0.05, ev_fold_meter=None, ev_label=None, store=None, rate_dashed=None, car="octopus"):
+def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, timezone_name, block_minutes=30, currency='£', ev_slot_map=None, bill_rounding=False, fallback_vat=0.05, ev_fold_meter=None, ev_label=None, store=None, rate_dashed=None, rate_hidden=None, car="octopus"):
     """Everything one day's billing chart shows, as DATA — no markup.
 
     Returns {"chart": ..., "panel": ...}. `chart` is exactly the JSON the pre-rendered
@@ -1235,6 +1238,10 @@ def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, 
             "nice_name":    nice_name,
             "is_export":    meter.endswith("_export"),
         }
+        # Its rate line starts hidden on the Billing chart, in the legend until clicked (Bar colours'
+        # switch, 3 Dec 2026). Only where chosen: a meter shown keeps the series as it was.
+        if (rate_hidden or {}).get(meter):
+            meters_data[meter]["rate_hidden"] = True
 
     chart_data = {
         "x_labels":      x_labels,
@@ -1307,6 +1314,7 @@ def billing_context(cfg, store, blocks, has_exc=None):
     meter_colors = ({m: st["bar"] for m, st in _styles.items()} if _styles
                     else build_meter_colors(blocks))
     meter_rate_dashed = {m: st["dashed"] for m, st in (_styles or {}).items()}
+    meter_rate_hidden = {m: True for m, st in (_styles or {}).items() if st["hidden"]}
 
     # Derived-EV split (display-only; BL-22): where no EV meter covers a half-hour, whatever
     # other devices there are (21 Nov 2026). Gives the Billing tab an "EV"
@@ -1332,6 +1340,8 @@ def billing_context(cfg, store, blocks, has_exc=None):
         _ev_st = ev_dispatch_style(store)          # BL-97: chosen on its Settings tab
         meter_colors["ev_dispatch"] = _ev_st["bar"]
         meter_rate_dashed["ev_dispatch"] = _ev_st["dashed"]
+        if _ev_st["hidden"]:
+            meter_rate_hidden["ev_dispatch"] = True
     # H6c: the EV line keeps its DEVICE-INDEX palette colour (the colour the physical meter
     # had before), synthetic or recorded — not the synthetic purple — so it stays distinct
     # from the blue house line (accessibility — see roadmap BL-29).
@@ -1366,6 +1376,7 @@ def billing_context(cfg, store, blocks, has_exc=None):
     _agile = _ab.agile_predicates(store) if _bill_rounding else {"import": None, "export": None}
 
     return {"meter_colors": meter_colors, "meter_rate_dashed": meter_rate_dashed,
+            "meter_rate_hidden": meter_rate_hidden,
             "ev_phys_id": _ev_phys_id,
             "ev_slot_map": _ev_slot_map, "ev_fold_devices": _ev_fold_devices,
             "ev_label": _ev_label, "ev_day_map": _ev_day_map,
