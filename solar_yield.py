@@ -12,7 +12,10 @@ and asking for them survives an EMT restart, an outage or a sensor added today w
   day before where the last pass ended: each hour split evenly between its half-hours and marked an
   estimate (`source = 'hour'`). A 5-minute figure replaces an estimate; an estimate never replaces a
   5-minute figure.
-- **The table follows the sensor**: a different sensor clears it and starts again.
+- **Each sensor's half-hours are kept apart** (the solar arrays design, 2 Dec 2026), each with its own
+  history mark, and `resolve` works out each array's from them when it is read: newest first, a 0 giving
+  way to an older sensor holding more, a history sensor's `use_until` honoured, a combined array with no
+  sensor of its own its arrays added up.
 
 Nothing here reads or writes a block: the yield is for Usage Stats to show, never consumption.
 """
@@ -21,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-HISTORY_KEY = "solar_yield_history"      # store_meta: {"sensor", "from", "through"}: how far the hours are in
+HISTORY_KEY = "solar_yield_history"      # store_meta: {sensor: {"from", "through"}}: how far each one's hours are in
 SHORT_TERM_DAYS = 10                      # HA's default for its 5-minute statistics
 CEILING_KWH = 50.0                        # a half-hour beyond this is not a home's panels
 UNITS = {"energy": "kWh"}                 # HA converts Wh / MWh to kWh for us
@@ -121,15 +124,10 @@ async def sync(ha, store, sensor, now=None, yield_fn=None) -> dict:
             res["reason"] = "no_ha"
             return res
         now = _naive(now or datetime.now(timezone.utc))
-        held = store.solar_yield_sensor_stored()
-        if held and held != sensor:
-            res["cleared"] = store.clear_solar_yield()
-            store.set_meta(HISTORY_KEY, None)
-            logger.info("solar yield: the Site's sensor changed — cleared %d half-hour(s)", res["cleared"])
         hi = half_hour_floor(now)
 
         # 5-minute statistics: from a little before the newest held, else the days HA keeps
-        last = store.solar_yield_latest("5minute")
+        last = store.solar_yield_latest("5minute", sensor)
         floor5 = half_hour_floor(now - timedelta(days=SHORT_TERM_DAYS))
         lo = max(floor5, datetime.fromisoformat(last) - timedelta(hours=1)) if last else floor5
         t = lo
@@ -148,15 +146,16 @@ async def sync(ha, store, sensor, now=None, yield_fn=None) -> dict:
         # last pass ended — so a stretch the 5-minute ones no longer reach (EMT off for a fortnight)
         # still comes back, as an estimate. Up to the last whole hour: an estimate never replaces a
         # 5-minute figure, so the hours the 5-minute ones cover cost nothing.
-        hist = store.get_meta(HISTORY_KEY) or {}
-        if not (isinstance(hist, dict) and hist.get("sensor") == sensor):
-            hist = {}
+        marks = store.get_meta(HISTORY_KEY) or {}
+        if not isinstance(marks, dict) or "sensor" in marks:      # none, or a pre-arrays mark not upgraded
+            marks = {}
+        hist = dict(marks.get(sensor) or {})
         end = hi.replace(minute=0)
         if hist.get("through"):
             t = datetime.fromisoformat(hist["through"]) - _DAY
         else:
             t = await _first_month(ha, sensor, now)
-            hist = {"sensor": sensor, "from": t.isoformat() if t else None}
+            hist = {"from": t.isoformat() if t else None}
         first_pass = not hist.get("through")
         while t is not None and t < end:
             u = min(end, t + timedelta(days=31))
@@ -175,13 +174,131 @@ async def sync(ha, store, sensor, now=None, yield_fn=None) -> dict:
                                "sensor (kWh) with a state_class of total or total_increasing", sensor)
             return res
         hist["through"] = end.isoformat()
-        store.set_meta(HISTORY_KEY, hist)
+        marks = store.get_meta(HISTORY_KEY) or {}             # afresh: another sensor's pass may have run
+        if not isinstance(marks, dict) or "sensor" in marks:
+            marks = {}
+        marks[sensor] = hist
+        store.set_meta(HISTORY_KEY, marks)
         if first_pass:
-            logger.info("solar yield: HA's hourly history for the Site's sensor — %d half-hour(s) from %s",
-                        res["hours"], (hist.get("from") or "none")[:10])
+            logger.info("solar yield: HA's hourly history for %s — %d half-hour(s) from %s",
+                        sensor, res["hours"], (hist.get("from") or "none")[:10])
         if res["refused"]:
             logger.info("solar yield: refused %s", res["refused"])
     except Exception as e:
         res["reason"] = "error"
         logger.warning("solar yield: sync failed: %s", e)
     return res
+
+
+# ── An array's yield, worked out on read (the solar arrays design, 2 Dec 2026) ─────────────────────
+def array_sensors(config: dict) -> dict:
+    """`{array id: [(entity_id, use_until or None)]}` — each array's yield sensors, newest first: its
+    primary, then its history sensors in their order. A primary's use_until is never set."""
+    out = {a["id"]: [] for a in config.get("arrays") or []}
+    for x in config.get("sensors") or []:
+        if x["kind"] == "yield" and x["array_id"] in out:
+            out[x["array_id"]].append((x["entity_id"], x.get("use_until") if x["role"] == "secondary" else None))
+    return out
+
+
+def pick(cands):
+    """One half-hour from an array's sensors, newest first: `cands` is `[(kwh, estimated)]`, a sensor
+    with nothing for the half-hour left out. The newest wins; a 0 gives way to an older sensor holding
+    more (a sensor HA knew before it was wired up reads 0). None when none holds it."""
+    first = None
+    for kwh, est in cands:
+        if first is None:
+            first = (kwh, est)
+        if kwh > 0:
+            return (kwh, est)
+    return first
+
+
+def resolve(config: dict, rows) -> dict:
+    """Every array's half-hours and the Site's, from each sensor's (`rows`: `(sensor, period_start, kwh,
+    estimated)`). Returns `{"arrays": {id: {ps: (kWh, kWh of it from HA's hours)}}, "site": {ps: the same}}`.
+
+    - An array with yield sensors: per half-hour, `pick` over them newest first, each history sensor
+      only before its `use_until`.
+    - A combined array (arrays inside it) with no yield sensor of its own: its arrays added up.
+    - The Site: its top-level arrays added up — a combined array counted once, as its own figure."""
+    by_sensor = {}
+    for sensor, ps, kwh, est in rows:
+        by_sensor.setdefault(sensor, {})[ps] = (float(kwh), bool(est))
+    sens = array_sensors(config)
+    arrays = config.get("arrays") or []
+    kids = {}
+    for a in arrays:
+        if a.get("parent_id") is not None:
+            kids.setdefault(a["parent_id"], []).append(a["id"])
+    out = {}
+    for a in arrays:                                  # the arrays with sensors of their own
+        mine = sens.get(a["id"]) or []
+        if not mine:
+            continue
+        held = {}
+        for ent, _until in mine:
+            for ps in by_sensor.get(ent) or {}:
+                held[ps] = True
+        got = {}
+        for ps in held:
+            v = pick([by_sensor[e][ps] for e, until in mine
+                      if ps in (by_sensor.get(e) or {}) and not (until and ps >= until)])
+            if v is not None:
+                got[ps] = (v[0], v[0] if v[1] else 0.0)
+        out[a["id"]] = got
+    for a in arrays:                                  # a combined array with none: its arrays added up
+        if a["id"] in out or a["id"] not in kids:
+            continue
+        got = {}
+        for k in kids[a["id"]]:
+            for ps, (kwh, est) in (out.get(k) or {}).items():
+                t = got.get(ps, (0.0, 0.0))
+                got[ps] = (t[0] + kwh, t[1] + est)
+        out[a["id"]] = got
+    site = {}
+    for a in arrays:
+        if a.get("parent_id") is not None:
+            continue
+        for ps, (kwh, est) in (out.get(a["id"]) or {}).items():
+            t = site.get(ps, (0.0, 0.0))
+            site[ps] = (t[0] + kwh, t[1] + est)
+    return {"arrays": out, "site": site}
+
+
+def sensor_use(config: dict, rows) -> dict:
+    """What each yield sensor gives its array, for Settings (the solar arrays design §3.5): `{entity:
+    {"used": [first, last, n] or None, "over": {"by": entity, "from": ps} or None}}` — the half-hours
+    `resolve` takes from it, and the first it holds that a newer sensor (or its use-until date) takes
+    over. Only arrays with more than one yield sensor are looked at; a lone sensor is used for all it holds."""
+    by_sensor = {}
+    for sensor, ps, kwh, est in rows:
+        by_sensor.setdefault(sensor, {})[ps] = float(kwh)
+    out = {}
+    for aid, mine in array_sensors(config).items():
+        if len(mine) < 2:
+            continue
+        info = {e: {"used": None, "over": None} for e, _u in mine}
+        held = sorted({ps for e, _u in mine for ps in (by_sensor.get(e) or {})})
+        for ps in held:
+            cands = [(e, by_sensor[e][ps]) for e, until in mine
+                     if ps in (by_sensor.get(e) or {}) and not (until and ps >= until)]
+            chosen = None
+            for e, kwh in cands:
+                if chosen is None:
+                    chosen = e
+                if kwh > 0:
+                    chosen = e
+                    break
+            if chosen is not None:
+                u = info[chosen]["used"]
+                info[chosen]["used"] = [ps, ps, 1] if u is None else [u[0], ps, u[2] + 1]
+            for e, until in mine:                     # held here, not chosen: taken over from here
+                if e == chosen or ps not in (by_sensor.get(e) or {}) or info[e]["over"] is not None:
+                    continue
+                if until and ps >= until:
+                    info[e]["over"] = {"by": None, "from": until}
+                elif chosen is not None:
+                    info[e]["over"] = {"by": chosen, "from": ps}
+        out.update(info)
+    return out

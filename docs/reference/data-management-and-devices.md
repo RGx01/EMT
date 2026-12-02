@@ -269,22 +269,37 @@ it. A size estimate warns over 10 MB.
 
 ## Solar yield
 
-[Solar yield design](../design/EMT-v5_solar_yield_design.md), 29 Nov 2026.
+[Solar yield design](../design/EMT-v5_solar_yield_design.md), 29 Nov 2026;
+[solar arrays design](../design/EMT-v5_solar_arrays_design.md), 2 Dec 2026.
 
-- **The Site's sensors.** `solar_yield_sensor` (a kWh total) and `pv_power_sensor` (live W/kW) are the
-  main meter's (`meters` columns); `BlockStore._pv_power_to_site` moves a device's PV sensor to the main
-  meter on every open, so a restored backup or an imported v4 database is moved too.
-- **`solar_yield`** holds a half-hour's kWh, its `source` and the `sensor` it came from; nothing that prices,
-  settles or splits reads it, so it is never consumption. `solar_yield.sync` fills it from HA's statistics
-  (asked in kWh): 5-minute ones to the half-hour (`engine._recorder_half_hours`' rule) from a little before
-  the newest held, else the ten days HA keeps; hourly ones over the whole history once per sensor, then from
-  a day before the last pass (`store_meta` `solar_yield_history`), each hour halved and marked `hour`. A
-  5-minute figure replaces an hour's; never the reverse. Another sensor clears the table.
+- **Arrays.** `solar_arrays` (name, `parent_id` — the combined array it sits in, one level only — position,
+  `show_power`) and `solar_sensors` (per array: one primary `yield` and one primary `power` sensor, and
+  `secondary` yield sensors for history, newest first by `position`, each with an optional `use_until`, naive
+  UTC, exclusive). An entity is on one array only, per kind. Never `meters`: the yield is not consumption.
+  Settings' **Solar arrays** card saves them through `/api/solar` (checked by `web/server.py`'s
+  `_solar_check`; a yield sensor taken off every array takes its half-hours with it).
+- **The upgrade** (`BlockStore._solar_to_arrays`, every open, a no-op once done): `solar_yield` keyed by the
+  half-hour alone is rebuilt keyed by sensor; with no array, the main meter's `solar_yield_sensor` and
+  `pv_power_sensor` (`_pv_power_to_site` moves a device's there first) become the array "Solar", the columns
+  are cleared, and `store_meta` `solar_yield_history` becomes a mark per sensor.
+- **`solar_yield`** holds each sensor's half-hours apart (`sensor`, `period_start`, kWh, `source`); nothing that
+  prices, settles or splits reads it. `solar_yield.sync` fills one sensor from HA's statistics (asked in kWh):
+  5-minute ones to the half-hour (`engine._recorder_half_hours`' rule) from a little before the newest held,
+  else the ten days HA keeps; hourly ones over the whole history once per sensor, then from a day before the
+  last pass, each hour halved and marked `hour`. A 5-minute figure replaces an hour's; never the reverse.
+- **An array's yield is worked out on read** (`solar_yield.resolve`): per half-hour, its yield sensors newest
+  first, the first holding it wins — a 0 gives way to an older sensor holding more — and a history sensor's
+  half-hours from its `use_until` are not used. A combined array with no yield sensor is its arrays added up;
+  with one, its own figure. The Site is its top-level arrays.
 - **When:** `engine.solar_yield_task`, once per process — after startup's writes settle
-  (`_hold_sweep_after_startup`), then 2½ minutes after each half-hour and within a minute of the sensor
-  changing; skipped while the tick is paused. A delete of blocks leaves the table.
-- **Readers:** `usage_view.day_stats` / `slot_stats` add `solar_kwh` and `solar_est_kwh` (None where none is
-  held) when the Site has a sensor (`page_meta` `has_solar`); `day_fingerprints`, `history_token` and the
-  change poll's token fold it in.
-- **Live Power:** the Site's PV dial sits on the first battery's card, else a Solar card of its own.
+  (`_hold_sweep_after_startup`), then each array's live sensor 2½ minutes after each half-hour, a sensor added
+  within a minute, and a history sensor once a day; skipped while the tick is paused. A delete of blocks
+  leaves the table.
+- **Readers:** `usage_view.day_stats` / `slot_stats` add `solar_kwh`, `solar_est_kwh` (the Site's) and `solar`
+  (`{array id: kWh}`) — None where none is held — and `solar_arrays` beside `has_solar`
+  (`usage_view._solar_meta`); `day_fingerprints`, `history_token` and the change poll's token fold the table in,
+  and `_config_token` the arrays and sensors (`solar_config_token`), so a reorder or a date redraws.
+- **Live Power** (`web/server.py` `_solar_dials`): a PV dial for each array whose **Show on Live Power** is
+  ticked, else the combined arrays'. One dial sits on the first battery's card, else a Solar card of its own;
+  more than one, a Solar card each, named for its array.
 

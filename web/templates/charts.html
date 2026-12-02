@@ -1676,6 +1676,7 @@ var barHasPostcode = false;
 // The Solar yield view (the solar yield design, 29 Nov 2026): shown with a yield sensor on the Site; kWh only,
 // so the metric chosen in the other views is kept aside while it is on and given back on the way out
 var barHasSolar = false, barSolarPrevMetric = null;
+var barSolarArrays = [];          // [{id, name, parent, combined, measured}] (the solar arrays design, 2 Dec 2026)
 var BAR_SOLAR_COLOR = '#f5b301';
 function barSolar() { return barShow === 'solar'; }
 function barSolarExport() { var cb = document.getElementById('bar-solar-exp'); return !!(cb && cb.checked); }
@@ -1843,6 +1844,7 @@ function _applyBarJson(json) {
   var co2Btn = document.getElementById('bar-co2-btn');
   barHasPostcode = !!json.has_postcode;
   barHasSolar = !!json.has_solar;
+  barSolarArrays = json.solar_arrays || [];
   var _sb = document.getElementById('bar-solar-btn');
   if (_sb) _sb.style.display = barHasSolar ? '' : 'none';
   if (co2Btn) co2Btn.style.display = json.has_postcode ? '' : 'none';
@@ -3515,12 +3517,47 @@ function barGetDatasets(labels, aggList, isHH) {
   return datasets;
 }
 
-// The Solar yield view's bars: the yield above the axis, and the grid export below it when asked for. A bar
-// with no yield held (before the sensor's history, or HA had none) is a gap, not a zero.
+// The Solar yield view's segments (the solar arrays design, 2 Dec 2026): each top-level array in order;
+// a combined array as its arrays stacked, and — where it has a sensor of its own — "rest of <name>", its
+// own figure less its arrays' (drawn as 0 where they come to more; whatever the difference, the user's to
+// judge: an array not set up shows here). One array alone is "Solar yield", as before arrays.
+function barSolEsc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+var BAR_SOLAR_SHADES = ['#f5b301', '#e07b00', '#ffd84d', '#c25e00', '#ffe9a8', '#9c4a00', '#f7c948', '#d99000'];
+function barSolarSegments() {
+  var arr = barSolarArrays || [], tops = arr.filter(function(a) { return a.parent == null; });
+  if (arr.length <= 1) return [{key: arr.length ? String(arr[0].id) : null, label: 'Solar yield', color: BAR_SOLAR_SHADES[0], site: true}];
+  var out = [], n = 0;
+  tops.forEach(function(t) {
+    var kids = arr.filter(function(a) { return a.parent === t.id; });
+    if (!kids.length) { out.push({key: String(t.id), label: t.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length]}); return; }
+    kids.forEach(function(k) {
+      out.push({key: String(k.id), label: k.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length], group: t.name});
+    });
+    if (t.measured) out.push({key: String(t.id), rest: kids.map(function(k) { return String(k.id); }),
+                              label: 'rest of ' + t.name, color: 'rgba(245,179,1,0.35)', group: t.name});
+  });
+  return out;
+}
+// A segment's kWh for one bar: null where nothing is held for it
+function barSolarSegValue(seg, a) {
+  if (seg.site) return a.solar_kwh == null ? null : a.solar_kwh;
+  var by = a.solar_by || {};
+  if (seg.rest) {
+    if (by[seg.key] == null) return null;
+    var kids = 0; seg.rest.forEach(function(k) { kids += by[k] || 0; });
+    return Math.max(0, by[seg.key] - kids);
+  }
+  return by[seg.key] == null ? null : by[seg.key];
+}
+
+// The Solar yield view's bars: the yield above the axis — each array stacked — and the grid export below it
+// when asked for. A bar with no yield held (before the sensor's history, or HA had none) is a gap, not a zero.
 function barSolarDatasets(aggList) {
-  var ds = [{label: 'Solar yield', _solar: true,
-             data: aggList.map(function(a) { return a.solar_kwh == null ? null : Math.round(a.solar_kwh * 1000) / 1000; }),
-             backgroundColor: BAR_SOLAR_COLOR, borderRadius: 0, stack: 'main'}];
+  var ds = barSolarSegments().map(function(seg) {
+    return {label: seg.label, _solar: true,
+            data: aggList.map(function(a) { var v = barSolarSegValue(seg, a); return v == null ? null : Math.round(v * 1000) / 1000; }),
+            backgroundColor: seg.color, borderRadius: 0, stack: 'main'};
+  });
   if (barSolarExport()) {
     ds.push({label: 'Export', data: aggList.map(function(a) { return -Math.round((a.exp_kwh || 0) * 1000) / 1000; }),
              backgroundColor: barExportColor, borderRadius: 3, stack: 'main'});
@@ -3528,40 +3565,60 @@ function barSolarDatasets(aggList) {
   return ds;
 }
 
-// The hover's lines under a Solar yield bar: what the panels made and the export, and how much of the yield is
-// HA's hours split in two (an estimate)
+// The hover's lines under a Solar yield bar: what the panels made and the export, each combined array's own
+// figure beside its arrays', and how much of the yield is HA's hours split in two (an estimate)
 function barSolarFoot(agg) {
   var y = agg.solar_kwh, out = '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n';
   out += 'Solar yield: ' + (y == null ? 'none held' : y.toFixed(3) + ' kWh') + '  Export: ' + (agg.exp_kwh || 0).toFixed(3) + ' kWh';
+  var arr = barSolarArrays || [], by = agg.solar_by || {};
+  arr.filter(function(a) { return a.combined; }).forEach(function(t) {
+    var kids = arr.filter(function(a) { return a.parent === t.id; }), sum = 0, any = false;
+    kids.forEach(function(k) { if (by[k.id] != null) { sum += by[k.id]; any = true; } });
+    if (by[t.id] == null && !any) return;
+    out += '\n' + t.name + ': ' + (by[t.id] == null ? '\u2014' : by[t.id].toFixed(3) + ' kWh') +
+      (t.measured ? '  its arrays: ' + sum.toFixed(3) + ' kWh' +
+        (by[t.id] != null && sum > by[t.id] + 0.0005 ? ' (more than it: rest drawn as 0)' : '') : ' (its arrays added up)');
+  });
   if (agg.solar_est_kwh > 0.0005) out += '\nFrom HA\u2019s hourly figures (each hour halved): ' + agg.solar_est_kwh.toFixed(3) + ' kWh';
   return out;
 }
 
 function barSolarLegend(el, dot) {
-  el.innerHTML += dot(BAR_SOLAR_COLOR, 'Solar yield');
+  barSolarSegments().forEach(function(seg) { el.innerHTML += dot(seg.color, barSolEsc(seg.label)); });
   if (barSolarExport()) el.innerHTML += dot(barExportColor, 'Export');
 }
 
-// The Solar yield view's table: each bar's yield, and its export when shown
+// The Solar yield view's table: each bar's yield — each array's, and the Site's where there is more than one —
+// and its export when shown
 function barSolarBuildTable(tbl, aggList, labels, pd) {
-  var exp = barSolarExport();
+  var exp = barSolarExport(), segs = barSolarSegments(), multi = !segs[0].site;
+  var th = function(color, text) {
+    return '<th><span class="bar-legend-dot" style="background:' + color + ';margin-right:5px;"></span>' + barSolEsc(text) + '</th>'; };
   var html = '<thead><tr><th style="cursor:pointer;user-select:none;" onclick="barToggleSort()" title="Click to change sort order">Period <span id="bar-sort-arrow">' +
-    (barSortDesc ? '\u2193' : '\u2191') + '</span></th><th><span class="bar-legend-dot" style="background:' + BAR_SOLAR_COLOR +
-    ';margin-right:5px;"></span>Solar yield</th>' +
-    (exp ? '<th><span class="bar-legend-dot" style="background:' + barExportColor + ';margin-right:5px;"></span>Export</th>' : '') + '</tr>';
-  var ty = 0, te = 0, any = false, body = '';
+    (barSortDesc ? '\u2193' : '\u2191') + '</span></th>' + (multi ? segs.map(function(sg) { return th(sg.color, sg.label); }).join('') : '') +
+    th(BAR_SOLAR_COLOR, 'Solar yield') + (exp ? th(barExportColor, 'Export') : '') + '</tr>';
+  var ty = 0, te = 0, any = false, body = '', tseg = segs.map(function() { return null; });
   var idx = labels.map(function(_, i) { return i; });
   if (barSortDesc) idx = idx.slice().reverse();
+  var r3 = function(v) { return Math.round(v * 1000) / 1000; };
   idx.forEach(function(i) {
-    var a = aggList[i], y = a.solar_kwh, e = Math.round((a.exp_kwh || 0) * 1000) / 1000;
-    if (y != null) { y = Math.round(y * 1000) / 1000; ty += y; any = true; }
+    var a = aggList[i], y = a.solar_kwh, e = r3(a.exp_kwh || 0);
+    if (y != null) { y = r3(y); ty += y; any = true; }
     te += e;
-    body += '<tr><td>' + barPeriodLabel(labels[i], i, pd) + '</td><td>' + (y == null ? '\u2014' : barFmt(y)) +
+    var cells = '';
+    if (multi) segs.forEach(function(sg, k) {
+      var v = barSolarSegValue(sg, a);
+      if (v != null) { v = r3(v); tseg[k] = (tseg[k] || 0) + v; }
+      cells += '<td>' + (v == null ? '\u2014' : barFmt(v)) + '</td>';
+    });
+    body += '<tr><td>' + barPeriodLabel(labels[i], i, pd) + '</td>' + cells + '<td>' + (y == null ? '\u2014' : barFmt(y)) +
       (a.solar_est_kwh > 0.0005 ? ' <span title="Part of it from HA\u2019s hourly figures, each hour halved" style="color:var(--muted);">\u2248</span>' : '') +
       '</td>' + (exp ? '<td>' + barFmt(-e) + '</td>' : '') + '</tr>';
   });
-  html += '<tr class="totals-row"><td style="font-weight:600;">Totals</td><td>' + (any ? barFmt(Math.round(ty * 1000) / 1000) : '\u2014') +
-    '</td>' + (exp ? '<td>' + barFmt(-Math.round(te * 1000) / 1000) + '</td>' : '') + '</tr></thead><tbody>' + body + '</tbody>';
+  html += '<tr class="totals-row"><td style="font-weight:600;">Totals</td>' +
+    (multi ? tseg.map(function(v) { return '<td>' + (v == null ? '\u2014' : barFmt(r3(v))) + '</td>'; }).join('') : '') +
+    '<td>' + (any ? barFmt(r3(ty)) : '\u2014') +
+    '</td>' + (exp ? '<td>' + barFmt(-r3(te)) + '</td>' : '') + '</tr></thead><tbody>' + body + '</tbody>';
   tbl.innerHTML = html;
 }
 
@@ -3588,6 +3645,10 @@ function barAggRows(filterFn) {
     if (row.solar_kwh != null) {
       result.solar_kwh = (result.solar_kwh || 0) + row.solar_kwh;
       result.solar_est_kwh = (result.solar_est_kwh || 0) + (row.solar_est_kwh || 0);
+    }
+    if (row.solar) {                    // each array's (the solar arrays design): summed by array id
+      var _sa = result.solar_by || (result.solar_by = {});
+      Object.keys(row.solar).forEach(function(k) { _sa[k] = (_sa[k] || 0) + row.solar[k]; });
     }
     // carbon_g: NULL-aware — only accumulate when data exists (post-2.3.0 blocks)
     if (row.carbon_g_net != null)   result.carbon_g_net   = (result.carbon_g_net   || 0) + row.carbon_g_net;

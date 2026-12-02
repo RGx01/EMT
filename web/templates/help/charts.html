@@ -116,8 +116,12 @@
   </ul>
   <h3>Solar yield</h3>
   <p>
-    With a <strong>Solar Yield Sensor</strong> on the Site (Settings), what your panels made: a bar a half-hour,
-    day, month or year, as in Devices. <strong>Export</strong> adds the grid export below the axis. EMT reads
+    With solar arrays on the Site (Settings → Site → <strong>Solar arrays</strong>), what your panels made: a bar
+    a half-hour, day, month or year, as in Devices, each array stacked in it. A combined array (an inverter
+    with arrays inside it) is drawn as its arrays and, where it has a sensor of its own, <strong>rest of</strong>
+    it — its own figure less its arrays' (0 where they come to more; the hover gives both). Where an array has
+    history sensors, each half-hour is from the newest one holding it, as Settings shows.
+    <strong>Export</strong> adds the grid export below the axis. EMT reads
     the sensor's history from Home Assistant's statistics: the last ten days or so to the half-hour, older
     days from HA's hourly figures with each hour split evenly between its half-hours — the hover says how much
     of a bar that is, and the table marks it ≈. A bar with nothing held (before the sensor, or where HA has

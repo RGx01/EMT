@@ -95,9 +95,10 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   `rate_hidden: true` on its series, and the page builds that line hidden — in the legend, drawn when
   clicked there. Absent on every other series. The figures are the same either way; a change moves the
   config fingerprint, so kept day rows are re-fetched.
-- `fields=stats` (at `day` or `block`): the Usage Stats rows. With a yield sensor on the Site (`has_solar`,
-  29 Nov 2026) each row also has `solar_kwh` and `solar_est_kwh` — the panels' yield and the part of it from HA's
-  hourly statistics — None where none is held ([data-management-and-devices.md](data-management-and-devices.md#solar-yield)).
+- `fields=stats` (at `day` or `block`): the Usage Stats rows. With solar arrays (`has_solar`, 29 Nov 2026;
+  arrays 2 Dec 2026) the payload lists `solar_arrays` and each row also has `solar_kwh` and `solar_est_kwh` — the
+  Site's yield and the part of it from HA's hourly statistics — and `solar`, each array's yield by its id; None
+  where none is held ([data-management-and-devices.md](data-management-and-devices.md#solar-yield)).
 - Capped: 31 days at `block`, 366 at `period` (`_ENERGY_MAX_DAYS`).
 - `/api/periods` lists the periods to choose from (`kind` = billing, month, quarter, year, live).
   With `include=net_cost`, each period's total is each local day's net to the penny, summed — except

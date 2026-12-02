@@ -86,8 +86,10 @@ DROP_COLUMNS = {
 # database never has one; its records arrive as v4's carried `bill_split_wait`, which the store
 # moves into it on open, and `bill_ask` / `split_ask`, dropped as runtime state the asking rebuilds.
 # `solar_yield` (the solar yield design, 29 Nov 2026) is v5's own too, and a v4 database never has one; the panels'
-# yield is synced from HA's statistics again after the import.
-DROP_TABLES = frozenset({"current_block", "current_reads", "reads", "octopus_ask", "solar_yield"})
+# yield is synced from HA's statistics again after the import. So are `solar_arrays` and `solar_sensors` (the solar
+# arrays design, 2 Dec 2026): v5's own, set on Settings after the import.
+DROP_TABLES = frozenset({"current_block", "current_reads", "reads", "octopus_ask", "solar_yield",
+                         "solar_arrays", "solar_sensors"})
 
 # Carried key by key, under KEYS below.
 KEYED_TABLES = ("store_meta", "kraken_state")
