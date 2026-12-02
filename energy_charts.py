@@ -744,6 +744,12 @@ def _day_segment_split(main_import, meters):
     return out
 
 
+# Below this an EV half-hour outside a dispatch is idle on the rate line: engine's
+# _BILL_SPLIT_EMT_MIN_KWH, "no evidence of a charge" (a test keeps the two equal; the chart
+# module does not import the engine at load).
+_EV_IDLE_KWH = 0.05
+
+
 def _is_capped_day(day, cap_from) -> bool:
     """Whether the 6-hour cap's rate-line rules apply to `day`. `cap_from` is
     engine._chart_cap_from's [[from_day, to_day | None]] — one per IOG-SMB agreement, to_day
@@ -1088,7 +1094,10 @@ def day_chart_data(day, day_blocks, meter_colors, *, cap_from, import_schedule, 
             # Let the slot fall through to the synthetic curve (off-peak baseline within cap,
             # held-peak on a genuine over_cap break, noon reset), matching every other surface.
             # Charging slots (real EV kWh) still keep the bar's rate, so line and bar agree.
-            if _keep and _capped_day and meter_kwh.get(_mid, [0.0] * slots)[hh] <= 1e-9:
+            # Idle is below the engine's "no evidence of a charge" floor, not just 0 kWh: a
+            # charger's register ticks while no car charges (a Zappi's 0.01 kWh step), and each
+            # tick spiked the line to the house's peak in a half-hour with no charge (#277).
+            if _keep and _capped_day and meter_kwh.get(_mid, [0.0] * slots)[hh] < _EV_IDLE_KWH:
                 _keep = False
             if _keep:
                 continue
