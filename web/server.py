@@ -2733,8 +2733,7 @@ def api_solar():
     try:
         return jsonify(_solar_view(store_access.store()))
     except Exception as e:
-        logger.exception("api_solar: %s", e)
-        return jsonify({"error": str(e)}), 500
+        return _error_reply(e)
 
 
 def _solar_check(body, tz):
@@ -2824,8 +2823,7 @@ def api_solar_save():
             logger.info("solar arrays: saved (%d array(s))", len(arrays))
         return jsonify(dict(_solar_view(store_access.store()), ok=True, dropped=dropped))
     except Exception as e:
-        logger.exception("api_solar_save: %s", e)
-        return jsonify({"error": str(e)}), 500
+        return _error_reply(e)
 
 
 @app.route("/api/entities")
