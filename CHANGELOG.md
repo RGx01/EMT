@@ -7,20 +7,26 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
-- **Solar arrays.** The Site's solar sensors are now arrays, on Settings → Site → **Solar arrays**: one for each
-  set of panels with its own yield sensor, and a **combined array** (an inverter, say) that holds arrays —
-  measured by its own sensor where it has one, else its arrays added up. Your yield sensor and PV power
-  sensor become an array called "Solar", with everything EMT holds for them kept.
-- **Usage Stats stacks the arrays** in each Solar yield bar. A combined array with a sensor of its own shows
-  its arrays and the rest of it; the hover gives its own figure beside its arrays', and the table has a
-  column for each array.
-- **History sensors for an array**, as a device has them: older sensors for its history, newest first. Where
-  they overlap, the newest wins, unless it reads 0 where an older one has a figure. Each shows the days it
-  holds, the days used, and where a newer sensor takes over. Reorder them, and give one still reporting after
-  it was replaced a **Use until** date. Change an array's sensor and EMT offers to keep the old one as
-  history. Nothing is fetched from Home Assistant again when you do.
-- **A PV dial for each array** on Live Power, where its **Show on Live Power** is ticked; with none ticked,
-  the combined array's.
+- **Solar inverters and their strings.** Settings → Site → **Solar** now holds your panels as inverters: each
+  with a name, a total yield sensor and a total PV power sensor where it has them, and a **string** for each set
+  of panels on it with sensors of its own. An inverter without a total sensor is its strings added up. Add as
+  many inverters as you have; the Site's yield is theirs added up. Your yield sensor and PV power sensor become
+  an inverter called "Solar", with everything EMT holds for them kept.
+- **Usage Stats stacks the strings** that have a yield sensor inside their inverter in each Solar yield bar,
+  with the rest of the inverter's own total on top; inverters stand side by side. An inverter whose strings
+  have no yield sensors shows its total alone. The hover gives each inverter's figure beside its strings', and
+  the table has a column for each.
+- **History sensors**, as a device has them, for an inverter's total and for each string: older sensors for
+  its history, newest first. Where they overlap, the newest wins, unless it reads 0 where an older one has a
+  figure. Each shows the days it holds, the days used, and where a newer sensor takes over. Reorder them, and
+  give one still reporting after it was replaced a **Use until** date. Change a sensor and EMT offers to keep
+  the old one as history. Nothing is fetched from Home Assistant again when you do.
+- **PV on Live Power follows the inverter.** Choose the **battery on each inverter**: its card's PV dial shows
+  that inverter's total, as the one PV dial did. With one inverter and one battery they go together without
+  asking. An inverter with no battery has a Solar card of its own, and one with two or more strings that
+  have PV power sensors has a card with a dial for each string.
+- **Deleting is a labelled Delete button**, asked in EMT's own dialog, and a save Settings refuses now says why
+  in the Solar card and keeps your changes, instead of looking saved and coming back on the next visit.
 
 ## [2026.12.1] — 2026-12-02
 

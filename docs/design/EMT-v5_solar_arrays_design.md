@@ -1,6 +1,7 @@
 # Solar arrays: more than one, and their history
 
-*Design — 2 Dec 2026, decided and built the same day. Builds on the solar yield design (29 Nov 2026,
+*Design — 2 Dec 2026, decided and built the same day; reworked as inverters and strings the same evening (§5,
+which overrides §3.1, §3.4–§3.6 where they differ). Builds on the solar yield design (29 Nov 2026,
 `docs/design/EMT-v5_solar_yield_design.md`), which gave the Site one yield sensor and one PV power sensor.*
 
 ## 1. Why
@@ -142,3 +143,50 @@ re-syncs anything HA still holds.
 
 Nothing. The device sensors design chose no dates on a device's sensors (§2 there); a solar history sensor has
 one because the yield is worked out on read, so a date moves nothing stored and can be changed back.
+
+## 5. Inverters and strings (2 Dec 2026, the same evening)
+
+Seen on staging, the user:
+
+> I think we need a hierarchy of inverters and arrays. so user labels an inverter and adds either a total pv
+> sensor and/or arrays of total yields. if there's more than 1 string in an inverter with a power sensor for
+> each it gets its own overview card. else the single pv sensor stays on the battery card. if there's no yield
+> sensors on the strings it should not use the arrays in usage stats. the x button to remove should be a
+> labelled Delete. currently it doesn't work.
+
+### 5.1 Decided (the user)
+
+- **Inverters, each with strings.** A top-level row is an inverter (labelled), a row under it a string. An
+  inverter has an optional total yield sensor (with history sensors) and an optional total PV power sensor;
+  a string the same, its own. **Several inverters**; the Site's yield is theirs added up. The tables stay
+  (§3.1, §3.2): `parent_id` already was the hierarchy, so a lone top-level array is an inverter with no strings
+  and a combined array an inverter with strings — **no upgrade step**.
+- **The battery on an inverter** (`solar_arrays.battery_meter`, on an inverter only): its Live Power card's PV
+  dial is that inverter's total. **With one inverter and one battery they go together without asking**,
+  worked out on read (`solar_yield.battery_links`), never stored, so adding a second inverter or battery
+  undoes it until one is chosen and nothing goes stale; `'none'` says no battery.
+- **Live Power** (`solar_yield.live_power_plan`; replaces §3.6 and the Live Power tick, whose column is no
+  longer read): an inverter's total is its own PV power sensor, else its strings' added up. Linked, the total
+  is the battery card's one PV dial — no extra dials squeezed onto a battery card. An inverter with **no
+  battery** has a Solar card of its own, one dial; one with **two or more string power sensors** has a Solar
+  card with a dial per string, linked or not. Asked whether the second inverter always gets a card of its own,
+  the user put the choice the other way: link a battery to an inverter; which is what this does.
+- **Usage Stats** (replaces §3.4's stacking): only strings **with a yield sensor** are stacked, under their
+  inverter, with "rest of" it where it has a total sensor; an inverter none of whose strings has one is its
+  total alone; inverters stand side by side (`usage_view._solar_meta` lists only what is drawn).
+- **Names once among their siblings** (§2 had one array name per Site): two inverters may each have an "East".
+- **Settings**: **Delete** buttons, labelled, for an inverter, a string and a history sensor; **Add string**
+  inside an inverter; **Add another inverter** at the bottom; a string can move to another inverter. EMT's own
+  dialog asks before a delete and before dropping a replaced sensor, never the browser's `confirm()`.
+
+### 5.2 "It didn't stick"
+
+The user deleted an array, pressed the card's Save, saw it gone, and found it back on the next visit. Every
+local attempt to reproduce it saved (a delete, a reload, a restart). What the card did on a **refused** save
+explains it: the server answered 400 with its reason, the page put the reason in the alert at the top of the
+page — out of view below the fold — and redrew the card from its own unsaved state, the array gone and the
+status cleared. It looked saved; the next visit read the server's. Plausible refusals on staging: two arrays
+with one name (§2's rule), or one sensor on two arrays. Now a refusal is said in the card's own status line, in
+the danger colour, and the card keeps the changes and its Save button; only a successful save redraws from what
+the server answers.
+

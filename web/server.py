@@ -1158,8 +1158,10 @@ def live_power_page():
                 break
     except Exception:
         has_sub_devices = False
-    if not has_sub_devices and _solar_dials():     # the arrays' PV dials (the solar arrays design)
-        has_sub_devices = True
+    if not has_sub_devices:                        # the inverters' PV dials (the solar arrays design)
+        _sp = _solar_plan(meters_cfg=cfg.get("meters") or {})
+        if _sp["battery"] or _sp["cards"]:
+            has_sub_devices = True
 
     # Mini opt-in offer: a Mini is present AND there's no cheaper live source
     # (no power_sensor entity, no BCD demand sensor). Cheap — no GraphQL here.
@@ -1245,23 +1247,32 @@ def live_power_page():
     )
 
 
-def _solar_dials(store=None) -> list:
-    """`[(array id, name, PV power sensor)]` for Live Power (the solar arrays design, 2 Dec 2026): each
-    array's whose **Show on Live Power** is ticked; where no array's is, the combined arrays' (with theirs
-    ticked). Never raises: none."""
+def _solar_batteries(meters_cfg) -> list:
+    """The battery devices still set up today, in the config's order: what an inverter can be linked to."""
+    from datetime import datetime as _dt_b
+    today = _dt_b.now().strftime("%Y-%m-%d")
+    out = []
+    for mid, m in (meters_cfg or {}).items():
+        meta = (m or {}).get("meta") or {}
+        if meta.get("sub_meter") and _is_meter_type(meta, mid, "battery") and not (
+                meta.get("retired_at") and meta["retired_at"] <= today):
+            out.append(mid)
+    return out
+
+
+def _solar_plan(store=None, meters_cfg=None) -> dict:
+    """Live Power's PV (the solar arrays design, inverters, 2 Dec 2026): solar_yield.live_power_plan over the
+    inverters and the batteries set up — `{"battery": {meter: [entities]}, "cards": [...]}`. Never raises:
+    nothing to show."""
+    import solar_yield as _sy
     try:
         cfg = (store or store_access.store()).solar_config()
-    except Exception:
-        return []
-    names = {a["id"]: a for a in cfg["arrays"]}
-    parents = {a["parent_id"] for a in cfg["arrays"] if a["parent_id"] is not None}
-    pv = [(x["array_id"], x["entity_id"]) for x in cfg["sensors"]
-          if x["kind"] == "power" and x["role"] == "primary" and x["array_id"] in names
-          and names[x["array_id"]]["show_power"]]
-    own = [(a, e) for a, e in pv if a not in parents]
-    pick = own or [(a, e) for a, e in pv if a in parents]
-    order = [a["id"] for a in cfg["arrays"]]
-    return [(a, names[a]["name"], e) for a, e in sorted(pick, key=lambda t: order.index(t[0]))]
+        if meters_cfg is None:
+            meters_cfg = (load_config() or {}).get("meters") or {}
+        return _sy.live_power_plan(cfg, _solar_batteries(meters_cfg))
+    except Exception as e:
+        logger.debug("solar plan: %s", e)
+        return {"battery": {}, "cards": []}
 
 
 def _is_meter_type(meta: dict, meter_id: str, expected_type: str) -> bool:
@@ -1315,20 +1326,31 @@ def _build_soc_response(soc_sensors, ha_client):
                 temp_c = _od_t.to_celsius(ha_client.get_state(info["temp_entity"]), _tu)
         except (ValueError, TypeError):
             pass
-        # PV / solar generation — always positive, auto unit, no invert.
-        try:
-            if ha_client and info.get("pv_entity"):
-                v = ha_client.get_state(info["pv_entity"])
-                if v not in (None, "unknown", "unavailable"):
+        # PV / solar generation — always positive, auto unit, no invert. An inverter's total can be its
+        # strings' added up (`pv_entities`, the solar arrays design, inverters): None until one reads.
+        def _pv(ents):
+            tot = None
+            for ent in ents or ():
+                try:
+                    v = ha_client.get_state(ent) if ha_client else None
+                    if v in (None, "unknown", "unavailable"):
+                        continue
                     unit = ""
                     try:
-                        unit = (ha_client.get_attributes(info["pv_entity"])
-                                or {}).get("unit_of_measurement", "")
+                        unit = (ha_client.get_attributes(ent) or {}).get("unit_of_measurement", "")
                     except Exception:
                         pass
-                    pv_kw = _eng_pc._power_value_to_kw(v, unit, None, False)
-        except (ValueError, TypeError):
-            pass
+                    kw = _eng_pc._power_value_to_kw(v, unit, None, False)
+                    if kw is not None:
+                        tot = (tot or 0.0) + kw
+                except (ValueError, TypeError):
+                    pass
+            return tot
+        if info.get("pv_entity"):
+            pv_kw = _pv(info.get("pv_entities") or [info["pv_entity"]])
+        pv_dials = None
+        if info.get("pv_dials"):
+            pv_dials = [{"label": d["label"], "kw": _pv(d["entities"])} for d in info["pv_dials"]]
         result[m_id] = {
             "label":        info.get("label", m_id),
             "type":         info.get("type", "battery"),
@@ -1341,6 +1363,7 @@ def _build_soc_response(soc_sensors, ha_client):
             "temp_c":       temp_c,
             "power_kw":     power_kw,
             "pv_kw":        pv_kw,
+            "pv_dials":     pv_dials,
         }
     return result
 
@@ -1433,8 +1456,8 @@ def api_power():
         _main_power_invert = False
         _main_power_unit = None
         soc_sensors = {}  # {meter_id: {soc, inverter_power}}
-        # the arrays' PV power sensors (the solar arrays design, 2 Dec 2026; the Site's one before)
-        dials = _solar_dials()
+        # the inverters' PV power sensors (the solar arrays design, inverters, 2 Dec 2026; the Site's one before)
+        solar_plan = _solar_plan(meters_cfg=meters_cfg)
         from datetime import datetime as _dt2
         _today = _dt2.now().strftime("%Y-%m-%d")
         for m_id, m_data in meters_cfg.items():
@@ -1486,29 +1509,22 @@ def api_power():
                         "type":         "heat_pump",
                     }
 
-        # One PV dial: on the first battery's card, as it was, else a Solar card of its own (a home with
-        # panels and no battery had nowhere to put it). More than one: a Solar card each, by the array's name.
-        site_pv = dials[0][2] if len(dials) == 1 else None
-        if len(dials) > 1:
-            for _aid, _name, _ent in dials:
-                soc_sensors["solar_%d" % _aid] = {"soc_entity": None, "power_entity": None, "pv_entity": _ent,
-                                                  "label": _name, "type": "solar"}
-        if site_pv:
-            _bat = next((k for k, v in soc_sensors.items() if v.get("type") == "battery"), None)
-            if _bat is None:
-                _bat = next((k for k, v in meters_cfg.items()
-                             if ((v or {}).get("meta") or {}).get("sub_meter")
-                             and _is_meter_type((v or {}).get("meta") or {}, k, "battery")
-                             and not (((v or {}).get("meta") or {}).get("retired_at") or "9999") <= _today), None)
-                if _bat is not None:
-                    _bm = (meters_cfg.get(_bat) or {}).get("meta") or {}
-                    soc_sensors[_bat] = {"soc_entity": None, "power_entity": None, "label": _bm.get("device") or _bat,
-                                         "type": "battery"}
-            if _bat is not None:
-                soc_sensors[_bat]["pv_entity"] = site_pv
-            else:
-                soc_sensors["solar"] = {"soc_entity": None, "power_entity": None, "pv_entity": site_pv,
-                                        "label": dials[0][1], "type": "solar"}
+        # The PV dials (the solar arrays design, inverters): a battery's card shows its inverter's total, one
+        # dial as before; an inverter with no battery, or with two or more string power sensors, has a Solar
+        # card of its own — a dial per string, or one for its total.
+        for _bat, _ents in solar_plan["battery"].items():
+            if _bat not in soc_sensors:
+                _bm = (meters_cfg.get(_bat) or {}).get("meta") or {}
+                soc_sensors[_bat] = {"soc_entity": None, "power_entity": None, "label": _bm.get("device") or _bat,
+                                     "type": "battery"}
+            soc_sensors[_bat]["pv_entity"] = _ents[0]
+            soc_sensors[_bat]["pv_entities"] = _ents
+        for _card in solar_plan["cards"]:
+            _d = _card["dials"]
+            soc_sensors["solar_%d" % _card["id"]] = {
+                "soc_entity": None, "power_entity": None, "label": _card["name"], "type": "solar",
+                "pv_entity": _d[0][1][0], "pv_entities": _d[0][1] if len(_d) == 1 else None,
+                "pv_dials": [{"label": n, "entities": e} for n, e in _d] if len(_d) > 1 else None}
 
         def sensor_kw(entity_id, invert=False, unit_override=None):
             if not entity_id or not _ha_client:
@@ -2725,7 +2741,18 @@ def _solar_view(store) -> dict:
                 d["over"] = ({"by": u["over"]["by"], "from": _solar_local_day(u["over"]["from"], tz)}
                              if u["over"] else None)
         sensors.append(d)
-    return {"arrays": cfg["arrays"], "sensors": sensors, "timezone": tz}
+    # the batteries an inverter can be linked to, and each inverter's link as Live Power reads it (an unset
+    # one follows the home's one battery when there is one inverter and one battery)
+    try:
+        meters_cfg = (load_config() or {}).get("meters") or {}
+    except Exception:
+        meters_cfg = {}
+    bats = _solar_batteries(meters_cfg)
+    links = _sy.battery_links(cfg, bats)
+    return {"arrays": cfg["arrays"], "sensors": sensors, "timezone": tz,
+            "batteries": [{"id": b, "name": ((meters_cfg.get(b) or {}).get("meta") or {}).get("device") or b}
+                          for b in bats],
+            "links": {str(k): v for k, v in links.items()}}
 
 
 @app.route("/api/solar", methods=["GET"])
@@ -2737,8 +2764,10 @@ def api_solar():
 
 
 def _solar_check(body, tz):
-    """`(arrays, sensors, error)` from the Solar section's save, checked: names, one level of combined
-    arrays, one entity per kind on one array only, a use-until date only on a history sensor."""
+    """`(arrays, sensors, error)` from the Solar section's save, checked: names (once among their siblings),
+    inverters and their strings one level deep, a battery only on an inverter, one entity per kind on one
+    array only, a use-until date only on a history sensor. Each refusal names what to change: the page shows it
+    in the Solar card and keeps the unsaved changes."""
     import re as _re
     arrays, sensors, keys = [], [], {}
     raw = body.get("arrays") if isinstance(body, dict) else None
@@ -2748,28 +2777,37 @@ def _solar_check(body, tz):
         name = str((a or {}).get("name") or "").strip()
         key = str((a or {}).get("key") or "")
         if not name or len(name) > _SOLAR_NAME_MAX:
-            return None, None, "every array needs a name of up to %d characters" % _SOLAR_NAME_MAX
+            return None, None, "every inverter and string needs a name of up to %d characters" % _SOLAR_NAME_MAX
         if not key or key in keys:
-            return None, None, "an array was sent twice"
+            return None, None, "an inverter or string was sent twice"
         keys[key] = a
-        arrays.append({"key": key, "name": name, "parent": a.get("parent") or None,
-                       "show_power": bool(a.get("show_power", True)),
+        bat = a.get("battery")
+        if bat is not None and not (isinstance(bat, str) and 0 < len(bat) <= 120):
+            return None, None, "%s's battery isn't a device" % name
+        arrays.append({"key": key, "name": name, "parent": a.get("parent") or None, "battery": bat or None,
                        "id": int(key[1:]) if key[:1] == "a" and key[1:].isdigit() else None})
-    names = [a["name"].lower() for a in arrays]
-    if len(set(names)) != len(names):
-        return None, None, "two arrays have the same name"
+    names = {}                                  # a name once among its siblings: two inverters may each have "East"
+    for a in arrays:
+        k = (a["parent"], a["name"].lower())
+        if k in names:
+            return None, None, ("two inverters are called %s" if a["parent"] is None
+                                else "%s has two strings called %%s" % keys[a["parent"]].get("name", "an inverter")) % a["name"]
+        names[k] = True
+    for a in arrays:
+        if a["parent"] and a["battery"]:
+            return None, None, "%s is a string: the battery goes on its inverter" % a["name"]
     for a in arrays:
         p = a["parent"]
         if p is None:
             continue
         if p not in keys or p == a["key"]:
-            return None, None, "%s sits in an array that isn't there" % a["name"]
+            return None, None, "%s is a string of an inverter that isn't there" % a["name"]
         if keys[p].get("parent"):
-            return None, None, "%s is inside an array that is itself inside one: one level only" % a["name"]
+            return None, None, "%s is a string of a string: strings go on an inverter" % a["name"]
     parents = {a["parent"] for a in arrays if a["parent"]}
     for a in arrays:
         if a["parent"] and a["key"] in parents:
-            return None, None, "%s holds arrays and sits inside one: one level only" % a["name"]
+            return None, None, "%s has strings and is a string itself: strings go on an inverter" % a["name"]
     order = {a["key"]: i for i, a in enumerate(arrays)}         # each parent before its arrays
     arrays.sort(key=lambda a: (order[a["parent"]] if a["parent"] else order[a["key"]], a["parent"] is not None,
                                order[a["key"]]))
@@ -2786,7 +2824,7 @@ def _solar_check(body, tz):
         if kind == "power" and role != "primary":
             return None, None, "a PV power sensor has no history sensors"
         if (kind, ent) in seen:
-            return None, None, "%s is on %s and %s: a sensor can be on one array only" % (
+            return None, None, "%s is on %s and %s: a sensor can be on one inverter or string only" % (
                 ent, keys[seen[(kind, ent)]]["name"], keys[arr]["name"])
         seen[(kind, ent)] = arr
         if role == "primary":

@@ -272,12 +272,16 @@ it. A size estimate warns over 10 MB.
 [Solar yield design](../design/EMT-v5_solar_yield_design.md), 29 Nov 2026;
 [solar arrays design](../design/EMT-v5_solar_arrays_design.md), 2 Dec 2026.
 
-- **Arrays.** `solar_arrays` (name, `parent_id` — the combined array it sits in, one level only — position,
-  `show_power`) and `solar_sensors` (per array: one primary `yield` and one primary `power` sensor, and
-  `secondary` yield sensors for history, newest first by `position`, each with an optional `use_until`, naive
-  UTC, exclusive). An entity is on one array only, per kind. Never `meters`: the yield is not consumption.
-  Settings' **Solar arrays** card saves them through `/api/solar` (checked by `web/server.py`'s
-  `_solar_check`; a yield sensor taken off every array takes its half-hours with it).
+- **Inverters and strings.** `solar_arrays`: a top-level row is an **inverter**, a row with `parent_id` a
+  **string** of it (one level only); name, position, and on an inverter `battery_meter` — the battery device
+  whose Live Power card shows its PV, `'none'`, or NULL (unset). `show_power` is no longer read.
+  `solar_sensors` (per inverter or string: one primary `yield` and one primary `power` sensor, and `secondary`
+  yield sensors for history, newest first by `position`, each with an optional `use_until`, naive UTC,
+  exclusive). An entity is on one inverter or string only, per kind. Never `meters`: the yield is not
+  consumption. Settings' **Solar** card saves them through `/api/solar`, checked by `web/server.py`'s
+  `_solar_check`: a name once among its siblings (two inverters may each have an "East"), strings one level
+  under an inverter, a battery only on an inverter. A yield sensor taken off every row takes its half-hours
+  with it. A refused save is said in the card, which keeps the changes; deleting asks in EMT's own dialog.
 - **The upgrade** (`BlockStore._solar_to_arrays`, every open, a no-op once done): `solar_yield` keyed by the
   half-hour alone is rebuilt keyed by sensor; with no array, the main meter's `solar_yield_sensor` and
   `pv_power_sensor` (`_pv_power_to_site` moves a device's there first) become the array "Solar", the columns
@@ -289,17 +293,22 @@ it. A size estimate warns over 10 MB.
   last pass, each hour halved and marked `hour`. A 5-minute figure replaces an hour's; never the reverse.
 - **An array's yield is worked out on read** (`solar_yield.resolve`): per half-hour, its yield sensors newest
   first, the first holding it wins — a 0 gives way to an older sensor holding more — and a history sensor's
-  half-hours from its `use_until` are not used. A combined array with no yield sensor is its arrays added up;
-  with one, its own figure. The Site is its top-level arrays.
+  half-hours from its `use_until` are not used. An inverter with no yield sensor is its strings added up;
+  with one, its own figure. The Site is its inverters.
 - **When:** `engine.solar_yield_task`, once per process — after startup's writes settle
   (`_hold_sweep_after_startup`), then each array's live sensor 2½ minutes after each half-hour, a sensor added
   within a minute, and a history sensor once a day; skipped while the tick is paused. A delete of blocks
   leaves the table.
 - **Readers:** `usage_view.day_stats` / `slot_stats` add `solar_kwh`, `solar_est_kwh` (the Site's) and `solar`
   (`{array id: kWh}`) — None where none is held — and `solar_arrays` beside `has_solar`
-  (`usage_view._solar_meta`); `day_fingerprints`, `history_token` and the change poll's token fold the table in,
+  (`usage_view._solar_meta`: each inverter with a figure, and under it only the strings with a yield sensor;
+  an inverter none of whose strings has one is `combined` False, drawn as its total alone); `day_fingerprints`, `history_token` and the change poll's token fold the table in,
   and `_config_token` the arrays and sensors (`solar_config_token`), so a reorder or a date redraws.
-- **Live Power** (`web/server.py` `_solar_dials`): a PV dial for each array whose **Show on Live Power** is
-  ticked, else the combined arrays'. One dial sits on the first battery's card, else a Solar card of its own;
-  more than one, a Solar card each, named for its array.
+- **Live Power** (`solar_yield.live_power_plan`, through `web/server.py` `_solar_plan`): an inverter's PV total
+  is its own power sensor, else its strings' added up (`_build_soc_response` sums `pv_entities`). Linked to a
+  battery (`solar_yield.battery_links`: its own choice; unset, the home's one battery when there is exactly one
+  inverter and one battery, worked out on read, never stored), the total is that battery card's PV dial. An
+  inverter with no battery has a Solar card of its own with one dial; one with two or more string power sensors
+  has a Solar card with a dial per string (`pv_dials`), linked or not. An inverter with no power sensor shows
+  nothing.
 

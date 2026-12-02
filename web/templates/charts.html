@@ -3517,10 +3517,12 @@ function barGetDatasets(labels, aggList, isHH) {
   return datasets;
 }
 
-// The Solar yield view's segments (the solar arrays design, 2 Dec 2026): each top-level array in order;
-// a combined array as its arrays stacked, and — where it has a sensor of its own — "rest of <name>", its
-// own figure less its arrays' (drawn as 0 where they come to more; whatever the difference, the user's to
-// judge: an array not set up shows here). One array alone is "Solar yield", as before arrays.
+// The Solar yield view's segments (the solar arrays design, 2 Dec 2026; inverters, the same day): each
+// inverter in order, side by side in the bar; an inverter with strings that have yield sensors as those strings
+// stacked, and — where it has a sensor of its own — "rest of <name>", its own figure less its strings' (drawn as
+// 0 where they come to more; whatever the difference, the user's to judge: a string with no sensor shows here).
+// The server lists only strings with a yield sensor, so an inverter with none is its total alone. One inverter
+// alone is "Solar yield", as before.
 function barSolEsc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
 var BAR_SOLAR_SHADES = ['#f5b301', '#e07b00', '#ffd84d', '#c25e00', '#ffe9a8', '#9c4a00', '#f7c948', '#d99000'];
 function barSolarSegments() {
@@ -3565,8 +3567,8 @@ function barSolarDatasets(aggList) {
   return ds;
 }
 
-// The hover's lines under a Solar yield bar: what the panels made and the export, each combined array's own
-// figure beside its arrays', and how much of the yield is HA's hours split in two (an estimate)
+// The hover's lines under a Solar yield bar: what the panels made and the export, each inverter's own
+// figure beside its strings', and how much of the yield is HA's hours split in two (an estimate)
 function barSolarFoot(agg) {
   var y = agg.solar_kwh, out = '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n';
   out += 'Solar yield: ' + (y == null ? 'none held' : y.toFixed(3) + ' kWh') + '  Export: ' + (agg.exp_kwh || 0).toFixed(3) + ' kWh';
@@ -3576,8 +3578,8 @@ function barSolarFoot(agg) {
     kids.forEach(function(k) { if (by[k.id] != null) { sum += by[k.id]; any = true; } });
     if (by[t.id] == null && !any) return;
     out += '\n' + t.name + ': ' + (by[t.id] == null ? '\u2014' : by[t.id].toFixed(3) + ' kWh') +
-      (t.measured ? '  its arrays: ' + sum.toFixed(3) + ' kWh' +
-        (by[t.id] != null && sum > by[t.id] + 0.0005 ? ' (more than it: rest drawn as 0)' : '') : ' (its arrays added up)');
+      (t.measured ? '  its strings: ' + sum.toFixed(3) + ' kWh' +
+        (by[t.id] != null && sum > by[t.id] + 0.0005 ? ' (more than it: rest drawn as 0)' : '') : ' (its strings added up)');
   });
   if (agg.solar_est_kwh > 0.0005) out += '\nFrom HA\u2019s hourly figures (each hour halved): ' + agg.solar_est_kwh.toFixed(3) + ' kWh';
   return out;
@@ -3588,7 +3590,7 @@ function barSolarLegend(el, dot) {
   if (barSolarExport()) el.innerHTML += dot(barExportColor, 'Export');
 }
 
-// The Solar yield view's table: each bar's yield — each array's, and the Site's where there is more than one —
+// The Solar yield view's table: each bar's yield — each inverter's and string's, and the Site's where there is more than one —
 // and its export when shown
 function barSolarBuildTable(tbl, aggList, labels, pd) {
   var exp = barSolarExport(), segs = barSolarSegments(), multi = !segs[0].site;

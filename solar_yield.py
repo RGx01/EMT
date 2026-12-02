@@ -302,3 +302,51 @@ def sensor_use(config: dict, rows) -> dict:
                     info[e]["over"] = {"by": chosen, "from": ps}
         out.update(info)
     return out
+
+
+def battery_links(config: dict, batteries) -> dict:
+    """`{inverter id: battery meter id or None}` — the battery each inverter's PV shows with on Live Power (the
+    solar arrays design, inverters). An inverter's own choice where it names a battery still set up; 'none' for
+    none; unset, the home's one battery when it has exactly one inverter and exactly one battery. Decided on
+    read, never stored: adding a second inverter or battery undoes it until one is chosen, and nothing goes stale."""
+    batteries = list(batteries or [])
+    tops = [a for a in config.get("arrays") or [] if a.get("parent_id") is None]
+    out = {}
+    for a in tops:
+        b = a.get("battery_meter")
+        if b == "none":
+            out[a["id"]] = None
+        elif b:
+            out[a["id"]] = b if b in batteries else None
+        else:
+            out[a["id"]] = batteries[0] if (len(tops) == 1 and len(batteries) == 1) else None
+    return out
+
+
+def live_power_plan(config: dict, batteries) -> dict:
+    """Where Live Power shows the panels' power (the solar arrays design, inverters, 2 Dec 2026):
+    `{"battery": {battery meter id: [PV power entities, summed]}, "cards": [{"id", "name", "dials":
+    [(label, [entities, summed])]}]}`.
+
+    - An inverter's total is its own PV power sensor, else its strings' added up.
+    - Linked to a battery: the total is that battery card's PV dial; with 2+ string power sensors the
+      inverter also has a card of its own, a dial per string.
+    - Not linked: a card of its own — a dial per string with 2+ string power sensors, else one for the total.
+    An inverter with no power sensor at all shows nothing."""
+    arrays = config.get("arrays") or []
+    power = {x["array_id"]: x["entity_id"] for x in config.get("sensors") or []
+             if x["kind"] == "power" and x["role"] == "primary"}
+    links = battery_links(config, batteries)
+    out = {"battery": {}, "cards": []}
+    for inv in (a for a in arrays if a.get("parent_id") is None):
+        strings = [(s["name"], power[s["id"]]) for s in arrays
+                   if s.get("parent_id") == inv["id"] and s["id"] in power]
+        total = [power[inv["id"]]] if inv["id"] in power else [e for _n, e in strings]
+        bat = links.get(inv["id"])
+        if bat and total:
+            out["battery"].setdefault(bat, []).extend(total)
+        if len(strings) >= 2:
+            out["cards"].append({"id": inv["id"], "name": inv["name"], "dials": [(n, [e]) for n, e in strings]})
+        elif not bat and total:
+            out["cards"].append({"id": inv["id"], "name": inv["name"], "dials": [("PV", total)]})
+    return out
