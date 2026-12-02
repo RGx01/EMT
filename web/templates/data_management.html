@@ -334,6 +334,9 @@ function themePlanHtml(p) {
   } else h += '<p>Colours: nothing in the file matches a meter here.</p>';
   if (p.skipped.length) h += '<p style="color:var(--muted);">Not here, so not used: ' + p.skipped.map(_hEsc).join(', ') + '.</p>';
   if (p.kept.length) h += '<p style="color:var(--muted);">Keep their own colours: ' + p.kept.map(_hEsc).join(', ') + '.</p>';
+  // the Billing charts' rate lines (2 Dec 2026): absent from a file made before it, which leaves yours
+  if (p.billing_rate_lines === 'hidden') h += '<p>Billing charts: rate lines hidden until clicked in the legend.</p>';
+  else if (p.billing_rate_lines === 'shown') h += '<p>Billing charts: rate lines drawn.</p>';
   return h;
 }
 async function themeImport(f) {

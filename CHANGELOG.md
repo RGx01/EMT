@@ -5,6 +5,15 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **Rate lines can wait to be asked for on the Billing charts.** Charts → ⚙︎ → Bar colours has a new tick
+  box, **Hide the rate lines until clicked in the legend**. With it ticked, each day chart on the Billing tab
+  draws the bars alone; every rate line is still in the chart's legend, struck through, and clicking its name
+  there draws it. Left unticked, which is how every install starts, the charts are as they were. No other
+  chart changes. The choice goes into the eras & colours file, and a file made before it imports without
+  changing yours.
+
 ## [2026.12.0] — 2026-12-01
 
 The first release of EMT. It follows the public beta, `2026.11.0b1` to `2026.11.0b33` from this repository and
