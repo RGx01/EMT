@@ -7,11 +7,11 @@ devices, and reconciles against the supplier's settled figures.
 
 ## Where we are
 
-**v4 is at 4.5.25** (repo `RGx01/energy-meter-tracker-addon`, recreated 10 Nov 2026 as one commit of 4.5.25's
+**v4 ended at 4.5.26** (repo `RGx01/energy-meter-tracker-addon`, recreated 10 Nov 2026 as one commit of 4.5.25's
 runtime files; its history, issues, PRs and tests are the private `RGx01/energy-meter-tracker-addon-archive`,
 local clone `~/code/energy-meter-tracker-addon-archive`, where a v4 `#NNN` is). 4.5.14 was the last feature
-release; since then it accepts **critical fixes only** — data loss, crash-on-start, or a pricing
-error. 4.5.15 shipped #473 (device cost from raw `imp_kwh` instead of the grid-clipped
+release; after it, v4 took **critical fixes only** — data loss, crash-on-start, or a pricing
+error — until 4.5.26 ended its support. 4.5.15 shipped #473 (device cost from raw `imp_kwh` instead of the grid-clipped
 `imp_kwh_grid`, with a heal) and #475 (a settled kWh re-banding an unpriced block). 4.5.16 shipped
 #481 (Octopus relabelled the device-breakdown buckets; with a heal). 4.5.17 (1 Oct 2026) shipped the
 0% VAT backdating fix with a heal; its learner undid the heal, so 4.5.18 (same day) fixes the
@@ -29,7 +29,9 @@ house, and corrected it days later), for up to 28 days, and re-fetches the ones 
 bill, silently — no heal, so the floor does not move. 4.5.25 (4 Nov 2026, v4 #523) is v5's #53 ported back:
 `_current_agreement` takes the agreement in force now, never a zero-length blip — a blip after an IOG-SMB fixed read
 the account as on Agile, stopping the bill passes and taking the blip's standing charge — no heal, so the floor does
-not move. The EV_BOOST band is still expected.
+not move. 4.5.26 (30 Nov 2026, the farewell, dated 1 Dec) ends v4's support: a banner on every page with no Dismiss
+button opens the steps to move to EMT, the readme says the same, and `stage: deprecated` labels it in the add-on
+store (installs still update) — no heal, so the floor does not move. The EV_BOOST band is still expected.
 
 **4.5.23 is the v5 import floor** (raised 12 Oct 2026). It carries a heal, and the rule is that a fix adding a heal
 raises the floor EMT will import from. A below-floor database must be **refused** with the way on — update v4
@@ -39,7 +41,7 @@ the floor is what makes that safe — so a v4 fix is ported as its forward fix o
 **The work now is v5**, in this repo (`RGx01/EMT`, public). It was seeded from v4 4.5.14 and
 deconstructed in the open; the forward fixes from 4.5.15 (#473, #475) and 4.5.16 (#481) were
 ported afterwards, and 4.5.17–4.5.19's VAT forward fixes with them, 4.5.20's gap-fill fix, 4.5.21's four, 4.5.22's VAT resync (as forward code: it waits on Octopus, so the floor alone cannot guarantee it ran; removed in engine step 2d-3, 23 Oct 2026 — a v4 backup from before 13 Oct is opened in v4 first, import spec v26), 4.5.23's hold-back, 4.5.24's stitch cache (EMT-archive #209, found here first), and 4.5.25's current agreement (#53, found here first: the
-fix went v5 → v4). **Each new v4 release:** port its forward fixes, not its heal, and raise the
+fix went v5 → v4). **Should v4 ever ship again:** port its forward fixes, not its heal, and raise the
 floor if it carries a heal (`v4import/gate.py` `FLOOR_VERSION`, the import spec, `docs/reference/v4-import-and-first-run.md`,
 README, BETA.md, the v4-import issue form, this file — `git grep 4.5.23` finds them).
 The deconstruction (steps 1–7, workstreams A–E) is done; its record is `docs/history/design/` and
@@ -57,7 +59,7 @@ archive clone to the public v4 repository.
 the first release was **2026.12.0, on 1 December 2026**, and from it `main` takes releases only. Betas
 ship from `RGx01/EMT_beta` (local clone `~/code/EMT_beta`: this repo's `dev` plus two commits — slug
 `emt_beta`, port 8090, its update notice reading its own releases), versioned, tagged and released there
-from `2026.11.0b34` (24 Nov 2026), each a full release marked Latest; the next is `2026.12.1b1`. The slug is `emt`, the direct port 8098.
+from `2026.11.0b34` (24 Nov 2026), each a full release marked Latest; the next is `2026.12.2b1`. The slug is `emt`, the direct port 8098.
 Releasing: `docs/DEVELOPMENT.md`. EMT's own backups must restore forward from revision 5
 (`EMT_SCHEMA_RELEASED`).
 

@@ -179,7 +179,8 @@ class TheImport(unittest.TestCase):
         p = cz.parse({"format": "emt-customisations", "version": 1,
                       "styles": [{"role": "house", "bar_color": "red\"><script>", "rate_line": "dotted"},
                                  {"role": "ev", "bar_color": "#ABCDEF"}]})
-        self.assertEqual(p["styles"], [{"role": "ev", "label": "ev", "bar_color": "#abcdef", "rate_line": None}])
+        self.assertEqual(p["styles"], [{"role": "ev", "label": "ev", "bar_color": "#abcdef", "rate_line": None,
+                                        "rate_shown": None}])
 
 
 class TheRoutes(unittest.TestCase):

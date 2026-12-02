@@ -5,6 +5,31 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2026.12.1] — 2026-12-02
+
+- **A click on the carbon heatmaps no longer opens the half-hour's pricing.** On gCO₂ and gCO₂/kWh it
+  showed the cost, rate and export, and nothing about carbon. Now, on every Charts heatmap, a click or tap
+  picks the cell: it is outlined, and its details show (on kWh the import and export, on gCO₂ the grid's
+  intensity too). A day's total gives the day's import and export.
+- **On a phone, touch and hold a heatmap cell, then slide** to read each half-hour without scrolling, as
+  in EMT-Lite. The details sit just under the times, and Android phones give a tick of vibration on each new
+  cell.
+- **Estimates are hatched on the kWh heatmap.** With Octopus, a half-hour whose import or export is not
+  final yet is hatched amber while it waits to settle, and red once it needs a look. A click on one, or on a
+  missing half-hour, opens its pricing and the way to Data Management, and a day with any of them offers the
+  day there. Elsewhere a click no longer opens the pricing; a right click still does.
+- **The EV rate line no longer jumps to peak while the car is unplugged** (#277). On an Intelligent
+  Octopus Go day the EV line sits at the off-peak rate outside a dispatch, but a charger's meter that
+  ticks with no car charging (a Zappi's 0.01 kWh step) lifted it to the peak rate for that half-hour, at
+  scattered times. A half-hour now counts as a charge on the line from 0.05 kWh, the floor EMT already
+  uses for "no evidence of a charge". The bars and costs are unchanged.
+- **Rate lines can wait to be asked for on the Billing charts.** In Charts → ⚙︎ → Bar colours, each meter's
+  row — the house, each device, and Export — has a **Show on Billing charts** switch beside its rate line.
+  Switch one off and that meter's rate line starts hidden on the Billing tab's day charts: it is still in
+  each chart's legend, struck through, and clicking its name there draws it. Every switch starts on, so the
+  charts are as they were until you choose. No other chart changes. The choice goes into the eras & colours
+  file, and a file made before it imports without changing yours.
+
 ## [2026.12.0] — 2026-12-01
 
 The first release of EMT. It follows the public beta, `2026.11.0b1` to `2026.11.0b33` from this repository and

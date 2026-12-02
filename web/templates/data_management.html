@@ -329,7 +329,8 @@ function themePlanHtml(p) {
     h += '<p style="margin-bottom:4px;">Colours:</p><ul style="margin:0 0 8px 18px;padding:0;">' + p.styles.map(function (s) {
       return '<li><span style="display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:middle;margin-right:6px;background:' +
              _hEsc(s.bar_color || 'transparent') + ';"></span>' + _hEsc(s.to) + (s.from !== s.to ? ' ← ' + _hEsc(s.from) : '') +
-             (s.rate_line ? ' · ' + _hEsc(s.rate_line) + ' rate line' : '') + '</li>';
+             (s.rate_line ? ' · ' + _hEsc(s.rate_line) + ' rate line' : '') +
+             (s.rate_shown === false ? ', hidden on the Billing charts until clicked' : '') + '</li>';
     }).join('') + '</ul>';
   } else h += '<p>Colours: nothing in the file matches a meter here.</p>';
   if (p.skipped.length) h += '<p style="color:var(--muted);">Not here, so not used: ' + p.skipped.map(_hEsc).join(', ') + '.</p>';

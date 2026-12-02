@@ -271,6 +271,15 @@ window.EMTBilling = (function () {
     var i = it.raw.x;
     return 'Total import: ' + total[i].toFixed(3) + ' kWh' + hoverCost(d.currency, (d.ti_cost || [])[i]);
   }
+  // A meter's rate line. With its switch off in Bar colours (`rate_hidden` on the meter's series, 3 Dec
+  // 2026) it starts hidden: still in the legend, struck through, and a click there draws it (Chart.js's
+  // own legend toggle). Unset — every meter before it — it is drawn, as it always was.
+  function rateDataset(m) {
+    return {type: 'line', label: m.nice_name + ' rate', yAxisID: 'y2', stepped: 'before',
+      data: m.rate_x.map(function (x, j) { return {x: x, y: m.rate[j]}; }), borderColor: m.line_color, borderWidth: 2,
+      borderDash: m.rate_dashed ? [6, 4] : [], pointRadius: 0, pointHitRadius: 0, fill: false, _meter: m, _rate: true, order: 1,
+      hidden: m.rate_hidden === true};
+  }
   function buildChart(day) {
     var row = state.cur && state.cur.dayRows[day], el = state.section && state.section.querySelector('[data-day="' + day + '"] .chart-container');
     if (!row || !el || state.charts[day]) return;
@@ -286,9 +295,7 @@ window.EMTBilling = (function () {
            yAxisID: 'y', stack: 'kwh', _meter: m, order: 2}
         : {type: 'bar', label: m.nice_name, data: m.y.map(function (v, i) { return {x: i, y: v}; }),
            backgroundColor: m.bar_color, barPercentage: 0.7, categoryPercentage: 1, yAxisID: 'y', stack: 'kwh', _meter: m, order: 2});
-      if (m.has_rate) ds.push({type: 'line', label: m.nice_name + ' rate', yAxisID: 'y2', stepped: 'before',
-        data: m.rate_x.map(function (x, j) { return {x: x, y: m.rate[j]}; }), borderColor: m.line_color, borderWidth: 2,
-        borderDash: m.rate_dashed ? [6, 4] : [], pointRadius: 0, pointHitRadius: 0, fill: false, _meter: m, _rate: true, order: 1});
+      if (m.has_rate) ds.push(rateDataset(m));
     });
     // A label every half-hour at full width (the page's tickStep); thinned so rotated
     // labels never overlap on a narrow chart (the page's mobile skip, by width here).
