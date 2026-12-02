@@ -69,7 +69,8 @@ class TheHealthByMonth(unittest.TestCase):
                   "2026-10-02T08:00:00": {"bill": "overdue", "flags": []}}
         with mock.patch.object(server.store_access, "store", lambda: st), \
              mock.patch.object(server, "_settle_views", lambda e: ["bill"]), \
-             mock.patch.object(server, "_settlement_states", lambda s, a, b: states), \
+             mock.patch.object(server, "_settlement_states",       # a span's own, as the real one
+                               lambda s, a, b: {k: v for k, v in states.items() if a <= k < b}), \
              mock.patch.object(server, "_config_timezone", lambda: "UTC"), \
              mock.patch.object(server, "_missing_half_hours",
                                lambda s, tz: {"half_hours": 3, "gaps": 1, "newest": None,

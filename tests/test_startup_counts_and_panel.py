@@ -102,9 +102,15 @@ class ThePasses(_Base):
         with mock.patch.object(self.server, "_settlement_states", states), \
              mock.patch.object(self.server, "_HEALTH_PASS_PAUSE_S", 0):
             self.count()
-        # 2025-03 .. 2026-10 is 20 months: seven passes, the first 2025-03 .. 2025-06
-        self.assertEqual(len(spans), 7)
+        # 2025-03 to this month, three months a pass, each starting where the last ended: the first
+        # 2025-03 .. 2025-06. Counted from today, so the test does not move with the calendar (2 Dec
+        # 2026: it asserted seven passes, true only until December added an eighth).
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        months = (now.year - 2025) * 12 + now.month - 3 + 1
+        self.assertEqual(len(spans), -(-months // 3))
         self.assertEqual((spans[0][0][:7], spans[0][1][:7]), ("2025-03", "2025-06"))
+        self.assertTrue(all(a[1] == b[0] for a, b in zip(spans, spans[1:])))
 
 
 class ThePanel(unittest.TestCase):
