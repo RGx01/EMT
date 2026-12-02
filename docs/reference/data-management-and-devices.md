@@ -101,12 +101,13 @@ the page). `customisations.py`; routes `GET /api/customisations[?backup=<zip>]` 
 - **What it holds** (`format: "emt-customisations"`, `version: 1`): the eras (`home_eras`, the store's
   meta) and a style per meter that draws — the house (the main meter's import), its export, each
   device's import, and the EV without a device (`ev_style`) where the account has had one — each
-  `{role, label, bar_color, rate_line}`, the colour **as drawn** (chosen, else the palette's by
-  position), so a theme looks the same wherever it lands. No MPAN, account or meter id. And
-  `billing_rate_lines`, `shown` or `hidden` (2 Dec 2026): the Billing day charts' rate lines drawn, or
-  in the legend only until clicked — the Charts page's Bar colours option, kept in the store's meta
-  (`chart_style.billing_rate_lines`; unset is `shown`). The key is optional: a file made before it has
-  none, and importing one leaves the option as it is; an older EMT ignores the key, so `version` stays 1.
+  `{role, label, bar_color, rate_line, rate_shown}`, the colour **as drawn** (chosen, else the palette's
+  by position), so a theme looks the same wherever it lands. No MPAN, account or meter id. `rate_shown`
+  (3 Dec 2026) is whether that meter's rate line starts drawn on the Billing day charts or hidden until
+  clicked in the legend — Bar colours' switch, `meter_channels.rate_hidden` (`ev_style.rate_hidden` for
+  the EV). It is optional: a style without it imports and leaves the meter's choice as it is; an older EMT
+  ignores the key, so `version` stays 1. A file carrying `billing_rate_lines` — one switch for every
+  line, on `dev` for a day and never released — imports with that key ignored.
 - **Roles, not ids.** `house`, `export`, and each device's `meter_roles.role` (its `meter_type`, else a
   guess from its id); the EV without a device is `ev`. Two of a role pair in config order: the file's
   first battery to the first battery here. A style with nothing to land on is reported *not used*; a
@@ -115,8 +116,7 @@ the page). `customisations.py`; routes `GET /api/customisations[?backup=<zip>]` 
   as a delete on the eras modal does). A file with no `eras` key leaves them; an empty list clears them.
 - **Preview first.** The import posts the file without `apply` and shows what replaces what; *Import*
   posts it again with `apply`, written on the engine thread (`chart_style.apply_styles` for the
-  channels of the current config period, `ev_style` for the car, `billing_rate_lines` where the file
-  has it), with no engine restart. A file that
+  channels of the current config period, `ev_style` for the car), with no engine restart. A file that
   is not one, from a newer EMT, or with an era that cannot be kept is refused (400) before anything is
   written.
 - **Not in the file:** Usage Stats' view — period, metric, series pickers, Running total's mode and
