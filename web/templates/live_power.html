@@ -2697,18 +2697,26 @@ function buildSocCard(meterId, info) {
       '</div>';
   }
 
-  // Small PV / solar dial — the Site's PV sensor, on the battery's card or a Solar card of its own.
-  var pvGauge = '';
-  if ((isBatt || isSolar) && info.pv_entity) {
-    pvGauge =
-      '<div class="dev-gauge" id="pv-gauge-' + meterId + '">' +
-        '<div class="dev-gauge-label">☀️ PV</div>' +
+  // Small PV / solar dial — an inverter's total, on its battery's card or a Solar card of its own; an inverter
+  // with two or more string power sensors has a Solar card with a dial per string (the solar arrays design,
+  // inverters, 2 Dec 2026).
+  var pvDial = function(id, label) {
+    return '<div class="dev-gauge" id="pv-gauge-' + id + '">' +
+        '<div class="dev-gauge-label">☀️ ' + label + '</div>' +
         '<div class="pv-gauge-wrap"><svg viewBox="0 0 90 54" xmlns="http://www.w3.org/2000/svg">' +
           '<path d="M 9 48 A 36 36 0 0 1 81 48" class="gauge-arc-bg" fill="none" stroke="#2a2d3a" stroke-width="8" stroke-linecap="round"/>' +
-          '<path id="pv-arc-' + meterId + '" d="M 9 48 A 36 36 0 0 1 81 48" fill="none" stroke="#00d4aa" stroke-width="8" stroke-linecap="round" stroke-dasharray="0 113" stroke-dashoffset="0"/>' +
-          '<text x="45" y="42" font-size="15" font-weight="700" class="pv-gauge-value" fill="#00d4aa" text-anchor="middle" id="pv-kw-' + meterId + '">—</text>' +
+          '<path id="pv-arc-' + id + '" d="M 9 48 A 36 36 0 0 1 81 48" fill="none" stroke="#00d4aa" stroke-width="8" stroke-linecap="round" stroke-dasharray="0 113" stroke-dashoffset="0"/>' +
+          '<text x="45" y="42" font-size="15" font-weight="700" class="pv-gauge-value" fill="#00d4aa" text-anchor="middle" id="pv-kw-' + id + '">—</text>' +
         '</svg></div>' +
       '</div>';
+  };
+  var pvGauge = '';
+  if (isSolar && info.pv_dials) {
+    pvGauge = info.pv_dials.map(function(d, i) {
+      return pvDial(meterId + '__' + i, String(d.label).replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+    }).join('');
+  } else if ((isBatt || isSolar) && info.pv_entity) {
+    pvGauge = pvDial(meterId, 'PV');
   }
 
   // Power gauge — shown when power_entity configured
@@ -2987,7 +2995,9 @@ function updateSocCards(socSensors) {
           })
           .catch(function() {});
       }
-      if (info.pv_entity) {
+      if (info.pv_dials) {
+        setTimeout(function() { info.pv_dials.forEach(function(d, i) { setPvGauge(mid + '__' + i, d.kw); }); }, 0);
+      } else if (info.pv_entity) {
         setTimeout(function() { setPvGauge(mid, info.pv_kw); }, 0);
       }
       if (info.temp_entity) {
@@ -3011,7 +3021,9 @@ function updateSocCards(socSensors) {
       if (info.power_entity) {
         setInvGauge(mid, info.power_kw);
       }
-      if (info.pv_entity) {
+      if (info.pv_dials) {
+        info.pv_dials.forEach(function(d, i) { setPvGauge(mid + '__' + i, d.kw); });
+      } else if (info.pv_entity) {
         setPvGauge(mid, info.pv_kw);
       }
       if (info.temp_entity) {

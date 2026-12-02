@@ -10,7 +10,8 @@ devices".
   top-level arrays: a combined array counted once.
 - Settings' save is checked (one entity per kind on one array, one level of combined arrays) and a yield sensor
   taken off every array takes its half-hours with it; a use-until date is a local day, inclusive.
-- Usage Stats' rows carry each array's yield; Live Power's dials are the ticked arrays', else the combined one's.
+- Usage Stats' rows carry each array's yield. (Live Power's dials: tests/test_solar_inverters.py, since the
+  inverters rework took the Live Power tick away.)
 
 Discriminating: every test fails on the parent tree (no solar_arrays table, no solar_yield.resolve, no /api/solar).
 """
@@ -40,9 +41,9 @@ A, B, C = "2026-11-28T10:00:00", "2026-11-28T10:30:00", "2026-11-28T11:00:00"
 
 
 def _cfg(arrays, sensors):
-    """solar_config's shape: arrays (id, name, parent_id, show_power) and sensors (array_id, kind, entity_id, role,
+    """solar_config's shape: arrays (id, name, parent_id, position) and sensors (array_id, kind, entity_id, role,
     use_until), in the order given."""
-    return {"arrays": [dict({"show_power": 1, "position": i}, **a) for i, a in enumerate(arrays)],
+    return {"arrays": [dict({"position": i}, **a) for i, a in enumerate(arrays)],
             "sensors": [dict({"kind": "yield", "role": "primary", "use_until": None}, **x) for x in sensors]}
 
 
@@ -157,12 +158,12 @@ class TheSave(unittest.TestCase):
         _a, _s, err = self.check({"arrays": [{"key": "a", "name": "A"}, {"key": "b", "name": "B"}],
                                   "sensors": [{"array": "a", "kind": "yield", "role": "primary", "entity_id": "sensor.x"},
                                               {"array": "b", "kind": "yield", "role": "secondary", "entity_id": "sensor.x"}]})
-        self.assertIn("one array only", err)
+        self.assertIn("one inverter or string only", err)
 
     def test_one_level_of_combined_arrays(self):
         _a, _s, err = self.check({"arrays": [{"key": "a", "name": "A"}, {"key": "b", "name": "B", "parent": "a"},
                                              {"key": "c", "name": "C", "parent": "b"}], "sensors": []})
-        self.assertIn("one level only", err)
+        self.assertIn("strings go on an inverter", err)
 
     def test_a_use_until_day_is_inclusive_and_local(self):
         _a, s, err = self.check({"arrays": [{"key": "a", "name": "A"}],
@@ -213,20 +214,6 @@ class TheRowsAndTheDials(unittest.TestCase):
         self.assertEqual(day["rows"][0]["solar"], {str(ids["Inverter"]): 1.0, str(ids["East"]): 0.4})
         self.assertEqual([(a["name"], a["combined"], a["measured"]) for a in day["solar_arrays"]],
                          [("Inverter", True, True), ("East", False, True)])
-
-    def test_live_power_shows_the_ticked_arrays_else_the_combined(self):
-        import test_server as TS
-        st = BlockStore(":memory:")
-        st.save_solar_config([{"key": "i", "name": "Inverter", "parent": None},
-                              {"key": "e", "name": "East", "parent": "i", "show_power": True},
-                              {"key": "w", "name": "West", "parent": "i", "show_power": False}],
-                             [{"array": "i", "kind": "power", "role": "primary", "entity_id": "sensor.inv_w"},
-                              {"array": "e", "kind": "power", "role": "primary", "entity_id": "sensor.east_w"},
-                              {"array": "w", "kind": "power", "role": "primary", "entity_id": "sensor.west_w"}])
-        self.assertEqual([(n, e) for _i, n, e in TS.server._solar_dials(st)], [("East", "sensor.east_w")])
-        with st._conn:
-            st._conn.execute("UPDATE solar_arrays SET show_power = 0 WHERE name = 'East'")
-        self.assertEqual([(n, e) for _i, n, e in TS.server._solar_dials(st)], [("Inverter", "sensor.inv_w")])
 
 
 if __name__ == "__main__":

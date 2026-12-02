@@ -473,21 +473,28 @@ def page_meta(cfg) -> dict:
 
 
 def _solar_meta(store) -> dict:
-    """`has_solar` (an array with a yield sensor, or a combined array of them) and `solar_arrays`: each
-    array in order — `{id, name, parent, combined, measured}`, `measured` False for a combined array its
-    arrays are added up into (the solar arrays design, 2 Dec 2026). Never raises: no arrays, no view."""
+    """`has_solar` (an inverter with a yield figure) and `solar_arrays`: what Usage Stats stacks, in order —
+    `{id, name, parent, combined, measured}` (the solar arrays design, inverters, 2 Dec 2026). Each inverter
+    with a figure (its own yield sensor, or strings that have one), and under it only the strings with a yield
+    sensor of their own: a string without one has no figure, and an inverter none of whose strings has one is
+    `combined` False — drawn as its total alone. `measured` False for an inverter its strings are added up
+    into. Never raises: no inverters, no view."""
     try:
         cfg = store.solar_config()
     except Exception as e:
         logger.debug("solar arrays: %s", e)
         return {"has_solar": False}
     own = {x["array_id"] for x in cfg["sensors"] if x["kind"] == "yield"}
-    parents = {a["parent_id"] for a in cfg["arrays"] if a["parent_id"] is not None}
-    arrays = [{"id": a["id"], "name": a["name"], "parent": a["parent_id"], "combined": a["id"] in parents,
-               "measured": a["id"] in own} for a in cfg["arrays"]]
-    has = any(a["measured"] or (a["combined"] and any(k["parent"] == a["id"] and k["measured"] for k in arrays))
-              for a in arrays)
-    return {"has_solar": True, "solar_arrays": arrays} if has else {"has_solar": False}
+    arrays = []
+    for t in (a for a in cfg["arrays"] if a["parent_id"] is None):
+        kids = [k for k in cfg["arrays"] if k["parent_id"] == t["id"] and k["id"] in own]
+        if t["id"] not in own and not kids:
+            continue                                   # no figure at all
+        arrays.append({"id": t["id"], "name": t["name"], "parent": None, "combined": bool(kids),
+                       "measured": t["id"] in own})
+        arrays.extend({"id": k["id"], "name": k["name"], "parent": t["id"], "combined": False, "measured": True}
+                      for k in kids)
+    return {"has_solar": True, "solar_arrays": arrays} if arrays else {"has_solar": False}
 
 
 def _solar_by(store, utc_start, utc_end, key_of) -> dict:

@@ -439,17 +439,20 @@ CREATE TABLE IF NOT EXISTS solar_yield (
     PRIMARY KEY (sensor, period_start)
 );
 
--- The solar arrays design (2 Dec 2026): the Site's panels as arrays. An array with arrays under it
--- (`parent_id`) is a combined array: its own yield sensor where it has one (an inverter's total, say),
--- else its arrays added up. One level only. The Site's yield is its top-level arrays'. `show_power`: the
--- array's PV dial on Live Power. Their own tables, never `meters`: the yield is not consumption.
+-- The solar arrays design (2 Dec 2026; inverters, the same day): the Site's panels as inverters and their
+-- strings. A top-level row is an INVERTER: its own yield sensor where it has one (its total), else its
+-- strings added up. A row with `parent_id` is a STRING of that inverter. One level only. The Site's yield is
+-- its inverters'. `battery_meter`: the battery device on that inverter, whose Live Power card shows its PV
+-- (NULL: linked by itself when the home has one inverter and one battery; 'none': no battery). `show_power`
+-- is no longer read (the Live Power tick went with the inverters). Their own tables, never `meters`.
 CREATE TABLE IF NOT EXISTS solar_arrays (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT    NOT NULL,
-    parent_id   INTEGER,                          -- the combined array it sits in; NULL at the top
+    parent_id   INTEGER,                          -- the inverter a string sits in; NULL for an inverter
     position    INTEGER NOT NULL DEFAULT 0,       -- order among its siblings
     show_power  INTEGER NOT NULL DEFAULT 1,
-    added_at    TEXT    NOT NULL
+    added_at    TEXT    NOT NULL,
+    battery_meter TEXT                            -- an inverter's battery device (meter id), 'none', or NULL
 );
 -- An array's sensors, as a device's (device sensors design §2): one primary per kind, read live (the
 -- yield synced each half-hour, the PV power for the dial); `secondary` yield sensors are for its history,
@@ -1580,6 +1583,7 @@ class BlockStore:
         _ph_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(power_history)").fetchall()} if self._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='power_history'").fetchone() else set()
         _smh_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(sub_meter_history)").fetchall()} if self._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='sub_meter_history'").fetchone() else set()
         _mc_cost_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(measured_cost)").fetchall()} if self._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='measured_cost'").fetchone() else set()
+        _sa_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(solar_arrays)").fetchall()} if self._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='solar_arrays'").fetchone() else set()
 
         for _col, _tbl, _defn, _col_set in [
             ("protected",            "meters",         "INTEGER DEFAULT 0",  _m_cols),
@@ -1616,6 +1620,8 @@ class BlockStore:
             ("rate_line",              "meter_channels",  "TEXT",        _mc_cols),
             # ── a rate line hidden on the Billing charts until clicked (3 Dec 2026)
             ("rate_hidden",            "meter_channels",  "INTEGER",     _mc_cols),
+            # ── an inverter's battery, for Live Power (the solar arrays design, inverters, 2 Dec 2026)
+            ("battery_meter",          "solar_arrays",    "TEXT",        _sa_cols),
             ("carbon_g",         "blocks",          "REAL",              _b_cols),
             ("imp_provisional",  "blocks",          "INTEGER NOT NULL DEFAULT 0", _b_cols),
             # ── 3.0.0 Kraken API integration columns (upgrade path) ──────────
@@ -2845,12 +2851,12 @@ class BlockStore:
 
     # ── Solar arrays and their yield (the solar yield design, 29 Nov 2026; arrays, 2 Dec 2026) ──
     def solar_config(self) -> dict:
-        """`{arrays: [...], sensors: [...]}` — every array (id, name, parent_id, position, show_power)
-        and sensor (id, array_id, kind, entity_id, role, position, use_until, origin), in order: arrays
+        """`{arrays: [...], sensors: [...]}` — every array (id, name, parent_id, position, battery_meter: an
+        inverter's battery link, see the table) and sensor (id, array_id, kind, entity_id, role, position, use_until, origin), in order: arrays
         by parent then position, sensors primary first then by position."""
         try:
             rows = [dict(r) for r in self._conn.execute(
-                "SELECT id, name, parent_id, position, show_power FROM solar_arrays ORDER BY position, id")]
+                "SELECT id, name, parent_id, position, battery_meter FROM solar_arrays ORDER BY position, id")]
             arrays = []                        # each top-level array, then the arrays inside it
             for t in (r for r in rows if r["parent_id"] is None):
                 arrays.append(t)
@@ -2868,7 +2874,8 @@ class BlockStore:
         try:                                   # one statement: the change poll asks it every minute
             r = self._conn.execute(
                 "SELECT (SELECT GROUP_CONCAT(l, char(31)) FROM (SELECT id || ',' || name || ',' || "
-                "COALESCE(parent_id, '') || ',' || position || ',' || show_power AS l FROM solar_arrays ORDER BY id)), "
+                "COALESCE(parent_id, '') || ',' || position || ',' || COALESCE(battery_meter, '') AS l "
+                "FROM solar_arrays ORDER BY id)), "
                 "(SELECT GROUP_CONCAT(l, char(31)) FROM (SELECT array_id || ',' || kind || ',' || entity_id || ',' || "
                 "role || ',' || COALESCE(position, '') || ',' || COALESCE(use_until, '') AS l FROM solar_sensors "
                 "ORDER BY id))").fetchone()
@@ -2886,7 +2893,7 @@ class BlockStore:
             return []
 
     def save_solar_config(self, arrays: list, sensors: list, dropped: list = ()) -> dict:
-        """Replace the arrays and their sensors with `arrays` ([{key, name, parent, show_power, id}], `parent`
+        """Replace the arrays and their sensors with `arrays` ([{key, name, parent, battery, id}], `parent`
         another entry's key or None, `id` an array's own to keep; in order) and `sensors` ([{array, kind, entity_id, role, use_until,
         origin}], `array` an entry's key; secondaries in order, newest first). The half-hours of the yield
         sensors in `dropped` go with them; any other sensor's are kept. Returns {array key: id}.
@@ -2904,10 +2911,10 @@ class BlockStore:
                 # an array that was there keeps its id (its key is "a<id>", as solar_config gave it): the
                 # page's rows name arrays by id
                 keep = a.get("id") if isinstance(a.get("id"), int) and a["id"] in old else None
+                bat = (a.get("battery") or None) if par is None else None    # an inverter's, never a string's
                 ids[a["key"]] = self._conn.execute(
-                    "INSERT INTO solar_arrays (id, name, parent_id, position, show_power, added_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?)", (keep, a["name"], par, n, 1 if a.get("show_power", True) else 0,
-                                                  old.get(keep) or now)).lastrowid
+                    "INSERT INTO solar_arrays (id, name, parent_id, position, show_power, added_at, battery_meter) "
+                    "VALUES (?, ?, ?, ?, 1, ?, ?)", (keep, a["name"], par, n, old.get(keep) or now, bat)).lastrowid
             sec = {}
             for x in sensors:
                 aid = ids[x["array"]]
