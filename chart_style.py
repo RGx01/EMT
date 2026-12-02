@@ -12,6 +12,11 @@ draws its preview with the same rule (`rateLineColor` in meter_config.html).
 
 A colour reaches the pages inside HTML and CSS, so anything that is not exactly `#rrggbb` is
 dropped — at the write (`block_store._write_meters`) and again at the read (`build_meter_styles`).
+
+One option is the whole page's, not a meter's (2 Dec 2026): the **Billing** day charts' rate lines,
+drawn as they always were ('shown'), or left out of the plot until clicked in the chart's legend
+('hidden'). Kept in the store's meta (`billing_rate_lines`), set in the Charts page's Bar colours;
+unset — every database before it — is 'shown'. No other chart has rate lines.
 """
 import re
 
@@ -28,6 +33,8 @@ PALETTE = [
 ]
 
 RATE_LINES = ("solid", "dashed")
+BILLING_RATE_LINES = ("shown", "hidden")
+BILLING_RATE_LINES_KEY = "billing_rate_lines"    # the store's meta: "hidden", else unset (shown)
 RATE_MIX = 0.3                       # how far the rate line moves from its bar, toward white or black
 
 _HEX = re.compile(r"#[0-9a-fA-F]{6}")
@@ -41,6 +48,26 @@ def clean_color(v):
 def clean_rate_line(v):
     """'solid' or 'dashed', or None for anything else."""
     return v if v in RATE_LINES else None
+
+
+def clean_billing_rate_lines(v):
+    """'shown' or 'hidden', or None for anything else (absent included: leave the option as it is)."""
+    return v if v in BILLING_RATE_LINES else None
+
+
+def billing_rate_lines(store) -> str:
+    """The Billing day charts' rate lines: 'hidden' where chosen, else 'shown' — unset, or anything the
+    meta holds that is not 'hidden', is the charts as they always were."""
+    try:
+        v = store.get_meta(BILLING_RATE_LINES_KEY) if store is not None else None
+    except Exception:
+        v = None
+    return "hidden" if v == "hidden" else "shown"
+
+
+def set_billing_rate_lines(store, value) -> None:
+    """Keep the option (the engine thread's store): 'hidden' kept, 'shown' clears it to the default."""
+    store.set_meta(BILLING_RATE_LINES_KEY, "hidden" if value == "hidden" else None)
 
 
 def rate_line_color(bar: str) -> str:

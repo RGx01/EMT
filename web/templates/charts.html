@@ -450,6 +450,11 @@
     </div>
     <div class="eras-sub">Each meter's bar colour and rate line, as on its Settings tab. The rate line's colour follows its bar.</div>
     <div id="colours-list"></div>
+    <div class="col-row">
+      <div class="col-head">Billing charts</div>
+      <label><input type="checkbox" id="colours-rl-hidden"> Hide the rate lines until clicked in the legend</label>
+      <div class="col-note">Every rate line stays in each day chart's legend: click its name there to draw it.</div>
+    </div>
     <div class="era-error" id="colours-error"></div>
     <div style="margin-top:12px;display:flex;gap:8px;">
       <button class="btn btn-primary btn-sm" onclick="coloursSave()">Save</button>
@@ -1190,6 +1195,8 @@ document.addEventListener('keydown', function(e) {
 // colour, the default again, and the rate line solid or dashed. Saved together to /api/chart-styles,
 // without the engine restart a config save makes; the charts follow at once.
 var _colours = [], _coloursPalette = [], _coloursMix = 0.3, _coloursEdit = {};
+// The Billing day charts' rate lines, as loaded: 'shown' (the default) or 'hidden' until clicked in the legend
+var _coloursRateLines = 'shown';
 function _colRate(bar) {                // chart_style.rate_line_color
   var c = /^#[0-9a-f]{6}$/i.test(bar || '') ? bar : '#333333';
   var rgb = [1, 3, 5].map(function(i) { return parseInt(c.slice(i, i + 2), 16); });
@@ -1202,6 +1209,8 @@ function coloursOpen() {
   document.getElementById('colours-list').innerHTML = '<div class="eras-sub">Loading…</div>';
   fetch(apiUrl('/api/chart-styles')).then(function(r) { return r.json(); }).then(function(d) {
     _colours = d.styles || []; _coloursPalette = d.palette || []; _coloursMix = d.rate_mix || 0.3; _coloursEdit = {};
+    _coloursRateLines = d.billing_rate_lines === 'hidden' ? 'hidden' : 'shown';
+    document.getElementById('colours-rl-hidden').checked = _coloursRateLines === 'hidden';
     coloursRender();
   }).catch(function(e) {
     document.getElementById('colours-list').innerHTML = '<div class="era-error">Colours unavailable: ' + _eraEsc(e.message) + '</div>';
@@ -1250,9 +1259,11 @@ function coloursSave() {
     return {key: s.key, bar_color: n.chosen ? n.bar : '', rate_line: n.dashed ? 'dashed' : 'solid'};
   });
   var err = document.getElementById('colours-error');
-  if (!styles.length) { coloursClose(); return; }
+  var rl = document.getElementById('colours-rl-hidden').checked ? 'hidden' : 'shown', body = {styles: styles};
+  if (rl !== _coloursRateLines) body.billing_rate_lines = rl;    // sent only when changed
+  if (!styles.length && !body.billing_rate_lines) { coloursClose(); return; }
   fetch(apiUrl('/api/chart-styles'), {method: 'POST', headers: {'Content-Type': 'application/json'},
-                                       body: JSON.stringify({styles: styles})})
+                                       body: JSON.stringify(body)})
     .then(function(r) { return r.json(); }).then(function(d) {
       if (!d.ok) throw new Error(d.error || 'Not saved');
       coloursClose();

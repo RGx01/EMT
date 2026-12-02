@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 import bill_card as _card
+import chart_style as _chart_style
 import energy_charts as _ec
 
 
@@ -258,5 +259,8 @@ def day_billing(store, cfg, tz_name, utc_start, utc_end, car="octopus"):
             timezone_name=tz_name, rate_dashed=ctx["meter_rate_dashed"], car=car)
         out.append({"day": day, "chart": d["chart"], "panel": d["panel"],
                     "panel_lines": _card.panel_lines(d["panel"], currency)})
+    # The rate lines drawn, or in the legend only until clicked (Bar colours, 2 Dec 2026): the page's
+    # choice, not a figure — the day charts' data is the same either way.
     return {"days": out,
-            "rate_context": {"cap_from": cap_from, "house_tou": import_schedule is not None}}
+            "rate_context": {"cap_from": cap_from, "house_tou": import_schedule is not None},
+            "rate_lines": _chart_style.billing_rate_lines(store)}

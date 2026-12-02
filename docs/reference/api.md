@@ -90,6 +90,10 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   Octopus has split), else the charger's ([pricing-and-settlement.md](pricing-and-settlement.md#the-cars-share-on-the-charts)).
   The Charts page sends it when its **EV Split** switch is off; the bill card's breakdown is always
   Octopus's split.
+- `include=billing` at `day` also gives `rate_lines`, `shown` or `hidden` (2 Dec 2026): the Charts page's
+  Bar colours option (`/api/chart-styles`' `billing_rate_lines`, the store's meta; unset is `shown`). With
+  `hidden` the page builds each day chart's rate lines hidden — in the legend, drawn when clicked there. The
+  figures are the same either way; choosing it moves the config fingerprint, so kept day rows are re-fetched.
 - `fields=stats` (at `day` or `block`): the Usage Stats rows. With a yield sensor on the Site (`has_solar`,
   29 Nov 2026) each row also has `solar_kwh` and `solar_est_kwh` — the panels' yield and the part of it from HA's
   hourly statistics — None where none is held ([data-management-and-devices.md](data-management-and-devices.md#solar-yield)).
