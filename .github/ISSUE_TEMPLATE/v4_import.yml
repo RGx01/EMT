@@ -20,7 +20,7 @@ body:
     id: emt
     attributes:
       label: EMT version
-      placeholder: 2026.12.0
+      placeholder: 2026.12.1
     validations:
       required: true
   - type: dropdown
