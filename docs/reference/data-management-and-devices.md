@@ -24,7 +24,16 @@ this page is fixed.*
   in [pricing-and-settlement.md](pricing-and-settlement.md).
 
 Charts' heatmap is the same module in chart mode: kWh, gCO₂ and gCO₂/kWh, read-only, with *Open in
-Data Management*.
+Data Management*. A click (or tap) there picks the cell, as EMT-Lite's does: outlined, its details shown
+(`chartText`: kWh's import and export, gCO₂'s grid intensity) and kept on a touch until a scroll or a tap off
+the grid; touch and hold, then slide, reads cell to cell (`attachScrub`). On the kWh view of an account
+whose costs come from Octopus (`/api/billing-source`'s `uses_api` and the `bill` view), the month carries
+its settlement states (`include=settle`) and every estimate is hatched over its colour (`estimateOf`: the
+Import bill's `estimate_cad`, `estimate_dcc` and `split_pending`, or the export's `waiting`, in amber; its
+`overdue`, `abandoned`, `differs` and `flagged`, or the export's `overdue` and `no_data`, in red). Only an
+estimate or a missing half-hour opens a panel on a click, and a day bar opens the day's menu only when the
+day holds one (`chartClick`). The carbon views hatch nothing and open no panel on a click; a right click
+still offers *Show details* and *Open in Data Management* on every view.
 
 ## The tools on a selection
 
@@ -92,8 +101,13 @@ the page). `customisations.py`; routes `GET /api/customisations[?backup=<zip>]` 
 - **What it holds** (`format: "emt-customisations"`, `version: 1`): the eras (`home_eras`, the store's
   meta) and a style per meter that draws — the house (the main meter's import), its export, each
   device's import, and the EV without a device (`ev_style`) where the account has had one — each
-  `{role, label, bar_color, rate_line}`, the colour **as drawn** (chosen, else the palette's by
-  position), so a theme looks the same wherever it lands. No MPAN, account or meter id.
+  `{role, label, bar_color, rate_line, rate_shown}`, the colour **as drawn** (chosen, else the palette's
+  by position), so a theme looks the same wherever it lands. No MPAN, account or meter id. `rate_shown`
+  (3 Dec 2026) is whether that meter's rate line starts drawn on the Billing day charts or hidden until
+  clicked in the legend — Bar colours' switch, `meter_channels.rate_hidden` (`ev_style.rate_hidden` for
+  the EV). It is optional: a style without it imports and leaves the meter's choice as it is; an older EMT
+  ignores the key, so `version` stays 1. A file carrying `billing_rate_lines` — one switch for every
+  line, on `dev` for a day and never released — imports with that key ignored.
 - **Roles, not ids.** `house`, `export`, and each device's `meter_roles.role` (its `meter_type`, else a
   guess from its id); the EV without a device is `ev`. Two of a role pair in config order: the file's
   first battery to the first battery here. A style with nothing to land on is reported *not used*; a

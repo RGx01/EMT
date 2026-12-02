@@ -196,6 +196,7 @@ CREATE TABLE IF NOT EXISTS meter_channels (
     tariff                  TEXT,              -- tariff name / code
     bar_color               TEXT,              -- chart bar colour '#rrggbb' (NULL = palette by position)
     rate_line               TEXT,              -- chart rate line 'solid' | 'dashed' (NULL = default)
+    rate_hidden             INTEGER,           -- 1: the rate line starts hidden on the Billing charts (NULL = shown)
     FOREIGN KEY (meter_id) REFERENCES meters(id),
     UNIQUE (meter_id, channel)
 );
@@ -1613,6 +1614,8 @@ class BlockStore:
             # ── a channel's chart style, set on Settings (chart_style.py, 31 Oct 2026)
             ("bar_color",              "meter_channels",  "TEXT",        _mc_cols),
             ("rate_line",              "meter_channels",  "TEXT",        _mc_cols),
+            # ── a rate line hidden on the Billing charts until clicked (3 Dec 2026)
+            ("rate_hidden",            "meter_channels",  "INTEGER",     _mc_cols),
             ("carbon_g",         "blocks",          "REAL",              _b_cols),
             ("imp_provisional",  "blocks",          "INTEGER NOT NULL DEFAULT 0", _b_cols),
             # ── 3.0.0 Kraken API integration columns (upgrade path) ──────────
@@ -6573,8 +6576,8 @@ class BlockStore:
                     """INSERT INTO meter_channels
                            (meter_id, channel, read_sensor, rate_sensor,
                             standing_charge_sensor, mpan, tariff,
-                            rate_source, standing_charge_source, bar_color, rate_line)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            rate_source, standing_charge_source, bar_color, rate_line, rate_hidden)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ON CONFLICT(meter_id, channel) DO UPDATE SET
                            read_sensor            = excluded.read_sensor,
                            rate_sensor            = excluded.rate_sensor,
@@ -6584,7 +6587,8 @@ class BlockStore:
                            rate_source            = excluded.rate_source,
                            standing_charge_source = excluded.standing_charge_source,
                            bar_color              = excluded.bar_color,
-                           rate_line              = excluded.rate_line""",
+                           rate_line              = excluded.rate_line,
+                           rate_hidden            = excluded.rate_hidden""",
                     (
                         meter_row_id, channel,
                         ch_cfg.get("read"),
@@ -6597,6 +6601,7 @@ class BlockStore:
                         # the chart style: exactly #rrggbb / solid|dashed, or nothing (it reaches HTML)
                         _chart_style.clean_color(ch_cfg.get("bar_color")),
                         _chart_style.clean_rate_line(ch_cfg.get("rate_line")),
+                        _chart_style.rate_hidden_column(ch_cfg.get("rate_hidden")),
                     )
                 )
                 # A device's old live sensor is kept for history on a rename unless the save says
@@ -7032,6 +7037,8 @@ class BlockStore:
                         ch_dict["bar_color"] = ch["bar_color"]
                     if ch["rate_line"]:
                         ch_dict["rate_line"] = ch["rate_line"]
+                    if ch["rate_hidden"]:
+                        ch_dict["rate_hidden"] = True
                 except (KeyError, IndexError):
                     pass
                 # mpan / tariff as channel meta dict (preserves engine-expected shape)

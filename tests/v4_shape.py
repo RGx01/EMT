@@ -12,6 +12,7 @@ V5_ONLY_TABLES = ("device_sensors", "ha_reads",                       # device s
                   "tariff_prices")                                     # G2 design §3
 V5_ONLY_COLUMNS = (("blocks", "imp_sensor_id"), ("blocks", "exp_sensor_id"),   # ... §7
                    ("meter_channels", "bar_color"), ("meter_channels", "rate_line"),   # chart_style.py
+                   ("meter_channels", "rate_hidden"),                                # rate line visibility
                    ("blocks", "imp_kwh_grid_oct"), ("blocks", "imp_cost_oct"),   # the car's share
                    ("blocks", "imp_cost_exc_oct"))                                # stored design
 

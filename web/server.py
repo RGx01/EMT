@@ -2508,9 +2508,12 @@ def _config_token(store) -> str:
         _st = store._conn.execute(
             "SELECT COALESCE(GROUP_CONCAT(s, ','), '') AS s FROM ("
             "  SELECT m.meter_id || '.' || mc.channel || '=' || COALESCE(mc.bar_color, '') || '/' "
-            "         || COALESCE(mc.rate_line, '') AS s "
+            "         || COALESCE(mc.rate_line, '') "
+            # a rate line hidden on the Billing charts (3 Dec 2026): only where chosen, so a style
+            # set before it keeps its token
+            "         || CASE WHEN mc.rate_hidden = 1 THEN '/h' ELSE '' END AS s "
             "  FROM meter_channels mc JOIN meters m ON m.id = mc.meter_id "
-            "  WHERE mc.bar_color IS NOT NULL OR mc.rate_line IS NOT NULL "
+            "  WHERE mc.bar_color IS NOT NULL OR mc.rate_line IS NOT NULL OR mc.rate_hidden = 1 "
             "  ORDER BY m.config_period_id, m.meter_id, mc.channel)").fetchone()
         import zlib as _zlib
         _cfgf = "%s/%s/%d/%d.%d" % (_cp["n"], _cp["mx"], _zlib.crc32(_cp["bd"].encode()), _mc["n"],
@@ -4179,15 +4182,18 @@ def _ev_style_saved(store) -> dict:
         out["bar_color"] = bar
     if line:
         out["rate_line"] = line
+    if st.get("rate_hidden") is True:          # its rate line starts hidden on the Billing charts
+        out["rate_hidden"] = True
     return out
 
 
 @app.route("/api/ev-style", methods=["GET", "POST"])
 def api_ev_style():
     """BL-97: the style of the EV an account with no EV device draws — Octopus's split, or a
-    completed dispatch where the bill has not said yet. GET {bar_color?, rate_line?}; POST the same
-    (anything not `#rrggbb` / solid|dashed dropped; empty clears it). Kept in the store's meta, not
-    the config: no engine restart, and the config's columns have no place for it."""
+    completed dispatch where the bill has not said yet. GET {bar_color?, rate_line?, rate_hidden?}; POST
+    {bar_color?, rate_line?} (anything not `#rrggbb` / solid|dashed dropped; empty clears it) — the rate
+    line's Billing-chart visibility is the Charts page's Bar colours', kept as it is. Kept in the store's
+    meta, not the config: no engine restart, and the config's columns have no place for it."""
     if request.method == "GET":
         return jsonify(_ev_style_saved(store_access.store()))
     body = request.get_json(force=True, silent=True) or {}
@@ -4198,6 +4204,8 @@ def api_ev_style():
         out["bar_color"] = bar
     if line:
         out["rate_line"] = line
+    if _ev_style_saved(store_access.store()).get("rate_hidden"):
+        out["rate_hidden"] = True
     try:
         _engine_write(lambda st: st.set_meta("ev_style", out or None))
     except Exception as e:
@@ -10250,10 +10258,13 @@ def api_chart_styles():
     """BL-101 PR 4 (home eras design §4): every meter's chart style in one place, for the Charts
     page's bar colours modal — the house (the main meter's import), each device, export, and the EV
     with no device where the account has had one (BL-97).
-    GET {styles: [{key, label, bar, chosen, dashed}], palette, rate_mix}, in the charts' order.
-    POST {styles: [{key, bar_color?, rate_line?}]} — "" or absent clears to the default. Written to the
-    current config period's channels (the EV's to the store's meta), without the engine restart a
-    config save makes; the page's change poll sees it (`_config_token`)."""
+    GET {styles: [{key, label, bar, chosen, dashed, shown}], palette, rate_mix}, in the charts' order.
+    POST {styles: [{key, bar_color?, rate_line?, shown?}]} — "" or absent clears a colour or line to the
+    default. Written to the current config period's channels (the EV's to the store's meta), without
+    the engine restart a config save makes; the page's change poll sees it (`_config_token`).
+    `shown` (3 Dec 2026): whether the meter's rate line starts drawn on the Billing day charts, or hidden
+    — in the legend until clicked (`meter_channels.rate_hidden`, `ev_style.rate_hidden`). Only a boolean
+    counts; absent or anything else leaves it as it is, so a page from before it changes nothing."""
     import energy_charts as _ec
     cfg = load_config()
     store = store_access.store()
@@ -10281,11 +10292,12 @@ def api_chart_styles():
             label = (meta.get("device") or key) if meta.get("sub_meter") else (
                 "Export" if key == "electricity_main_export" else "Direct import (the house)")
             out.append({"key": key, "label": label, "bar": st["bar"], "dashed": st["dashed"],
+                        "shown": not st["hidden"],
                         "chosen": bool(_chart_style.clean_color(ch.get("bar_color")))})
         if ev_shown:
             ev, saved = _ec.ev_dispatch_style(store), _ev_style_saved(store)
             out.append({"key": "ev_dispatch", "label": "EV", "bar": ev["bar"], "dashed": ev["dashed"],
-                        "chosen": "bar_color" in saved})
+                        "shown": not ev["hidden"], "chosen": "bar_color" in saved})
         return jsonify({"styles": out, "palette": _chart_style.PALETTE, "rate_mix": _chart_style.RATE_MIX})
     body = request.get_json(force=True, silent=True) or {}
     rows, ev = [], None
@@ -10294,12 +10306,15 @@ def api_chart_styles():
             continue
         bar = _chart_style.clean_color(s.get("bar_color"))
         line = _chart_style.clean_rate_line(s.get("rate_line"))
+        shown = _chart_style.clean_rate_shown(s.get("shown"))
         if s.get("key") == "ev_dispatch" and ev_shown:
             ev = {k: v for k, v in (("bar_color", bar), ("rate_line", line)) if v}
+            if (shown is False) or (shown is None and _ev_style_saved(store).get("rate_hidden")):
+                ev["rate_hidden"] = True
             continue
         w = _where(s.get("key"))
         if w:
-            rows.append((w[0], w[1], bar, line))
+            rows.append((w[0], w[1], bar, line, shown))
     period = store.get_current_config_period_id()
     if period is None:
         return jsonify({"ok": False, "error": "no configuration yet"}), 409
