@@ -3517,44 +3517,57 @@ function barGetDatasets(labels, aggList, isHH) {
   return datasets;
 }
 
-// The Solar yield view's segments (the solar arrays design, 2 Dec 2026; inverters, the same day): each
-// inverter in order, side by side in the bar; an inverter with strings that have yield sensors as those strings
-// stacked, and — where it has a sensor of its own — "rest of <name>", its own figure less its strings' (drawn as
-// 0 where they come to more; whatever the difference, the user's to judge: a string with no sensor shows here).
-// The server lists only strings with a yield sensor, so an inverter with none is its total alone. One inverter
-// alone is "Solar yield", as before.
+// The Solar yield view's segments (the solar arrays design, 2 Dec 2026; inverters §5, totals §5.3, 3 Dec 2026):
+// each inverter in order, side by side in the bar. An inverter whose strings have yield sensors is drawn as those
+// strings, stacked, and "rest of <inverter>": its own yield in the half-hours none of its strings holds (`u<id>` in
+// the rows; worked out per half-hour on the server) — strings that started part way into a period. Never its
+// total less its strings' where they report: nothing goes on top of them. "Rest of" is drawn, listed and tabled
+// only in a period where it is above 0 (the bars on show, kept in barSolarShown). An inverter with no such strings
+// is its yield alone. One inverter alone, with no strings drawn, is "Solar yield", as before.
 function barSolEsc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
 var BAR_SOLAR_SHADES = ['#f5b301', '#e07b00', '#ffd84d', '#c25e00', '#ffe9a8', '#9c4a00', '#f7c948', '#d99000'];
+function barSolarInverters() {
+  var arr = barSolarArrays || [];
+  return arr.filter(function(a) { return a.parent == null; }).map(function(t) {
+    return {inv: t, strings: arr.filter(function(a) { return a.parent === t.id; })};
+  });
+}
+// a bar's kWh by key: an aggregated bar's `solar_by`, a half-hour's own `solar` (the HH view's rows are not
+// aggregated, so its arrays read as nothing held until 3 Dec 2026)
+function barSolarBy(a) {
+  return (a && (a.solar_by || a.solar)) || {};
+}
+var barSolarShown = [];               // the bars on show: whether any "rest of" is above 0 in them
+function barSolarRestShown(id) {
+  return (barSolarShown || []).some(function(a) { return (barSolarBy(a)['u' + id] || 0) > 0.0005; });
+}
 function barSolarSegments() {
-  var arr = barSolarArrays || [], tops = arr.filter(function(a) { return a.parent == null; });
-  if (arr.length <= 1) return [{key: arr.length ? String(arr[0].id) : null, label: 'Solar yield', color: BAR_SOLAR_SHADES[0], site: true}];
+  var invs = barSolarInverters();
+  if (!invs.length || (invs.length === 1 && !invs[0].strings.length))
+    return [{key: invs.length ? String(invs[0].inv.id) : null, label: 'Solar yield', color: BAR_SOLAR_SHADES[0], site: true}];
   var out = [], n = 0;
-  tops.forEach(function(t) {
-    var kids = arr.filter(function(a) { return a.parent === t.id; });
-    if (!kids.length) { out.push({key: String(t.id), label: t.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length]}); return; }
-    kids.forEach(function(k) {
+  invs.forEach(function(g) {
+    var t = g.inv;
+    if (!g.strings.length) { out.push({key: String(t.id), label: t.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length]}); return; }
+    if (t.measured && barSolarRestShown(t.id))
+      out.push({key: 'u' + t.id, label: 'rest of ' + t.name, color: 'rgba(245,179,1,0.55)', group: t.name, unsplit: true});
+    g.strings.forEach(function(k) {
       out.push({key: String(k.id), label: k.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length], group: t.name});
     });
-    if (t.measured) out.push({key: String(t.id), rest: kids.map(function(k) { return String(k.id); }),
-                              label: 'rest of ' + t.name, color: 'rgba(245,179,1,0.35)', group: t.name});
   });
   return out;
 }
 // A segment's kWh for one bar: null where nothing is held for it
 function barSolarSegValue(seg, a) {
   if (seg.site) return a.solar_kwh == null ? null : a.solar_kwh;
-  var by = a.solar_by || {};
-  if (seg.rest) {
-    if (by[seg.key] == null) return null;
-    var kids = 0; seg.rest.forEach(function(k) { kids += by[k] || 0; });
-    return Math.max(0, by[seg.key] - kids);
-  }
+  var by = barSolarBy(a);
   return by[seg.key] == null ? null : by[seg.key];
 }
 
-// The Solar yield view's bars: the yield above the axis — each array stacked — and the grid export below it
+// The Solar yield view's bars: the yield above the axis — each segment stacked — and the grid export below it
 // when asked for. A bar with no yield held (before the sensor's history, or HA had none) is a gap, not a zero.
 function barSolarDatasets(aggList) {
+  barSolarShown = aggList;
   var ds = barSolarSegments().map(function(seg) {
     return {label: seg.label, _solar: true,
             data: aggList.map(function(a) { var v = barSolarSegValue(seg, a); return v == null ? null : Math.round(v * 1000) / 1000; }),
@@ -3567,21 +3580,23 @@ function barSolarDatasets(aggList) {
   return ds;
 }
 
-// The hover's lines under a Solar yield bar: what the panels made and the export, each inverter's own
-// figure beside its strings', and how much of the yield is HA's hours split in two (an estimate)
+// The hover's lines under a Solar yield bar: the Site's total and the export, each inverter's total beside its
+// strings', and how much of the yield is HA's hours split in two (an estimate)
 function barSolarFoot(agg) {
-  var y = agg.solar_kwh, out = '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n';
-  out += 'Solar yield: ' + (y == null ? 'none held' : y.toFixed(3) + ' kWh') + '  Export: ' + (agg.exp_kwh || 0).toFixed(3) + ' kWh';
-  var arr = barSolarArrays || [], by = agg.solar_by || {};
-  arr.filter(function(a) { return a.combined; }).forEach(function(t) {
-    var kids = arr.filter(function(a) { return a.parent === t.id; }), sum = 0, any = false;
-    kids.forEach(function(k) { if (by[k.id] != null) { sum += by[k.id]; any = true; } });
+  var y = agg.solar_kwh, out = '──────────\n';
+  out += 'Total: ' + (y == null ? 'none held' : y.toFixed(3) + ' kWh') + '  Export: ' + (agg.exp_kwh || 0).toFixed(3) + ' kWh';
+  var by = barSolarBy(agg);
+  barSolarInverters().forEach(function(g) {
+    if (!g.strings.length) return;
+    var t = g.inv, sum = 0, any = false;
+    g.strings.forEach(function(k) { if (by[k.id] != null) { sum += by[k.id]; any = true; } });
     if (by[t.id] == null && !any) return;
-    out += '\n' + t.name + ': ' + (by[t.id] == null ? '\u2014' : by[t.id].toFixed(3) + ' kWh') +
-      (t.measured ? '  its strings: ' + sum.toFixed(3) + ' kWh' +
-        (by[t.id] != null && sum > by[t.id] + 0.0005 ? ' (more than it: rest drawn as 0)' : '') : ' (its strings added up)');
+    var rest = by['u' + t.id] || 0;
+    out += '\n' + t.name + ': ' + (by[t.id] == null ? '—' : by[t.id].toFixed(3) + ' kWh') +
+      (any ? '  its strings: ' + sum.toFixed(3) + ' kWh' : '') +
+      (rest > 0.0005 ? '  rest of it: ' + rest.toFixed(3) + ' kWh' : '');
   });
-  if (agg.solar_est_kwh > 0.0005) out += '\nFrom HA\u2019s hourly figures (each hour halved): ' + agg.solar_est_kwh.toFixed(3) + ' kWh';
+  if (agg.solar_est_kwh > 0.0005) out += '\nFrom HA’s hourly figures (each hour halved): ' + agg.solar_est_kwh.toFixed(3) + ' kWh';
   return out;
 }
 
@@ -3590,36 +3605,52 @@ function barSolarLegend(el, dot) {
   if (barSolarExport()) el.innerHTML += dot(barExportColor, 'Export');
 }
 
-// The Solar yield view's table: each bar's yield — each inverter's and string's, and the Site's where there is more than one —
-// and its export when shown
+// The Solar yield view's table's columns: each inverter's strings and its "rest of" where above 0, then its total
+// (its own sensor where it holds the half-hour, else its strings added up); then Total, the Site's. With one
+// inverter its total is the Total, so it has no column of its own.
+function barSolarColumns() {
+  var invs = barSolarInverters(), cols = [], n = 0;
+  if (!(invs.length === 1 && !invs[0].strings.length)) invs.forEach(function(g) {
+    g.strings.forEach(function(k) { cols.push({key: String(k.id), label: k.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length]}); });
+    if (g.strings.length && g.inv.measured && barSolarRestShown(g.inv.id))
+      cols.push({key: 'u' + g.inv.id, label: 'rest of ' + g.inv.name, color: 'rgba(245,179,1,0.55)'});
+    if (!g.strings.length) n++;
+    if (invs.length > 1) cols.push({key: String(g.inv.id), label: g.inv.name + (g.strings.length ? ' total' : ''),
+                                   color: g.strings.length ? 'rgba(245,179,1,0.55)' : BAR_SOLAR_SHADES[(n - 1) % BAR_SOLAR_SHADES.length]});
+  });
+  return cols;
+}
+
+// The Solar yield view's table: each bar's yield by the columns above, and its export when shown
 function barSolarBuildTable(tbl, aggList, labels, pd) {
-  var exp = barSolarExport(), segs = barSolarSegments(), multi = !segs[0].site;
+  barSolarShown = aggList;
+  var exp = barSolarExport(), cols = barSolarColumns();
   var th = function(color, text) {
     return '<th><span class="bar-legend-dot" style="background:' + color + ';margin-right:5px;"></span>' + barSolEsc(text) + '</th>'; };
   var html = '<thead><tr><th style="cursor:pointer;user-select:none;" onclick="barToggleSort()" title="Click to change sort order">Period <span id="bar-sort-arrow">' +
-    (barSortDesc ? '\u2193' : '\u2191') + '</span></th>' + (multi ? segs.map(function(sg) { return th(sg.color, sg.label); }).join('') : '') +
-    th(BAR_SOLAR_COLOR, 'Solar yield') + (exp ? th(barExportColor, 'Export') : '') + '</tr>';
-  var ty = 0, te = 0, any = false, body = '', tseg = segs.map(function() { return null; });
+    (barSortDesc ? '↓' : '↑') + '</span></th>' + cols.map(function(c) { return th(c.color, c.label); }).join('') +
+    th(BAR_SOLAR_COLOR, 'Total') + (exp ? th(barExportColor, 'Export') : '') + '</tr>';
+  var ty = 0, te = 0, any = false, body = '', tcol = cols.map(function() { return null; });
   var idx = labels.map(function(_, i) { return i; });
   if (barSortDesc) idx = idx.slice().reverse();
   var r3 = function(v) { return Math.round(v * 1000) / 1000; };
   idx.forEach(function(i) {
-    var a = aggList[i], y = a.solar_kwh, e = r3(a.exp_kwh || 0);
+    var a = aggList[i], y = a.solar_kwh, e = r3(a.exp_kwh || 0), by = barSolarBy(a);
     if (y != null) { y = r3(y); ty += y; any = true; }
     te += e;
     var cells = '';
-    if (multi) segs.forEach(function(sg, k) {
-      var v = barSolarSegValue(sg, a);
-      if (v != null) { v = r3(v); tseg[k] = (tseg[k] || 0) + v; }
-      cells += '<td>' + (v == null ? '\u2014' : barFmt(v)) + '</td>';
+    cols.forEach(function(c, k) {
+      var v = by[c.key] == null ? null : r3(by[c.key]);
+      if (v != null) tcol[k] = (tcol[k] || 0) + v;
+      cells += '<td>' + (v == null ? '—' : barFmt(v)) + '</td>';
     });
-    body += '<tr><td>' + barPeriodLabel(labels[i], i, pd) + '</td>' + cells + '<td>' + (y == null ? '\u2014' : barFmt(y)) +
-      (a.solar_est_kwh > 0.0005 ? ' <span title="Part of it from HA\u2019s hourly figures, each hour halved" style="color:var(--muted);">\u2248</span>' : '') +
+    body += '<tr><td>' + barPeriodLabel(labels[i], i, pd) + '</td>' + cells + '<td>' + (y == null ? '—' : barFmt(y)) +
+      (a.solar_est_kwh > 0.0005 ? ' <span title="Part of it from HA’s hourly figures, each hour halved" style="color:var(--muted);">≈</span>' : '') +
       '</td>' + (exp ? '<td>' + barFmt(-e) + '</td>' : '') + '</tr>';
   });
   html += '<tr class="totals-row"><td style="font-weight:600;">Totals</td>' +
-    (multi ? tseg.map(function(v) { return '<td>' + (v == null ? '\u2014' : barFmt(r3(v))) + '</td>'; }).join('') : '') +
-    '<td>' + (any ? barFmt(r3(ty)) : '\u2014') +
+    tcol.map(function(v) { return '<td>' + (v == null ? '—' : barFmt(r3(v))) + '</td>'; }).join('') +
+    '<td>' + (any ? barFmt(r3(ty)) : '—') +
     '</td>' + (exp ? '<td>' + barFmt(-r3(te)) + '</td>' : '') + '</tr></thead><tbody>' + body + '</tbody>';
   tbl.innerHTML = html;
 }

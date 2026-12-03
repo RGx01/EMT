@@ -557,6 +557,7 @@
 .solar-bat { max-width:320px; }
 .solar-move { width:auto; max-width:180px; }
 .solar-error { color:var(--danger); font-weight:600; }
+.solar-link { background:none; border:none; padding:0; color:var(--accent); font-size:12px; cursor:pointer; text-decoration:underline; }
 .entity-input:focus { text-overflow: clip; }
 
 /* Wizard device cards */
@@ -2560,7 +2561,7 @@ function solarFromApi(d) {
   var st = {arrays: [], orig: {}, dirty: false, ents: {}, error: '', batteries: d.batteries || [], links: d.links || {}};
   (d.arrays || []).forEach(function(a) {
     st.arrays.push({key: 'a' + a.id, id: a.id, name: a.name, parent: a.parent_id ? 'a' + a.parent_id : null,
-                    battery: a.battery_meter || '', yield: null, power: '', history: []});
+                    battery: a.battery_meter || '', manual: !!a.history_manual, yield: null, power: '', history: []});
   });
   var byKey = {};
   st.arrays.forEach(function(a) { byKey[a.key] = a; });
@@ -2568,7 +2569,7 @@ function solarFromApi(d) {
     var a = byKey['a' + x.array_id]; if (!a) return;
     st.ents[x.entity_id] = x;
     if (x.kind === 'power') { a.power = x.entity_id; return; }
-    var e = {entity: x.entity_id, origin: x.origin, until: x.use_until_date || ''};
+    var e = {entity: x.entity_id, origin: x.origin, until: x.use_until_date || '', showUntil: !!x.use_until_date};
     if (x.role === 'primary') a.yield = e; else a.history.push(e);
   });
   st.arrays.forEach(function(a) { st.orig[a.key] = a.yield ? a.yield.entity : ''; });
@@ -2631,10 +2632,11 @@ function solarDates(entity) {
   var t = 'Holds ' + solarDay(x.held[0]) + ' – ' + solarDay(x.held[1]);
   if (x.used === null && x.over === null) return t + '. <strong>Not used</strong>: newer sensors cover all it holds.';
   if (x.used === null) return t + '. <strong>Not used</strong>' + (x.over && x.over.by
-      ? ': ' + esc(x.over.by) + ' covers it.' : (x.over ? ' from ' + solarDay(x.over.from) + ' (use until).' : '.'));
+      ? ': ' + esc(x.over.by) + ' covers it.' : (x.over ? ' from ' + solarDay(x.over.from) + ' (end date).' : '.'));
   if (x.used) t += '. Used ' + solarDay(x.used[0]) + ' – ' + solarDay(x.used[1]);
   if (x.over) t += x.over.by ? '; superseded by ' + esc(x.over.by) + ' from ' + solarDay(x.over.from)
-                             : '; not used from ' + solarDay(x.over.from) + ' (use until)';
+                             : '; not used from ' + solarDay(x.over.from) + ' (end date)';
+  if (x.quiet_since) t += '. <strong>No readings since ' + solarDay(x.quiet_since) + '</strong>, while a newer sensor reports';
   return t + '.';
 }
 
@@ -2655,17 +2657,25 @@ function solarYieldHtml(a, isInv, n) {
     '<div class="solar-line">' + solarEntity('solar_y_' + n, a.yield ? a.yield.entity : '', 'solar_yield_sensor', 'yield', a.key) + '</div>' +
     '<small class="solar-muted">' + (a.yield ? solarDates(a.yield.entity) : (isInv && kids.length ? 'Its strings added up.' : '')) + '</small></div>';
   h += '<div class="solar-row"><label>History sensors <span class="solar-muted">(optional — older sensors for this ' +
-    (isInv ? 'inverter' : 'string') + ', newest first; where they overlap the newest wins)</span></label>';
+    (isInv ? 'inverter' : 'string') + ', newest first' + (a.manual ? ', in the order you set' : ', by when each started') +
+    '; where they overlap the newest wins)</span></label>';
   a.history.forEach(function(e, i) {
     h += '<div class="solar-hist"><div class="solar-line">' + solarEntity('solar_h_' + n + '_' + i, e.entity, 'solar_yield_sensor', 'hist', a.key, i) +
-      '<label class="solar-until" title="For a sensor still reporting after it was replaced: none of its figures after this day are used">Use until ' +
-        '<input type="date" data-act="until" data-a="' + a.key + '" data-i="' + i + '" value="' + esc(e.until || '') + '"></label>' +
-      '<button class="btn btn-secondary btn-sm" data-act="h-up" data-a="' + a.key + '" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + ' title="Newer">↑</button>' +
-      '<button class="btn btn-secondary btn-sm" data-act="h-down" data-a="' + a.key + '" data-i="' + i + '"' + (i === a.history.length - 1 ? ' disabled' : '') + ' title="Older">↓</button>' +
+      '<button class="btn btn-secondary btn-sm" data-act="h-up" data-a="' + a.key + '" data-i="' + i + '"' + (i === 0 ? ' disabled' : '') + ' title="Newer (sets the order by hand)">↑</button>' +
+      '<button class="btn btn-secondary btn-sm" data-act="h-down" data-a="' + a.key + '" data-i="' + i + '"' + (i === a.history.length - 1 ? ' disabled' : '') + ' title="Older (sets the order by hand)">↓</button>' +
       '<button class="btn btn-secondary btn-sm solar-del" data-act="h-remove" data-a="' + a.key + '" data-i="' + i + '">Delete</button></div>' +
-      '<small class="solar-muted">' + solarDates(e.entity) + '</small></div>';
+      '<small class="solar-muted">' + solarDates(e.entity) + '</small>' +
+      // an end date only where wanted: for a sensor still reporting after it was replaced
+      (e.showUntil || e.until
+        ? '<div class="solar-line" style="margin-top:4px;"><label class="solar-until" title="None of its figures after this day are used">End date ' +
+            '<input type="date" data-act="until" data-a="' + a.key + '" data-i="' + i + '" value="' + esc(e.until || '') + '"></label>' +
+            '<button class="solar-link" data-act="until-clear" data-a="' + a.key + '" data-i="' + i + '">Remove the end date</button></div>'
+        : '<div><button class="solar-link" data-act="until-open" data-a="' + a.key + '" data-i="' + i + '" title="For a sensor still reporting after it was replaced">Set an end date</button></div>') +
+      '</div>';
   });
-  return h + '<button class="btn btn-secondary btn-sm" data-act="h-add" data-a="' + a.key + '">+ History sensor</button></div>';
+  return h + '<button class="btn btn-secondary btn-sm" data-act="h-add" data-a="' + a.key + '">+ History sensor</button>' +
+    (a.manual && a.history.length > 1 ? ' <button class="solar-link" data-act="h-auto" data-a="' + a.key + '">Order them by when each started</button>' : '') +
+    '</div>';
 }
 
 // the battery on an inverter: its Live Power card shows the inverter's PV
@@ -2826,6 +2836,15 @@ async function solarClick(ev) {
     a.history.push({entity: '', origin: 'configured', until: ''});
   } else if (act === 'h-up' || act === 'h-down') {
     solarMove(a.history, i, act === 'h-up' ? -1 : 1);
+    a.manual = true;                                      // an order set by hand, kept until put back
+  } else if (act === 'h-auto') {
+    a.manual = false;                                     // by when each started: the server orders them on save
+  } else if (act === 'until-open') {
+    a.history[i].showUntil = true;
+    solarRender();
+    return;
+  } else if (act === 'until-clear') {
+    a.history[i].until = ''; a.history[i].showUntil = false;
   } else if (act === 'h-remove') {
     var e = a.history[i];
     if (e.entity && solar.ents[e.entity] && !(await solarConfirm('Delete history sensor?', 'This deletes ' + esc(e.entity) +
@@ -2858,7 +2877,8 @@ async function solarSave() {
     if (a.power) sensors.push({array: a.key, kind: 'power', role: 'primary', entity_id: a.power});
   });
   var body = {arrays: solar.arrays.map(function(a) {
-                return {key: a.key, name: a.name.trim(), parent: a.parent, battery: a.parent ? null : (a.battery || null)}; }),
+                return {key: a.key, name: a.name.trim(), parent: a.parent, battery: a.parent ? null : (a.battery || null),
+                        history_manual: !!a.manual}; }),
               sensors: sensors};
   solarBusy = true; solar.error = '';
   var st = document.getElementById('solar-status');

@@ -518,12 +518,17 @@ def _solar_by(store, utc_start, utc_end, key_of) -> dict:
         for ps, (kwh, _est) in got.items():
             a = out.setdefault(key_of(ps), [0.0, 0.0, {}])
             a[2][aid] = a[2].get(aid, 0.0) + kwh
+    for aid, got in (res.get("unsplit") or {}).items():   # an inverter before its strings' sensors: "u<id>"
+        for ps, (kwh, _est) in got.items():
+            a = out.setdefault(key_of(ps), [0.0, 0.0, {}])
+            a[2]["u%s" % aid] = a[2].get("u%s" % aid, 0.0) + kwh
     return out
 
 
 def _put_solar(rows, solar, key_fn) -> None:
     """Each row's `solar_kwh` and `solar_est_kwh` — the Site's — and `solar` (`{array id: kWh}`, every
-    array's, a combined one's too), 4 dp, so the page sums across rows without per-row rounding error;
+    inverter's total and string's, and `u<inverter id>`: an inverter's yield where none of its strings holds
+    the half-hour), 4 dp, so the page sums across rows without per-row rounding error;
     None where no yield is held for it — "not known", not 0."""
     for r in rows:
         v = solar.get(key_fn(r))
