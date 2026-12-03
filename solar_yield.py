@@ -193,12 +193,47 @@ async def sync(ha, store, sensor, now=None, yield_fn=None) -> dict:
 # ── An array's yield, worked out on read (the solar arrays design, 2 Dec 2026) ─────────────────────
 def array_sensors(config: dict) -> dict:
     """`{array id: [(entity_id, use_until or None)]}` — each array's yield sensors, newest first: its
-    primary, then its history sensors in their order. A primary's use_until is never set."""
-    out = {a["id"]: [] for a in config.get("arrays") or []}
+    primary, then its history sensors in their order. A primary's use_until is never set. An archived
+    inverter's arrays (§6) end at its archive date where that is earlier. See `sensor_from` for the start."""
+    arrays = config.get("arrays") or []
+    out = {a["id"]: [] for a in arrays}
+    ends = {a["id"]: a.get("archived_at") for a in arrays}
     for x in config.get("sensors") or []:
         if x["kind"] == "yield" and x["array_id"] in out:
-            out[x["array_id"]].append((x["entity_id"], x.get("use_until") if x["role"] == "secondary" else None))
+            u = x.get("use_until") if x["role"] == "secondary" else None
+            e = ends.get(x["array_id"])
+            if e and (u is None or e < u):
+                u = e
+            out[x["array_id"]].append((x["entity_id"], u))
     return out
+
+
+def sensor_from(config: dict) -> dict:
+    """`{(array id, entity_id): naive-UTC start}` — where an array starts reading a yield sensor it shares with
+    an archived inverter (§6: a replacement reusing the old one's entity ids). The holders in archive-date order:
+    each archived one from the previous one's archive date (the first from the start), the live one from the
+    last. Only shared sensors are listed; none is stored, so an unretire or a removal moves nothing."""
+    ends = {a["id"]: a.get("archived_at") for a in config.get("arrays") or []}
+    holders = {}
+    for x in config.get("sensors") or []:
+        if x["kind"] == "yield" and x["array_id"] in ends:
+            holders.setdefault(x["entity_id"], []).append(x["array_id"])
+    out = {}
+    for ent, aids in holders.items():
+        if len(aids) < 2:
+            continue
+        prev = None
+        for aid in sorted(aids, key=lambda a: (ends[a] is None, ends[a] or "", a)):
+            if prev:
+                out[(aid, ent)] = prev
+            if ends[aid]:
+                prev = ends[aid]
+    return out
+
+
+def _live(config: dict) -> list:
+    """The arrays of live inverters, in order (an archived inverter's strings read its archive date)."""
+    return [a for a in config.get("arrays") or [] if not a.get("archived_at")]
 
 
 def pick(cands):
@@ -231,6 +266,7 @@ def resolve(config: dict, rows) -> dict:
     for sensor, ps, kwh, est in rows:
         by_sensor.setdefault(sensor, {})[ps] = (float(kwh), bool(est))
     sens = array_sensors(config)
+    frm = sensor_from(config)
     arrays = config.get("arrays") or []
     kids = {}
     for a in arrays:
@@ -246,9 +282,11 @@ def resolve(config: dict, rows) -> dict:
             for ps in by_sensor.get(ent) or {}:
                 held[ps] = True
         got = {}
+        aid = a["id"]
         for ps in held:
             v = pick([by_sensor[e][ps] for e, until in mine
-                      if ps in (by_sensor.get(e) or {}) and not (until and ps >= until)])
+                      if ps in (by_sensor.get(e) or {}) and not (until and ps >= until)
+                      and not (frm.get((aid, e)) and ps < frm[(aid, e)])])
             if v is not None:
                 got[ps] = (v[0], v[0] if v[1] else 0.0)
         out[a["id"]] = got
@@ -286,19 +324,27 @@ def sensor_use(config: dict, rows) -> dict:
     """What each yield sensor gives its array, for Settings (the solar arrays design §3.5): `{entity:
     {"used": [first, last, n] or None, "over": {"by": entity, "from": ps} or None}}` — the half-hours
     `resolve` takes from it, and where the next newer sensor takes over: from that sensor's first reading
-    (or its own use-until date, where earlier). Only arrays with more than one yield sensor are looked at; a lone sensor is used for all it holds."""
+    (or its own use-until date, where earlier). Only arrays with more than one yield sensor, or one shared with an
+    archived inverter (§6), are looked at; a lone sensor is used for all it holds. Each is also keyed
+    `(array id, entity)`: a shared sensor's figures differ by array."""
     by_sensor = {}
     for sensor, ps, kwh, est in rows:
         by_sensor.setdefault(sensor, {})[ps] = float(kwh)
     out = {}
+    frm = sensor_from(config)
+    archived = {a["id"] for a in config.get("arrays") or [] if a.get("archived_at")}
+    shared = {e for _a, e in frm}                     # a sensor on an archived inverter and another (§6)
     for aid, mine in array_sensors(config).items():
-        if len(mine) < 2:
+        if len(mine) < 2 and not any(e in shared for e, _u in mine):
             continue
+        # a sensor shared with an archived inverter (§6): this array's half-hours of it only
+        mine_rows = {e: {ps: v for ps, v in (by_sensor.get(e) or {}).items()
+                         if not (frm.get((aid, e)) and ps < frm[(aid, e)])} for e, _u in mine}
         info = {e: {"used": None, "over": None} for e, _u in mine}
-        held = sorted({ps for e, _u in mine for ps in (by_sensor.get(e) or {})})
+        held = sorted({ps for e, _u in mine for ps in mine_rows[e]})
         for ps in held:
-            cands = [(e, by_sensor[e][ps]) for e, until in mine
-                     if ps in (by_sensor.get(e) or {}) and not (until and ps >= until)]
+            cands = [(e, mine_rows[e][ps]) for e, until in mine
+                     if ps in mine_rows[e] and not (until and ps >= until)]
             chosen = None
             for e, kwh in cands:
                 if chosen is None:
@@ -310,7 +356,7 @@ def sensor_use(config: dict, rows) -> dict:
                 u = info[chosen]["used"]
                 info[chosen]["used"] = [ps, ps, 1] if u is None else [u[0], ps, u[2] + 1]
             for e, until in mine:                     # held here, not chosen: taken over from here
-                if e == chosen or ps not in (by_sensor.get(e) or {}) or info[e]["over"] is not None:
+                if e == chosen or ps not in mine_rows[e] or info[e]["over"] is not None:
                     continue
                 if until and ps >= until:
                     info[e]["over"] = {"by": None, "from": until}
@@ -319,16 +365,19 @@ def sensor_use(config: dict, rows) -> dict:
         # Superseded from the next newer sensor's first reading (§5.3), where this one holds anything from then on
         # — what resolve does there (the newer wins wherever it holds), said by the dates rather than only where
         # both hold the same half-hour. Its own end date, where earlier, says it instead.
-        firsts = {e: min(by_sensor[e]) for e, _u in mine if by_sensor.get(e)}
+        firsts = {e: min(mine_rows[e]) for e, _u in mine if mine_rows[e]}
         for i, (e, until) in enumerate(mine):
             newer = next((n for n, _nu in reversed(mine[:i]) if n in firsts), None)
-            if newer is None or e not in firsts or max(by_sensor[e]) < firsts[newer]:
+            if newer is None or e not in firsts or max(mine_rows[e]) < firsts[newer]:
                 continue
             if until and until <= firsts[newer]:
                 info[e]["over"] = {"by": None, "from": until}
             else:
                 info[e]["over"] = {"by": newer, "from": firsts[newer]}
-        out.update(info)
+        for e in info:                                # a sensor on two arrays (§6): the live array's says it,
+            if e not in out or aid not in archived:   # and each array's own under (array id, entity)
+                out[e] = info[e]
+            out[(aid, e)] = info[e]
     return out
 
 
@@ -338,7 +387,7 @@ def battery_links(config: dict, batteries) -> dict:
     none; unset, the home's one battery when it has exactly one inverter and exactly one battery. Decided on
     read, never stored: adding a second inverter or battery undoes it until one is chosen, and nothing goes stale."""
     batteries = list(batteries or [])
-    tops = [a for a in config.get("arrays") or [] if a.get("parent_id") is None]
+    tops = [a for a in _live(config) if a.get("parent_id") is None]     # an archived inverter has none (§6)
     out = {}
     for a in tops:
         b = a.get("battery_meter")
@@ -361,7 +410,7 @@ def live_power_plan(config: dict, batteries) -> dict:
       inverter also has a card of its own, a dial per string.
     - Not linked: a card of its own — a dial per string with 2+ string power sensors, else one for the total.
     An inverter with no power sensor at all shows nothing."""
-    arrays = config.get("arrays") or []
+    arrays = _live(config)                            # an archived inverter shows nothing live (§6)
     power = {x["array_id"]: x["entity_id"] for x in config.get("sensors") or []
              if x["kind"] == "power" and x["role"] == "primary"}
     links = battery_links(config, batteries)

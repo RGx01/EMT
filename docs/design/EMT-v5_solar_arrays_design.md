@@ -1,6 +1,6 @@
 # Solar arrays: more than one, and their history
 
-*Design — 2 Dec 2026, decided and built the same day (archiving an inverter, §6: decided 3 Dec, to build); reworked as inverters and strings the same evening (§5,
+*Design — 2 Dec 2026, decided and built the same day (archiving an inverter, §6: decided and built 3 Dec); reworked as inverters and strings the same evening (§5,
 which overrides §3.1, §3.4–§3.6 where they differ). Builds on the solar yield design (29 Nov 2026,
 `docs/design/EMT-v5_solar_yield_design.md`), which gave the Site one yield sensor and one PV power sensor.*
 
@@ -219,7 +219,7 @@ way into the month; in later months it was 0. Decided:
 The HH view's rows are each half-hour's own, not aggregated, and carry `solar` rather than `solar_by`: its
 strings read as nothing held (found here; `barSolarBy` reads either).
 
-## 6. Archiving an inverter (3 Dec 2026, decided; to build)
+## 6. Archiving an inverter (3 Dec 2026, decided and built the same day)
 
 The user, the morning after §5.3:
 
@@ -264,7 +264,9 @@ inverter split or merged), the user wants old and new apart, or the house is a d
   are ordered by archive date; each archived holder reads it from the previous holder's archive date (from the
   start for the first) **up to its own**, and the live holder from the last. Without the start bound the new
   inverter would claim the old one's whole history: HA's statistics for a reused id cover both. `resolve` and
-  `sensor_use` take the bounds from the config; none is stored, so an unretire or a removal moves nothing.
+  `sensor_use` take the bounds from the config (`solar_yield.sensor_from`); none is stored, so an unretire or a
+  removal moves nothing. Settings gives a shared sensor each array's own dates (`sensor_use` keys them by array
+  as well): on the preview the replacement's one sensor first showed the archived inverter's days.
 - **`UNIQUE (kind, entity_id)` goes**, as SQLite cannot say "one live array" across rows: `solar_sensors` is
   rebuilt without it on first open (a table rebuild, not `DROP`, which older SQLite refuses — §5.3's CI
   failure), and `api_solar_save` refuses an entity on two live arrays. `solar_yield_sensors` lists an entity

@@ -18,7 +18,7 @@ the hybrid fold for one with an EV meter (`_hybrid_ev_by_block`).
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import car_first as _car_first
@@ -486,12 +486,23 @@ def _solar_meta(store) -> dict:
         return {"has_solar": False}
     own = {x["array_id"] for x in cfg["sensors"] if x["kind"] == "yield"}
     arrays = []
-    for t in (a for a in cfg["arrays"] if a["parent_id"] is None):
+    tops = [a for a in cfg["arrays"] if a["parent_id"] is None]
+    # an archived inverter (§6) after the live ones, named with its date; the page draws it only in a period
+    # where it holds yield above 0, so a lifetime view shows old and new side by side
+    tops.sort(key=lambda a: (a.get("archived_at") is not None, a.get("archived_at") or ""))
+    tz = None
+    for t in tops:
         kids = [k for k in cfg["arrays"] if k["parent_id"] == t["id"] and k["id"] in own]
         if t["id"] not in own and not kids:
             continue                                   # no figure at all
-        arrays.append({"id": t["id"], "name": t["name"], "parent": None, "combined": bool(kids),
-                       "measured": t["id"] in own})
+        name = t["name"]
+        if t.get("archived_at"):
+            from zoneinfo import ZoneInfo
+            tz = tz or ZoneInfo(store.site_timezone() or "UTC")
+            d = datetime.fromisoformat(t["archived_at"]).replace(tzinfo=timezone.utc).astimezone(tz)
+            name = "%s (archived %d %s %d)" % (name, d.day, d.strftime("%b"), d.year)
+        arrays.append({"id": t["id"], "name": name, "parent": None, "combined": bool(kids),
+                       "measured": t["id"] in own, "archived": bool(t.get("archived_at"))})
         arrays.extend({"id": k["id"], "name": k["name"], "parent": t["id"], "combined": False, "measured": True}
                       for k in kids)
     return {"has_solar": True, "solar_arrays": arrays} if arrays else {"has_solar": False}

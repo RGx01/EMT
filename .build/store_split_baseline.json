@@ -78,6 +78,8 @@
     "set_meta",
     "set_period_postcode",
     "set_vat_calendar",
+    "solar_archive",
+    "solar_unretire",
     "split_config_period_at",
     "unretire_meter",
     "update_attribution_run",
