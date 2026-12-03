@@ -5,7 +5,7 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
-## [Unreleased]
+## [2026.12.2] — 2026-12-03
 
 - **Solar inverters and their strings.** Settings → Site → **Solar** now holds your panels as inverters: each
   with a name, a total yield sensor and a total PV power sensor where it has them, and a **string** for each set
