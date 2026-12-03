@@ -453,13 +453,18 @@ CREATE TABLE IF NOT EXISTS solar_arrays (
     show_power  INTEGER NOT NULL DEFAULT 1,
     added_at    TEXT    NOT NULL,
     battery_meter TEXT,                           -- an inverter's battery device (meter id), 'none', or NULL
-    history_manual INTEGER                        -- 1: its history sensors in the order set by hand; NULL: by their data
+    history_manual INTEGER,                       -- 1: its history sensors in the order set by hand; NULL: by their data
+    archived_at TEXT,                             -- an archived inverter (§6): naive UTC, the start of its archive day; NULL live
+    archived_reason TEXT                          -- why, as the user put it (optional)
 );
 -- An array's sensors, as a device's (device sensors design §2): one primary per kind, read live (the
 -- yield synced each half-hour, the PV power for the dial); `secondary` yield sensors are for its history,
 -- newest first by `position`. Where they overlap the newest holding a half-hour wins; a 0 gives way to an
 -- older sensor holding more. `use_until` (naive UTC, exclusive): a history sensor still reporting after it
--- was replaced is not used from then. An entity is on one array only, per kind.
+-- was replaced is not used from then. An entity is on one LIVE array only, per kind, and any number of archived
+-- ones (§6, 3 Dec 2026: a replacement inverter reusing the old one's entity ids; split by the archive date when
+-- read). SQLite cannot say that across rows: api_solar_save checks it. A table from before, with
+-- UNIQUE (kind, entity_id), is rebuilt without it on open (_solar_to_arrays).
 CREATE TABLE IF NOT EXISTS solar_sensors (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     array_id    INTEGER NOT NULL,
@@ -469,8 +474,7 @@ CREATE TABLE IF NOT EXISTS solar_sensors (
     position    INTEGER,
     use_until   TEXT,
     origin      TEXT    NOT NULL DEFAULT 'configured',   -- configured | rename | site (the upgrade)
-    added_at    TEXT    NOT NULL,
-    UNIQUE (kind, entity_id)
+    added_at    TEXT    NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_solar_sensors_primary
     ON solar_sensors (array_id, kind) WHERE role = 'primary';
@@ -1630,6 +1634,9 @@ class BlockStore:
             ("battery_meter",          "solar_arrays",    "TEXT",        _sa_cols),
             # ── its history sensors in an order set by hand, not by their data (§5.3, 3 Dec 2026)
             ("history_manual",         "solar_arrays",    "INTEGER",     _sa_cols),
+            # ── an archived inverter: from when, and why (§6, 3 Dec 2026)
+            ("archived_at",            "solar_arrays",    "TEXT",        _sa_cols),
+            ("archived_reason",        "solar_arrays",    "TEXT",        _sa_cols),
             ("carbon_g",         "blocks",          "REAL",              _b_cols),
             ("imp_provisional",  "blocks",          "INTEGER NOT NULL DEFAULT 0", _b_cols),
             # ── 3.0.0 Kraken API integration columns (upgrade path) ──────────
@@ -2820,6 +2827,31 @@ class BlockStore:
         except Exception as e:
             logger.warning("solar yield: the rebuild by sensor failed: %s", e)
         try:
+            # §6 (3 Dec 2026): an entity may be on one live array and any archived ones, so the table's
+            # UNIQUE (kind, entity_id) goes. A rebuild, as SQLite cannot drop a constraint; its rows and ids kept.
+            ddl = self._conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'solar_sensors'").fetchone()
+            if ddl and "UNIQUE" in (ddl[0] or "").upper():
+                with self._conn:
+                    self._conn.execute("DROP INDEX IF EXISTS idx_solar_sensors_primary")
+                    self._conn.execute("ALTER TABLE solar_sensors RENAME TO solar_sensors_v1")
+                    self._conn.execute(
+                        "CREATE TABLE solar_sensors (id INTEGER PRIMARY KEY AUTOINCREMENT, array_id INTEGER NOT NULL, "
+                        "kind TEXT NOT NULL CHECK (kind IN ('yield', 'power')), entity_id TEXT NOT NULL, "
+                        "role TEXT NOT NULL CHECK (role IN ('primary', 'secondary')), position INTEGER, use_until TEXT, "
+                        "origin TEXT NOT NULL DEFAULT 'configured', added_at TEXT NOT NULL)")
+                    self._conn.execute(
+                        "INSERT INTO solar_sensors (id, array_id, kind, entity_id, role, position, use_until, origin, "
+                        "added_at) SELECT id, array_id, kind, entity_id, role, position, use_until, origin, added_at "
+                        "FROM solar_sensors_v1")
+                    self._conn.execute("DROP TABLE solar_sensors_v1")
+                    self._conn.execute(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS idx_solar_sensors_primary "
+                        "ON solar_sensors (array_id, kind) WHERE role = 'primary'")
+                logger.info("solar sensors: an entity may now be on an archived inverter too")
+        except Exception as e:
+            logger.warning("solar sensors: the rebuild without one array per entity failed: %s", e)
+        try:
             cols = {r[1] for r in self._conn.execute("PRAGMA table_info(meters)")}
             if "solar_yield_sensor" not in cols or self._conn.execute(
                     "SELECT 1 FROM solar_arrays LIMIT 1").fetchone():
@@ -2860,7 +2892,8 @@ class BlockStore:
     # ── Solar arrays and their yield (the solar yield design, 29 Nov 2026; arrays, 2 Dec 2026) ──
     def solar_config(self) -> dict:
         """`{arrays: [...], sensors: [...]}` — every array (id, name, parent_id, position, battery_meter: an
-        inverter's battery link, see the table; history_manual: its history sensors in the order set by hand)
+        inverter's battery link, see the table; history_manual: its history sensors in the order set by hand;
+        added_at; archived_at and archived_reason: an archived inverter's, §6 — a string reads its inverter's)
         and sensor (id, array_id, kind, entity_id, role, position, use_until, origin; a yield sensor's
         first_held and last_held, the half-hours it holds), in order: arrays by parent then position, sensors
         primary first, then the history sensors newest first — by the data (their first held half-hour, the
@@ -2868,8 +2901,13 @@ class BlockStore:
         hand (the solar arrays design §5.3)."""
         try:
             rows = [dict(r) for r in self._conn.execute(
-                "SELECT id, name, parent_id, position, battery_meter, history_manual FROM solar_arrays "
-                "ORDER BY position, id")]
+                "SELECT id, name, parent_id, position, battery_meter, history_manual, added_at, archived_at, "
+                "archived_reason FROM solar_arrays ORDER BY position, id")]
+            top = {r["id"]: r for r in rows if r["parent_id"] is None}
+            for r in rows:                     # a string is archived with its inverter
+                if r["parent_id"] is not None and r["parent_id"] in top:
+                    r["archived_at"] = top[r["parent_id"]]["archived_at"]
+                    r["archived_reason"] = top[r["parent_id"]]["archived_reason"]
             arrays = []                        # each top-level array, then the arrays inside it
             for t in (r for r in rows if r["parent_id"] is None):
                 arrays.append(t)
@@ -2899,7 +2937,7 @@ class BlockStore:
             r = self._conn.execute(
                 "SELECT (SELECT GROUP_CONCAT(l, char(31)) FROM (SELECT id || ',' || name || ',' || "
                 "COALESCE(parent_id, '') || ',' || position || ',' || COALESCE(battery_meter, '') || ',' || "
-                "COALESCE(history_manual, '') AS l FROM solar_arrays ORDER BY id)), "
+                "COALESCE(history_manual, '') || ',' || COALESCE(archived_at, '') AS l FROM solar_arrays ORDER BY id)), "
                 "(SELECT GROUP_CONCAT(l, char(31)) FROM (SELECT array_id || ',' || kind || ',' || entity_id || ',' || "
                 "role || ',' || COALESCE(position, '') || ',' || COALESCE(use_until, '') AS l FROM solar_sensors "
                 "ORDER BY id))").fetchone()
@@ -2908,13 +2946,59 @@ class BlockStore:
         return "" if not r[0] else "%s|%s" % (r[0], r[1] or "")
 
     def solar_yield_sensors(self) -> list:
-        """`[(entity_id, role)]`: every yield sensor on an array, primaries first."""
+        """`[(entity_id, role)]`: every yield sensor on a live array, once, primaries first. One only on archived
+        inverters (§6) is not synced: what it holds stays as it is. One on a live array and an archived one is
+        synced as the live array's."""
         try:
-            return [(r[0], r[1]) for r in self._conn.execute(
-                "SELECT entity_id, role FROM solar_sensors WHERE kind = 'yield' "
-                "ORDER BY role = 'secondary', array_id, position, id")]
+            out, seen = [], set()
+            for r in self._conn.execute(
+                    "SELECT s.entity_id, s.role FROM solar_sensors s JOIN solar_arrays a ON a.id = s.array_id "
+                    "LEFT JOIN solar_arrays p ON p.id = a.parent_id WHERE s.kind = 'yield' "
+                    "AND COALESCE(p.archived_at, a.archived_at) IS NULL "
+                    "ORDER BY s.role = 'secondary', s.array_id, s.position, s.id"):
+                if r[0] not in seen:
+                    seen.add(r[0])
+                    out.append((r[0], r[1]))
+            return out
         except Exception:
             return []
+
+    def solar_archive(self, inverter_id: int, archived_at: str, reason: str = None) -> None:
+        """Archive an inverter, with its strings, from `archived_at` (naive UTC, the start of the local day; §6).
+        Nothing it holds is changed: its sensors stay on it, unread live, so ↩ Unretire brings it back as it was.
+        Raises ValueError for a string, an archived inverter, or one that is not there."""
+        r = self._conn.execute("SELECT parent_id, archived_at FROM solar_arrays WHERE id = ?",
+                               (inverter_id,)).fetchone()
+        if r is None:
+            raise ValueError("that inverter isn't there")
+        if r[0] is not None:
+            raise ValueError("a string is archived with its inverter")
+        if r[1] is not None:
+            raise ValueError("that inverter is archived already")
+        with self._conn:
+            self._conn.execute("UPDATE solar_arrays SET archived_at = ?, archived_reason = ? WHERE id = ?",
+                               (archived_at, (reason or "").strip() or None, inverter_id))
+
+    def solar_unretire(self, inverter_id: int) -> None:
+        """Bring an archived inverter back (§6), as a device's ↩ Unretire does: refused (ValueError, naming
+        them) while a live array holds any of its sensors, yield or power — a replacement that took its ids."""
+        r = self._conn.execute("SELECT parent_id, archived_at FROM solar_arrays WHERE id = ?",
+                               (inverter_id,)).fetchone()
+        if r is None or r[0] is not None or r[1] is None:
+            raise ValueError("that inverter isn't archived")
+        clash = self._conn.execute(
+            "SELECT DISTINCT s.entity_id FROM solar_sensors s JOIN solar_arrays a ON a.id = s.array_id "
+            "WHERE a.id = ? OR a.parent_id = ? INTERSECT "
+            "SELECT s.entity_id FROM solar_sensors s JOIN solar_arrays a ON a.id = s.array_id "
+            "LEFT JOIN solar_arrays p ON p.id = a.parent_id "
+            "WHERE COALESCE(p.archived_at, a.archived_at) IS NULL", (inverter_id, inverter_id)).fetchall()
+        if clash:
+            raise ValueError("%s %s on a live inverter now: take %s off it first" % (
+                ", ".join(sorted(c[0] for c in clash)), "is" if len(clash) == 1 else "are",
+                "it" if len(clash) == 1 else "them"))
+        with self._conn:
+            self._conn.execute("UPDATE solar_arrays SET archived_at = NULL, archived_reason = NULL WHERE id = ?",
+                               (inverter_id,))
 
     def save_solar_config(self, arrays: list, sensors: list, dropped: list = ()) -> dict:
         """Replace the arrays and their sensors with `arrays` ([{key, name, parent, battery, id}], `parent`
@@ -2925,6 +3009,9 @@ class BlockStore:
         now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
         ids = {}
         old = {r[0]: r[1] for r in self._conn.execute("SELECT id, added_at FROM solar_arrays")}
+        # an archived inverter stays archived through a save (§6): only Archive and ↩ Unretire move it
+        arch = {r[0]: (r[1], r[2]) for r in self._conn.execute(
+            "SELECT id, archived_at, archived_reason FROM solar_arrays WHERE archived_at IS NOT NULL")}
         with self._conn:
             self._conn.execute("DELETE FROM solar_sensors")
             self._conn.execute("DELETE FROM solar_arrays")
@@ -2936,10 +3023,12 @@ class BlockStore:
                 # page's rows name arrays by id
                 keep = a.get("id") if isinstance(a.get("id"), int) and a["id"] in old else None
                 bat = (a.get("battery") or None) if par is None else None    # an inverter's, never a string's
+                ar = arch.get(keep) if par is None else None
                 ids[a["key"]] = self._conn.execute(
                     "INSERT INTO solar_arrays (id, name, parent_id, position, show_power, added_at, battery_meter, "
-                    "history_manual) VALUES (?, ?, ?, ?, 1, ?, ?, ?)",
-                    (keep, a["name"], par, n, old.get(keep) or now, bat, 1 if a.get("history_manual") else None)).lastrowid
+                    "history_manual, archived_at, archived_reason) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)",
+                    (keep, a["name"], par, n, old.get(keep) or now, bat,
+                     1 if a.get("history_manual") else None, ar[0] if ar else None, ar[1] if ar else None)).lastrowid
             sec = {}
             for x in sensors:
                 aid = ids[x["array"]]

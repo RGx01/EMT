@@ -1,6 +1,6 @@
 # Solar arrays: more than one, and their history
 
-*Design — 2 Dec 2026, decided and built the same day; reworked as inverters and strings the same evening (§5,
+*Design — 2 Dec 2026, decided and built the same day (archiving an inverter, §6: decided and built 3 Dec); reworked as inverters and strings the same evening (§5,
 which overrides §3.1, §3.4–§3.6 where they differ). Builds on the solar yield design (29 Nov 2026,
 `docs/design/EMT-v5_solar_yield_design.md`), which gave the Site one yield sensor and one PV power sensor.*
 
@@ -218,3 +218,94 @@ way into the month; in later months it was 0. Decided:
 
 The HH view's rows are each half-hour's own, not aggregated, and carry `solar` rather than `solar_by`: its
 strings read as nothing held (found here; `barSolarBy` reads either).
+
+## 6. Archiving an inverter (3 Dec 2026, decided and built the same day)
+
+The user, the morning after §5.3:
+
+> we may need an archive inverter option also. the idea being that in the event of a field replacement we could
+> keep the history and set up a new one. not sure what would happen if same sensor names were reused on the new
+> replacement
+
+and then: "what if user moves house?"
+
+### 6.1 When it is not needed
+
+- **The replacement reuses the old entity ids and the layout is the same.** Nothing to do. HA's statistics for an
+  id carry on across the swap (a `total_increasing` counter that falls back towards 0 is a meter reset, not
+  negative yield), so EMT sees one inverter with continuous history.
+- **New entity ids, same layout.** History sensors already cover it (§3.2, §5.3): the new sensor is the
+  inverter's own, the old one a history sensor, and the hand-over is read from the data.
+
+Archiving is for keeping the old inverter as **its own, named thing**: the layout changed (other strings, an
+inverter split or merged), the user wants old and new apart, or the house is a different one (§6.5).
+
+### 6.2 Decided (the user)
+
+- **The device policy, word for word.** A device is **Archive**d from a date with an optional reason, comes back
+  with **↩ Unretire** (refused while a live device uses its sensor, `BlockStore.unretire_meter`), and goes for
+  good with **✕ Remove**, whose dialog says to take a backup first. A solar inverter does the same, in the same
+  words. §5.1's **Delete** buttons become **✕ Remove**.
+- **Lifetime stats.** An archived inverter's history stays in Usage Stats; its columns appear only in a period
+  where it holds yield above 0, so a lifetime view shows old and new side by side and a later year only the new.
+- **Settings:** archived inverters in a collapsed **Archived inverters** section under the live ones.
+
+### 6.3 The design
+
+- **An inverter is archived, with its strings.** A string is never archived alone; a string's sensor replaced
+  is a history sensor (§3.2). `solar_arrays` gains `archived_at` (naive UTC, the start of the chosen local day;
+  exclusive, as `use_until` is) and `archived_reason`, set on the inverter row only. Two `ADD COLUMN`s.
+- **From the archive date an archived inverter and its strings:** are not synced, unless a live array holds the
+  same entity (below); have no Live Power card and no dial (`live_power_plan` passes them over); lose their
+  battery link (`battery_links` counts live inverters only, so one live inverter and one battery link by
+  themselves again). Their sensors stay configured, unread live, so ↩ Unretire brings them back as they were.
+- **A reused entity is split by date, on read; nothing is copied.** `solar_yield` keeps each sensor's
+  half-hours once (§3.3). An entity may be on **one live array and any number of archived ones**. Its holders
+  are ordered by archive date; each archived holder reads it from the previous holder's archive date (from the
+  start for the first) **up to its own**, and the live holder from the last. Without the start bound the new
+  inverter would claim the old one's whole history: HA's statistics for a reused id cover both. `resolve` and
+  `sensor_use` take the bounds from the config (`solar_yield.sensor_from`); none is stored, so an unretire or a
+  removal moves nothing. Settings gives a shared sensor each array's own dates (`sensor_use` keys them by array
+  as well): on the preview the replacement's one sensor first showed the archived inverter's days.
+- **`UNIQUE (kind, entity_id)` goes**, as SQLite cannot say "one live array" across rows: `solar_sensors` is
+  rebuilt without it on first open (a table rebuild, not `DROP`, which older SQLite refuses — §5.3's CI
+  failure), and `api_solar_save` refuses an entity on two live arrays. `solar_yield_sensors` lists an entity
+  once.
+- **The archive date is offered, never guessed silently.** The dialog prefills the day after the inverter's
+  sensors last held a half-hour, where that is a day or more ago (new entity ids: the old ones stopped);
+  otherwise today. A reused id shows nothing in the data, so the user sets it. A house move prefills its date
+  (§6.5).
+- **↩ Unretire** is refused while a live array holds any of the inverter's sensors (yield or power), naming
+  them, as a device's is. The date cannot be edited: unretire, then archive again.
+- **✕ Remove** of an archived inverter drops the half-hours of its yield sensors that no other array holds
+  (live or archived) — what the save's `before − after` already does, the entities being a set.
+- **Usage Stats:** an archived inverter is labelled "<name> (archived <date>)", ordered after the live ones;
+  "rest of" and its total column as any inverter's (§5.3), and only in a period where it is above 0. The Site's
+  Total is every inverter's added up; the date bounds keep a reused entity from counting twice.
+
+### 6.4 Settings
+
+Under the live inverters, collapsed, **Archived inverters (n)**. Each shows its name, its strings and sensors
+(read-only), "📦 Archived <date> — <reason>", **↩ Unretire** and **✕ Remove**. A live inverter gains
+**Archive** beside **✕ Remove**, opening a dialog with the date and an optional reason, as a device's does.
+Archiving saves at once, as a device's does, not with the card's Save; a card with unsaved changes asks to save
+or discard them first.
+
+### 6.5 A house move
+
+EMT already finds a move: a new import supply point in the stored agreements is a **House move** home era, dated
+at its first (`engine._find_home_eras`, the home eras design). Where one is newer than a live inverter's
+`added_at`, Settings → Solar says so: "You moved on <date>. Archive <inverter> at that date?", with **Archive**
+(the dialog, prefilled) and **Not now** (remembered per era in `store_meta`). Never archived by itself: someone
+may have taken their battery and inverter with them (the flag-not-act rule, #334). A move to another supplier or
+another Octopus account shows no new supply point, so no notice; the user archives by hand, as for a replaced
+inverter. A new house with panels of its own: new inverters, and a reused entity id is split at the archive
+date as in §6.3. A new house without: the Total stops at the move.
+
+### 6.6 Open
+
+Nothing. A refurbished replacement whose lifetime counter starts above the old one's never falls back, so HA
+records the jump as yield in one hour. The sync already refuses it: a half-hour above `solar_yield.CEILING_KWH`
+(50 kWh; 100 kWh for an hourly statistic) or a negative change is never stored, and the refusals are logged
+("solar yield: refused …"), as the device and main-meter ceilings in `engine._apply_pass2` refuse a lost opener.
+A jump under the ceiling (a new unit's factory-test kWh) is counted in its hour; accepted.

@@ -28,8 +28,15 @@ internal name for everything before the first public release and never appears i
   that inverter's total, as the one PV dial did. With one inverter and one battery they go together without
   asking. An inverter with no battery has a Solar card of its own, and one with two or more strings that
   have PV power sensors has a card with a dial for each string.
-- **Deleting is a labelled Delete button**, asked in EMT's own dialog, and a save Settings refuses now says why
-  in the Solar card and keeps your changes, instead of looking saved and coming back on the next visit.
+- **Removing is a labelled ✕ Remove button**, as for devices, asked in EMT's own dialog, and a save Settings
+  refuses now says why in the Solar card and keeps your changes, instead of looking saved and coming back on the
+  next visit.
+- **Archive an inverter** you replaced, or the panels of a house you moved from, as you archive a device: from a
+  date, with an optional reason. It stops syncing and leaves Live Power, and its history stays in Usage Stats as
+  its own inverter, named with its date, in the periods it has yield. **↩ Unretire** brings it back. A
+  replacement can reuse the old inverter's sensors: the figures before the date go to the old one, those from it
+  to the new one, never both. When EMT has found a house move after an inverter was set up, the Solar card offers
+  to archive it at that date; it never archives anything by itself.
 
 ## [2026.12.1] — 2026-12-02
 

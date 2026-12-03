@@ -197,8 +197,9 @@ class TheCard(unittest.TestCase):
     def test_deleting_is_a_labelled_button_and_emts_own_dialog(self):
         block = PAGE[PAGE.index("// ── Solar: inverters and their strings"):PAGE.index("// ── Entity dropdown")]
         self.assertNotIn("confirm(", block.replace("solarConfirm(", ""))
-        self.assertIn('data-act="remove" data-a="\' + a.key + \'">Delete</button>', block)
-        self.assertNotIn("✕", block)
+        # labelled ✕ Remove since §6 (3 Dec 2026), the devices' word
+        self.assertIn('data-act="remove" data-a="\' + a.key + \'">✕ Remove</button>', block)
+        self.assertNotIn('">✕</button>', block)              # never the bare ✕ again
         self.assertIn("+ Add another inverter", block)
         self.assertIn('data-act="add-string"', block)
 

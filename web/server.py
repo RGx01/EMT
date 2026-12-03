@@ -2714,6 +2714,38 @@ def _solar_until_utc(day, tz_name):
     return t.replace(tzinfo=None).isoformat(timespec="seconds")
 
 
+def _solar_day_start_utc(day, tz_name):
+    """A local date as the naive-UTC start of that day (an archive date, §6), or None."""
+    from datetime import date as _date, timedelta as _td
+    if not day:
+        return None
+    return _solar_until_utc((_date.fromisoformat(day) - _td(days=1)).isoformat(), tz_name)
+
+
+_SOLAR_MOVES_SEEN = "solar_move_dismissed"   # store_meta: the house moves whose archive notice was answered "Not now"
+
+
+def _solar_move_notice(store, cfg, tz) -> dict:
+    """The newest House move home era (found, or added by hand) newer than a live inverter's added_at, unless
+    answered "Not now": `{date, inverters: [ids]}`, or None. Only said: nothing is archived by it (§6.5)."""
+    import home_eras as _he
+    try:
+        seen = set(store.get_meta(_SOLAR_MOVES_SEEN) or [])
+    except Exception:
+        seen = set()
+    moves = sorted({e.get("start") for e in _he.load(store) if e.get("kind") == "house_move" and e.get("start")},
+                   reverse=True)
+    for d in moves:
+        if d in seen:
+            continue
+        inv = [a["id"] for a in cfg["arrays"] if a["parent_id"] is None and not a.get("archived_at")
+               and (_solar_local_day(a.get("added_at"), tz) or "9999") < d]
+        if inv:
+            return {"date": d, "inverters": inv}
+        return None                                    # the newest move has no inverter from before it
+    return None
+
+
 def _solar_view(store) -> dict:
     """The Solar section's state: the arrays, their sensors, and each yield sensor's dates — what it
     holds, what the array takes from it, and where a newer sensor or its use-until date takes over."""
@@ -2721,7 +2753,8 @@ def _solar_view(store) -> dict:
     tz = _config_timezone()
     cfg = store.solar_config()
     spans = store.solar_sensor_spans()
-    multi = [a for a, m in _sy.array_sensors(cfg).items() if len(m) > 1]
+    shared = {e for _a, e in _sy.sensor_from(cfg)}             # on an archived inverter and another (§6)
+    multi = [a for a, m in _sy.array_sensors(cfg).items() if len(m) > 1 or any(e in shared for e, _u in m)]
     use = {}
     if multi:
         ents = [x["entity_id"] for x in cfg["sensors"] if x["kind"] == "yield" and x["array_id"] in multi]
@@ -2746,7 +2779,7 @@ def _solar_view(store) -> dict:
         if x["kind"] == "yield":
             sp = spans.get(x["entity_id"])
             d["held"] = ([_solar_local_day(sp[0], tz), _solar_local_day(sp[1], tz), sp[2]] if sp else None)
-            u = use.get(x["entity_id"])
+            u = use.get((x["array_id"], x["entity_id"]), use.get(x["entity_id"]))
             if u is not None:
                 d["used"] = ([_solar_local_day(u["used"][0], tz), _solar_local_day(u["used"][1], tz), u["used"][2]]
                              if u["used"] else None)
@@ -2761,7 +2794,17 @@ def _solar_view(store) -> dict:
         meters_cfg = {}
     bats = _solar_batteries(meters_cfg)
     links = _sy.battery_links(cfg, bats)
-    return {"arrays": cfg["arrays"], "sensors": sensors, "timezone": tz,
+    arrays = []
+    for a in cfg["arrays"]:
+        d = dict(a)
+        d["archived_date"] = _solar_local_day(a.get("archived_at"), tz)
+        arrays.append(d)
+    try:
+        move = _solar_move_notice(store, cfg, tz)
+    except Exception as e:
+        logger.debug("solar: house move notice: %s", e)
+        move = None
+    return {"arrays": arrays, "sensors": sensors, "timezone": tz, "move": move,
             "batteries": [{"id": b, "name": ((meters_cfg.get(b) or {}).get("meta") or {}).get("device") or b}
                           for b in bats],
             "links": {str(k): v for k, v in links.items()}}
@@ -2775,11 +2818,12 @@ def api_solar():
         return _error_reply(e)
 
 
-def _solar_check(body, tz):
+def _solar_check(body, tz, archived=()):
     """`(arrays, sensors, error)` from the Solar section's save, checked: names (once among their siblings),
     inverters and their strings one level deep, a battery only on an inverter, one entity per kind on one
-    array only, a use-until date only on a history sensor. Each refusal names what to change: the page shows it
-    in the Solar card and keeps the unsaved changes."""
+    LIVE array only (any number of archived ones, §6: `archived`, the archived inverters' ids as stored), a
+    use-until date only on a history sensor. Each refusal names what to change: the page shows it in the Solar
+    card and keeps the unsaved changes."""
     import re as _re
     arrays, sensors, keys = [], [], {}
     raw = body.get("arrays") if isinstance(body, dict) else None
@@ -2799,8 +2843,13 @@ def _solar_check(body, tz):
         arrays.append({"key": key, "name": name, "parent": a.get("parent") or None, "battery": bat or None,
                        "history_manual": a.get("history_manual") is True,
                        "id": int(key[1:]) if key[:1] == "a" and key[1:].isdigit() else None})
-    names = {}                                  # a name once among its siblings: two inverters may each have "East"
+    archived = set(archived or ())
+    gone = {a["key"] for a in arrays if a["id"] in archived}    # an archived inverter, and below its strings
+    gone |= {a["key"] for a in arrays if a["parent"] in gone}
+    names = {}                                  # a name once among its live siblings: two inverters may each have "East"
     for a in arrays:
+        if a["key"] in gone:
+            continue
         k = (a["parent"], a["name"].lower())
         if k in names:
             return None, None, ("two inverters are called %s" if a["parent"] is None
@@ -2836,10 +2885,11 @@ def _solar_check(body, tz):
             return None, None, "a sensor was sent without its array"
         if kind == "power" and role != "primary":
             return None, None, "a PV power sensor has no history sensors"
-        if (kind, ent) in seen:
+        if (kind, ent) in seen and arr not in gone:
             return None, None, "%s is on %s and %s: a sensor can be on one inverter or string only" % (
                 ent, keys[seen[(kind, ent)]]["name"], keys[arr]["name"])
-        seen[(kind, ent)] = arr
+        if arr not in gone:
+            seen[(kind, ent)] = arr
         if role == "primary":
             if (arr, kind) in prim:
                 return None, None, "%s has two live %s sensors" % (keys[arr]["name"], kind)
@@ -2860,11 +2910,16 @@ def api_solar_save():
     it (the page asked first); every other sensor's are kept, so nothing is fetched again."""
     body = request.get_json(silent=True) or {}
     tz = _config_timezone()
-    arrays, sensors, err = _solar_check(body, tz)
+    try:
+        cfg = store_access.store().solar_config()
+    except Exception as e:
+        return _error_reply(e)
+    arrays, sensors, err = _solar_check(body, tz, [a["id"] for a in cfg["arrays"]
+                                                   if a["parent_id"] is None and a.get("archived_at")])
     if err:
         return jsonify({"error": err}), 400
     try:
-        before = {x["entity_id"] for x in store_access.store().solar_config()["sensors"] if x["kind"] == "yield"}
+        before = {x["entity_id"] for x in cfg["sensors"] if x["kind"] == "yield"}
         after = {x["entity_id"] for x in sensors if x["kind"] == "yield"}
         dropped = sorted(before - after)
         _engine_write(lambda st: st.save_solar_config(arrays, sensors, dropped))
@@ -2873,6 +2928,66 @@ def api_solar_save():
         else:
             logger.info("solar arrays: saved (%d array(s))", len(arrays))
         return jsonify(dict(_solar_view(store_access.store()), ok=True, dropped=dropped))
+    except Exception as e:
+        return _error_reply(e)
+
+
+@app.route("/api/solar/archive", methods=["POST"])
+def api_solar_archive():
+    """Archive an inverter, with its strings, from a local day (§6): {id, date, reason}. Saved at once, as a
+    device's Archive is; its history stays. A date after today is refused."""
+    import re as _re
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+    body = request.get_json(silent=True) or {}
+    tz = _config_timezone()
+    inv, day = body.get("id"), str(body.get("date") or "")
+    if type(inv) is not int or not _re.match(r"^\d{4}-\d{2}-\d{2}$", day):
+        return jsonify({"error": "an inverter and a date are needed"}), 400
+    if day > _dt.now(ZoneInfo(tz or "UTC")).date().isoformat():
+        return jsonify({"error": "the archive date can't be after today"}), 400
+    reason = " ".join(str(body.get("reason") or "").split())[:120]
+    try:
+        at = _solar_day_start_utc(day, tz)
+        _engine_write(lambda st: st.solar_archive(inv, at, reason))
+        logger.info("solar arrays: inverter %d archived from %s", inv, day)
+        return jsonify(dict(_solar_view(store_access.store()), ok=True))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return _error_reply(e)
+
+
+@app.route("/api/solar/unretire", methods=["POST"])
+def api_solar_unretire():
+    """↩ Unretire an archived inverter (§6): {id}. Refused while a live inverter holds any of its sensors."""
+    body = request.get_json(silent=True) or {}
+    inv = body.get("id")
+    if type(inv) is not int:
+        return jsonify({"error": "no inverter"}), 400
+    try:
+        _engine_write(lambda st: st.solar_unretire(inv))
+        logger.info("solar arrays: inverter %d unretired", inv)
+        return jsonify(dict(_solar_view(store_access.store()), ok=True))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return _error_reply(e)
+
+
+@app.route("/api/solar/move-seen", methods=["POST"])
+def api_solar_move_seen():
+    """"Not now" on the house-move notice (§6.5): {date}, that move's, not said again."""
+    import re as _re
+    day = str((request.get_json(silent=True) or {}).get("date") or "")
+    if not _re.match(r"^\d{4}-\d{2}-\d{2}$", day):
+        return jsonify({"error": "no date"}), 400
+    try:
+        def _w(st):
+            seen = st.get_meta(_SOLAR_MOVES_SEEN) or []
+            st.set_meta(_SOLAR_MOVES_SEEN, sorted(set(seen if isinstance(seen, list) else []) | {day}))
+        _engine_write(_w)
+        return jsonify(dict(_solar_view(store_access.store()), ok=True))
     except Exception as e:
         return _error_reply(e)
 
