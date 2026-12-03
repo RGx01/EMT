@@ -108,7 +108,13 @@ class TheHistoryOrder(unittest.TestCase):
         p = os.path.join(tempfile.mkdtemp(), "blocks.db")
         BlockStore(p).close()
         c = sqlite3.connect(p)
-        c.execute("ALTER TABLE solar_arrays DROP COLUMN history_manual")
+        # The table as it was before the column, rebuilt rather than DROP COLUMN: CI's older SQLite
+        # refuses that here ("incomplete input", the DDL's trailing comment).
+        c.executescript(
+            "DROP TABLE solar_arrays;"
+            "CREATE TABLE solar_arrays (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
+            "parent_id INTEGER, position INTEGER NOT NULL DEFAULT 0, show_power INTEGER NOT NULL DEFAULT 1, "
+            "added_at TEXT NOT NULL, battery_meter TEXT);")
         c.execute("INSERT INTO solar_arrays (name, added_at) VALUES ('Solar', 'x')")
         c.commit()
         c.close()
