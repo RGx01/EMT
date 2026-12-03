@@ -9,6 +9,9 @@ and nothing is copied. An entity is on one LIVE array only, and any number of ar
 UNIQUE (kind, entity_id) is rebuilt away. A House move home era newer than a live inverter offers its date, never
 archives by itself. Usage Stats draws an archived inverter only in a period where it holds yield.
 
+The routes answer a refusal in EMT's own words, never an exception's text (CodeQL's py/stack-trace-exposure on
+#287): the store returns its refusal, and the route checks the date itself.
+
 Discriminating: every test fails on the parent tree (no archived_at, no sensor_from, no solar_archive /
 solar_unretire, no routes, UNIQUE (kind, entity_id), the archived inverter read after its date and drawn in every
 period), except those marked GUARD.
@@ -155,9 +158,8 @@ class TheStore(unittest.TestCase):
             [{"key": "a%d" % oid, "id": oid, "name": "Old", "parent": None}, {"key": "n", "name": "New", "parent": None}],
             [{"array": "a%d" % oid, "kind": "yield", "role": "primary", "entity_id": "sensor.yield"},
              {"array": "n", "kind": "yield", "role": "primary", "entity_id": "sensor.yield"}])
-        with self.assertRaises(ValueError) as e:
-            st.solar_unretire(oid)
-        self.assertIn("sensor.yield", str(e.exception))
+        self.assertIn("sensor.yield", st.solar_unretire(oid))             # said, not raised (CodeQL, #287)
+        self.assertIsNotNone(st.solar_config()["arrays"][0]["archived_at"])
 
     def test_unretire_brings_it_back_as_it_was(self):
         st = _store_with()
@@ -168,8 +170,8 @@ class TheStore(unittest.TestCase):
 
     def test_a_string_is_never_archived_alone(self):
         st = _store_with(old_archived=False)
-        with self.assertRaises(ValueError):
-            st.solar_archive(st.solar_config()["arrays"][1]["id"], SWAP)
+        self.assertEqual(st.solar_archive(st.solar_config()["arrays"][1]["id"], SWAP),
+                         "a string is archived with its inverter")
 
     def test_a_table_from_before_loses_one_array_per_entity_and_keeps_its_rows(self):
         fd, p = tempfile.mkstemp(suffix=".db")
@@ -230,6 +232,22 @@ class TheServer(unittest.TestCase):
         old = d["arrays"][0]
         self.assertEqual((old["archived_at"], old["archived_date"], old["archived_reason"]),
                          ("2026-06-30T23:00:00", "2026-07-01", "new unit"))          # BST: local midnight
+
+    def test_an_impossible_date_is_refused_in_emts_words(self):
+        """CodeQL on #287: the route answered a ValueError with its own text. 2026-02-31 passed the pattern."""
+        r = self.c.post("/api/solar/archive", json={"id": self.oid, "date": "2026-02-31"})
+        self.assertEqual((r.status_code, r.get_json()), (400, {"error": "that isn't a date"}))
+
+    def test_unretire_refused_says_why_in_emts_words(self):
+        """GUARD: the parent's str(e) gave the same words; the refusal is now returned, not raised."""
+        r = self.c.post("/api/solar/unretire", json={"id": self.oid})          # not archived
+        self.assertEqual((r.status_code, r.get_json()), (400, {"error": "that inverter isn't archived"}))
+
+    def test_no_solar_route_answers_with_an_exceptions_text(self):
+        import inspect
+        for fn in (self.server.api_solar_archive, self.server.api_solar_unretire, self.server.api_solar_move_seen,
+                   self.server.api_solar_save, self.server.api_solar):
+            self.assertEqual(inspect.getsource(fn).count("str(e)"), 0, fn.__name__)
 
     def test_a_day_after_today_is_refused(self):
         r = self.c.post("/api/solar/archive", json={"id": self.oid, "date": "2999-01-01"})
