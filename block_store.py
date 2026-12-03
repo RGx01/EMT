@@ -452,7 +452,8 @@ CREATE TABLE IF NOT EXISTS solar_arrays (
     position    INTEGER NOT NULL DEFAULT 0,       -- order among its siblings
     show_power  INTEGER NOT NULL DEFAULT 1,
     added_at    TEXT    NOT NULL,
-    battery_meter TEXT                            -- an inverter's battery device (meter id), 'none', or NULL
+    battery_meter TEXT,                           -- an inverter's battery device (meter id), 'none', or NULL
+    history_manual INTEGER                        -- 1: its history sensors in the order set by hand; NULL: by their data
 );
 -- An array's sensors, as a device's (device sensors design §2): one primary per kind, read live (the
 -- yield synced each half-hour, the PV power for the dial); `secondary` yield sensors are for its history,
@@ -1335,6 +1336,11 @@ def _block_ceil(iso: str, step: int) -> str:
     return fl.isoformat() if fl == dt else (fl + timedelta(minutes=step)).isoformat()
 
 
+def _desc(iso: str) -> str:
+    """An ISO timestamp as a key that sorts the latest first (each character's code point mirrored)."""
+    return "".join(chr(0x10FFFF - ord(ch)) for ch in iso)
+
+
 class BlockStore:
     """
     SQLite-backed block store.
@@ -1622,6 +1628,8 @@ class BlockStore:
             ("rate_hidden",            "meter_channels",  "INTEGER",     _mc_cols),
             # ── an inverter's battery, for Live Power (the solar arrays design, inverters, 2 Dec 2026)
             ("battery_meter",          "solar_arrays",    "TEXT",        _sa_cols),
+            # ── its history sensors in an order set by hand, not by their data (§5.3, 3 Dec 2026)
+            ("history_manual",         "solar_arrays",    "INTEGER",     _sa_cols),
             ("carbon_g",         "blocks",          "REAL",              _b_cols),
             ("imp_provisional",  "blocks",          "INTEGER NOT NULL DEFAULT 0", _b_cols),
             # ── 3.0.0 Kraken API integration columns (upgrade path) ──────────
@@ -2852,20 +2860,36 @@ class BlockStore:
     # ── Solar arrays and their yield (the solar yield design, 29 Nov 2026; arrays, 2 Dec 2026) ──
     def solar_config(self) -> dict:
         """`{arrays: [...], sensors: [...]}` — every array (id, name, parent_id, position, battery_meter: an
-        inverter's battery link, see the table) and sensor (id, array_id, kind, entity_id, role, position, use_until, origin), in order: arrays
-        by parent then position, sensors primary first then by position."""
+        inverter's battery link, see the table; history_manual: its history sensors in the order set by hand)
+        and sensor (id, array_id, kind, entity_id, role, position, use_until, origin; a yield sensor's
+        first_held and last_held, the half-hours it holds), in order: arrays by parent then position, sensors
+        primary first, then the history sensors newest first — by the data (their first held half-hour, the
+        latest start first; one holding nothing yet last), or by position where the array's order was set by
+        hand (the solar arrays design §5.3)."""
         try:
             rows = [dict(r) for r in self._conn.execute(
-                "SELECT id, name, parent_id, position, battery_meter FROM solar_arrays ORDER BY position, id")]
+                "SELECT id, name, parent_id, position, battery_meter, history_manual FROM solar_arrays "
+                "ORDER BY position, id")]
             arrays = []                        # each top-level array, then the arrays inside it
             for t in (r for r in rows if r["parent_id"] is None):
                 arrays.append(t)
                 arrays.extend(r for r in rows if r["parent_id"] == t["id"])
             sensors = [dict(r) for r in self._conn.execute(
-                "SELECT id, array_id, kind, entity_id, role, position, use_until, origin FROM solar_sensors "
-                "ORDER BY array_id, kind, role = 'secondary', position, id")]
+                "SELECT s.id, s.array_id, s.kind, s.entity_id, s.role, s.position, s.use_until, s.origin, "
+                "CASE WHEN s.kind = 'yield' THEN (SELECT MIN(period_start) FROM solar_yield y WHERE y.sensor = s.entity_id) END "
+                "AS first_held, "
+                "CASE WHEN s.kind = 'yield' THEN (SELECT MAX(period_start) FROM solar_yield y WHERE y.sensor = s.entity_id) END "
+                "AS last_held FROM solar_sensors s "
+                "ORDER BY s.array_id, s.kind, s.role = 'secondary', s.position, s.id")]
         except Exception:                      # a store not upgraded yet: none
             return {"arrays": [], "sensors": []}
+        manual = {a["id"] for a in arrays if a.get("history_manual")}
+        def _key(x):                           # the history sensors by their data, unless set by hand
+            if x["role"] != "secondary" or x["array_id"] in manual:
+                return (0,)
+            return (1, x["first_held"] is None, "" if x["first_held"] is None else _desc(x["first_held"]))
+        sensors.sort(key=lambda x: (x["array_id"], x["kind"], x["role"] == "secondary") + _key(x)
+                     + (x["position"] if x["position"] is not None else -1, x["id"]))
         return {"arrays": arrays, "sensors": sensors}
 
     def solar_config_token(self) -> str:
@@ -2874,8 +2898,8 @@ class BlockStore:
         try:                                   # one statement: the change poll asks it every minute
             r = self._conn.execute(
                 "SELECT (SELECT GROUP_CONCAT(l, char(31)) FROM (SELECT id || ',' || name || ',' || "
-                "COALESCE(parent_id, '') || ',' || position || ',' || COALESCE(battery_meter, '') AS l "
-                "FROM solar_arrays ORDER BY id)), "
+                "COALESCE(parent_id, '') || ',' || position || ',' || COALESCE(battery_meter, '') || ',' || "
+                "COALESCE(history_manual, '') AS l FROM solar_arrays ORDER BY id)), "
                 "(SELECT GROUP_CONCAT(l, char(31)) FROM (SELECT array_id || ',' || kind || ',' || entity_id || ',' || "
                 "role || ',' || COALESCE(position, '') || ',' || COALESCE(use_until, '') AS l FROM solar_sensors "
                 "ORDER BY id))").fetchone()
@@ -2913,8 +2937,9 @@ class BlockStore:
                 keep = a.get("id") if isinstance(a.get("id"), int) and a["id"] in old else None
                 bat = (a.get("battery") or None) if par is None else None    # an inverter's, never a string's
                 ids[a["key"]] = self._conn.execute(
-                    "INSERT INTO solar_arrays (id, name, parent_id, position, show_power, added_at, battery_meter) "
-                    "VALUES (?, ?, ?, ?, 1, ?, ?)", (keep, a["name"], par, n, old.get(keep) or now, bat)).lastrowid
+                    "INSERT INTO solar_arrays (id, name, parent_id, position, show_power, added_at, battery_meter, "
+                    "history_manual) VALUES (?, ?, ?, ?, 1, ?, ?, ?)",
+                    (keep, a["name"], par, n, old.get(keep) or now, bat, 1 if a.get("history_manual") else None)).lastrowid
             sec = {}
             for x in sensors:
                 aid = ids[x["array"]]

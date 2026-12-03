@@ -190,3 +190,31 @@ with one name (§2's rule), or one sensor on two arrays. Now a refusal is said i
 the danger colour, and the card keeps the changes and its Save button; only a successful save redraws from what
 the server answers.
 
+
+### 5.3 Totals, and history sensors by their data (3 Dec 2026)
+
+Seen on staging with real strings, the user: an inverter's yield sensor measures the same thing as its strings
+added up — not AC against DC — and the "rest of" it was non-zero only because the string sensors started part
+way into the month; in later months it was 0. Decided:
+
+- **"Rest of <inverter>" is the inverter's own figure in the half-hours none of its strings holds** — before their
+  sensors started — worked out per half-hour (`solar_yield.resolve`'s `unsplit`, `u<id>` in the rows), never its
+  total less its strings' where they report: nothing goes on top of them. It is drawn, listed, tabled and hovered
+  **only in a period where it is above 0** (the month the strings started), absent in later ones.
+- **An inverter's total** is its own sensor where it holds the half-hour, else its strings added up. The table
+  has each string, the rest where shown, **a total column per inverter**, and the last column, **Total** (was
+  "Solar yield"): the Site's, the inverters' totals added up. **With one inverter** its total *is* Total, so it
+  has no column of its own — two columns saying the same.
+- **History sensors in the order they started**, newest first, from each one's first held half-hour (read with
+  the config, so the page, `resolve` and `sensor_use` share one order); one holding nothing yet goes last. Moving
+  one by hand stores the order and marks the row (`solar_arrays.history_manual`); "Order them by when each started"
+  clears the mark — the positions stay, unread, until then.
+- **Superseded from the next newer sensor's first reading**, where the older one holds anything from then on —
+  what `resolve` does there, as the newer wins wherever it holds.
+- **The end date (use until) is folded away** under each history sensor ("Set an end date") and shown where one
+  is set; stored as before.
+- **"No readings since <date>"** where a history sensor's last half-hour is 14 days or more before a newer
+  sensor's latest on the same row. Said only: a sensor is never ended by itself.
+
+The HH view's rows are each half-hour's own, not aggregated, and carry `solar` rather than `solar_by`: its
+strings read as nothing held (found here; `barSolarBy` reads either).

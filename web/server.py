@@ -2727,10 +2727,22 @@ def _solar_view(store) -> dict:
         ents = [x["entity_id"] for x in cfg["sensors"] if x["kind"] == "yield" and x["array_id"] in multi]
         rows = [r for r in store.solar_yield_rows("0000", "9999") if r[0] in ents]
         use = _sy.sensor_use(cfg, rows)
+    # A history sensor gone quiet (§5.3): its last half-hour 14 days or more before a newer one's latest on
+    # the same row. Said, never acted on: nothing ends a sensor but its own use-until date.
+    from datetime import datetime as _dt_q, timedelta as _td_q
+    quiet = {}
+    for _aid, mine in _sy.array_sensors(cfg).items():
+        lasts = [(e, next((x.get("last_held") for x in cfg["sensors"]
+                           if x["kind"] == "yield" and x["entity_id"] == e), None)) for e, _u in mine]
+        for i, (e, last) in enumerate(lasts):
+            newer = [l for _e, l in lasts[:i] if l]
+            if last and newer and _dt_q.fromisoformat(max(newer)) - _dt_q.fromisoformat(last) >= _td_q(days=14):
+                quiet[e] = last
     sensors = []
     for x in cfg["sensors"]:
         d = dict(x)
         d["use_until_date"] = _solar_local_day(x.get("use_until"), tz, minus_one=True)
+        d["quiet_since"] = _solar_local_day(quiet[x["entity_id"]], tz) if x["entity_id"] in quiet else None
         if x["kind"] == "yield":
             sp = spans.get(x["entity_id"])
             d["held"] = ([_solar_local_day(sp[0], tz), _solar_local_day(sp[1], tz), sp[2]] if sp else None)
@@ -2785,6 +2797,7 @@ def _solar_check(body, tz):
         if bat is not None and not (isinstance(bat, str) and 0 < len(bat) <= 120):
             return None, None, "%s's battery isn't a device" % name
         arrays.append({"key": key, "name": name, "parent": a.get("parent") or None, "battery": bat or None,
+                       "history_manual": a.get("history_manual") is True,
                        "id": int(key[1:]) if key[:1] == "a" and key[1:].isdigit() else None})
     names = {}                                  # a name once among its siblings: two inverters may each have "East"
     for a in arrays:

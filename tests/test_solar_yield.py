@@ -253,7 +253,10 @@ class TheView(unittest.TestCase):
               "function barSetActive() {} function barSaveState() {} function barSyncUI() {} function barRender() {}"
               "function barSolar() { return barShow === 'solar'; }"
               "function barSolarExport() { var cb = document.getElementById('bar-solar-exp'); return !!(cb && cb.checked); }"
-              + "var barSolarArrays = [], BAR_SOLAR_SHADES = ['#ff0'];"
+              + "var barSolarArrays = [], BAR_SOLAR_SHADES = ['#ff0'], barSolarShown = [];"
+              + self._fn(src, "function barSolarBy(a) {")
+              + self._fn(src, "function barSolarRestShown(id) {")
+              + self._fn(src, "function barSolarInverters() {")
               + self._fn(src, "function barSolarSegments() {")
               + self._fn(src, "function barSolarSegValue(seg, a) {")
               + self._fn(src, "function barSolarDatasets(aggList) {")

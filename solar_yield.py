@@ -216,12 +216,17 @@ def pick(cands):
 
 def resolve(config: dict, rows) -> dict:
     """Every array's half-hours and the Site's, from each sensor's (`rows`: `(sensor, period_start, kwh,
-    estimated)`). Returns `{"arrays": {id: {ps: (kWh, kWh of it from HA's hours)}}, "site": {ps: the same}}`.
+    estimated)`). Returns `{"arrays": {id: {ps: (kWh, kWh of it from HA's hours)}}, "site": {ps: the same},
+    "unsplit": {inverter id: {ps: the same}}}`.
 
-    - An array with yield sensors: per half-hour, `pick` over them newest first, each history sensor
-      only before its `use_until`.
-    - A combined array (arrays inside it) with no yield sensor of its own: its arrays added up.
-    - The Site: its top-level arrays added up — a combined array counted once, as its own figure."""
+    - An inverter or string with yield sensors: per half-hour, `pick` over them newest first, each history
+      sensor only before its `use_until`.
+    - An inverter with strings: its own sensor where it holds the half-hour, else its strings added up (an
+      inverter with no sensor of its own: its strings added up throughout).
+    - `unsplit`: for an inverter with a sensor of its own and strings with yield sensors, its own figure in the
+      half-hours none of its strings holds (before their sensors started) — what Usage Stats draws as the
+      inverter there, so the bar is never empty, and never on top of its strings (the solar arrays design §5.3).
+    - The Site: its inverters' totals added up."""
     by_sensor = {}
     for sensor, ps, kwh, est in rows:
         by_sensor.setdefault(sensor, {})[ps] = (float(kwh), bool(est))
@@ -247,15 +252,26 @@ def resolve(config: dict, rows) -> dict:
             if v is not None:
                 got[ps] = (v[0], v[0] if v[1] else 0.0)
         out[a["id"]] = got
-    for a in arrays:                                  # a combined array with none: its arrays added up
-        if a["id"] in out or a["id"] not in kids:
+    unsplit = {}
+    for a in arrays:                                  # an inverter with strings: its total, half-hour by half-hour
+        if a["id"] not in kids:
             continue
-        got = {}
+        summed = {}
         for k in kids[a["id"]]:
             for ps, (kwh, est) in (out.get(k) or {}).items():
-                t = got.get(ps, (0.0, 0.0))
-                got[ps] = (t[0] + kwh, t[1] + est)
-        out[a["id"]] = got
+                t = summed.get(ps, (0.0, 0.0))
+                summed[ps] = (t[0] + kwh, t[1] + est)
+        own = out.get(a["id"])
+        if own is None:                               # no sensor of its own: its strings added up
+            out[a["id"]] = summed
+            continue
+        # its own sensor where it holds the half-hour, else its strings added up (§5.3); and where none of its
+        # strings holds it — before their sensors started, say — its own figure is the inverter's unsplit yield
+        total = dict(summed)
+        total.update(own)
+        out[a["id"]] = total
+        if any(sens.get(k) for k in kids[a["id"]]):     # strings with a yield sensor, held here or not
+            unsplit[a["id"]] = {ps: v for ps, v in own.items() if ps not in summed}
     site = {}
     for a in arrays:
         if a.get("parent_id") is not None:
@@ -263,14 +279,14 @@ def resolve(config: dict, rows) -> dict:
         for ps, (kwh, est) in (out.get(a["id"]) or {}).items():
             t = site.get(ps, (0.0, 0.0))
             site[ps] = (t[0] + kwh, t[1] + est)
-    return {"arrays": out, "site": site}
+    return {"arrays": out, "site": site, "unsplit": unsplit}
 
 
 def sensor_use(config: dict, rows) -> dict:
     """What each yield sensor gives its array, for Settings (the solar arrays design §3.5): `{entity:
     {"used": [first, last, n] or None, "over": {"by": entity, "from": ps} or None}}` — the half-hours
-    `resolve` takes from it, and the first it holds that a newer sensor (or its use-until date) takes
-    over. Only arrays with more than one yield sensor are looked at; a lone sensor is used for all it holds."""
+    `resolve` takes from it, and where the next newer sensor takes over: from that sensor's first reading
+    (or its own use-until date, where earlier). Only arrays with more than one yield sensor are looked at; a lone sensor is used for all it holds."""
     by_sensor = {}
     for sensor, ps, kwh, est in rows:
         by_sensor.setdefault(sensor, {})[ps] = float(kwh)
@@ -300,6 +316,18 @@ def sensor_use(config: dict, rows) -> dict:
                     info[e]["over"] = {"by": None, "from": until}
                 elif chosen is not None:
                     info[e]["over"] = {"by": chosen, "from": ps}
+        # Superseded from the next newer sensor's first reading (§5.3), where this one holds anything from then on
+        # — what resolve does there (the newer wins wherever it holds), said by the dates rather than only where
+        # both hold the same half-hour. Its own end date, where earlier, says it instead.
+        firsts = {e: min(by_sensor[e]) for e, _u in mine if by_sensor.get(e)}
+        for i, (e, until) in enumerate(mine):
+            newer = next((n for n, _nu in reversed(mine[:i]) if n in firsts), None)
+            if newer is None or e not in firsts or max(by_sensor[e]) < firsts[newer]:
+                continue
+            if until and until <= firsts[newer]:
+                info[e]["over"] = {"by": None, "from": until}
+            else:
+                info[e]["over"] = {"by": newer, "from": firsts[newer]}
         out.update(info)
     return out
 
