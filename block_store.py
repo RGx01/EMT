@@ -2963,29 +2963,31 @@ class BlockStore:
         except Exception:
             return []
 
-    def solar_archive(self, inverter_id: int, archived_at: str, reason: str = None) -> None:
+    def solar_archive(self, inverter_id: int, archived_at: str, reason: str = None):
         """Archive an inverter, with its strings, from `archived_at` (naive UTC, the start of the local day; §6).
         Nothing it holds is changed: its sensors stay on it, unread live, so ↩ Unretire brings it back as it was.
-        Raises ValueError for a string, an archived inverter, or one that is not there."""
+        Returns None, or the refusal for the page (a string, an archived inverter, one not there) — returned,
+        never raised, so a route answers with EMT's own words and never an exception's (CodeQL, #287)."""
         r = self._conn.execute("SELECT parent_id, archived_at FROM solar_arrays WHERE id = ?",
                                (inverter_id,)).fetchone()
         if r is None:
-            raise ValueError("that inverter isn't there")
+            return "that inverter isn't there"
         if r[0] is not None:
-            raise ValueError("a string is archived with its inverter")
+            return "a string is archived with its inverter"
         if r[1] is not None:
-            raise ValueError("that inverter is archived already")
+            return "that inverter is archived already"
         with self._conn:
             self._conn.execute("UPDATE solar_arrays SET archived_at = ?, archived_reason = ? WHERE id = ?",
                                (archived_at, (reason or "").strip() or None, inverter_id))
 
-    def solar_unretire(self, inverter_id: int) -> None:
-        """Bring an archived inverter back (§6), as a device's ↩ Unretire does: refused (ValueError, naming
-        them) while a live array holds any of its sensors, yield or power — a replacement that took its ids."""
+    def solar_unretire(self, inverter_id: int):
+        """Bring an archived inverter back (§6), as a device's ↩ Unretire does. Returns None, or the refusal for
+        the page, naming them, while a live array holds any of its sensors, yield or power — a replacement that
+        took its ids. Returned, never raised (as solar_archive)."""
         r = self._conn.execute("SELECT parent_id, archived_at FROM solar_arrays WHERE id = ?",
                                (inverter_id,)).fetchone()
         if r is None or r[0] is not None or r[1] is None:
-            raise ValueError("that inverter isn't archived")
+            return "that inverter isn't archived"
         clash = self._conn.execute(
             "SELECT DISTINCT s.entity_id FROM solar_sensors s JOIN solar_arrays a ON a.id = s.array_id "
             "WHERE a.id = ? OR a.parent_id = ? INTERSECT "
@@ -2993,9 +2995,9 @@ class BlockStore:
             "LEFT JOIN solar_arrays p ON p.id = a.parent_id "
             "WHERE COALESCE(p.archived_at, a.archived_at) IS NULL", (inverter_id, inverter_id)).fetchall()
         if clash:
-            raise ValueError("%s %s on a live inverter now: take %s off it first" % (
+            return "%s %s on a live inverter now: take %s off it first" % (
                 ", ".join(sorted(c[0] for c in clash)), "is" if len(clash) == 1 else "are",
-                "it" if len(clash) == 1 else "them"))
+                "it" if len(clash) == 1 else "them")
         with self._conn:
             self._conn.execute("UPDATE solar_arrays SET archived_at = NULL, archived_reason = NULL WHERE id = ?",
                                (inverter_id,))

@@ -2944,16 +2944,20 @@ def api_solar_archive():
     inv, day = body.get("id"), str(body.get("date") or "")
     if type(inv) is not int or not _re.match(r"^\d{4}-\d{2}-\d{2}$", day):
         return jsonify({"error": "an inverter and a date are needed"}), 400
+    try:
+        _dt.strptime(day, "%Y-%m-%d")
+    except ValueError:                       # 2026-02-31: our words, never the exception's (CodeQL, #287)
+        return jsonify({"error": "that isn't a date"}), 400
     if day > _dt.now(ZoneInfo(tz or "UTC")).date().isoformat():
         return jsonify({"error": "the archive date can't be after today"}), 400
     reason = " ".join(str(body.get("reason") or "").split())[:120]
     try:
         at = _solar_day_start_utc(day, tz)
-        _engine_write(lambda st: st.solar_archive(inv, at, reason))
+        refused = _engine_write(lambda st: st.solar_archive(inv, at, reason))
+        if refused:
+            return jsonify({"error": refused}), 400
         logger.info("solar arrays: inverter %d archived from %s", inv, day)
         return jsonify(dict(_solar_view(store_access.store()), ok=True))
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 400
     except Exception as e:
         return _error_reply(e)
 
@@ -2966,11 +2970,11 @@ def api_solar_unretire():
     if type(inv) is not int:
         return jsonify({"error": "no inverter"}), 400
     try:
-        _engine_write(lambda st: st.solar_unretire(inv))
+        refused = _engine_write(lambda st: st.solar_unretire(inv))
+        if refused:
+            return jsonify({"error": refused}), 400
         logger.info("solar arrays: inverter %d unretired", inv)
         return jsonify(dict(_solar_view(store_access.store()), ok=True))
-    except ValueError as e:
-        return jsonify({"error": str(e)}), 400
     except Exception as e:
         return _error_reply(e)
 
