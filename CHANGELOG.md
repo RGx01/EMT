@@ -5,6 +5,39 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2026.12.2] — 2026-12-03
+
+- **Solar inverters and their strings.** Settings → Site → **Solar** now holds your panels as inverters: each
+  with a name, a total yield sensor and a total PV power sensor where it has them, and a **string** for each set
+  of panels on it with sensors of its own. An inverter without a total sensor is its strings added up. Add as
+  many inverters as you have; the Site's yield is theirs added up. Your yield sensor and PV power sensor become
+  an inverter called "Solar", with everything EMT holds for them kept.
+- **Usage Stats stacks the strings** that have a yield sensor inside their inverter in each Solar yield bar;
+  inverters stand side by side. Before the strings' sensors started, the inverter's own total shows as **rest
+  of** it, so a month the strings started part way through still shows it all; where the strings report,
+  nothing is added on top. "Rest of" appears only in a period that has some. An inverter whose strings have no
+  yield sensors shows its total alone. The hover gives each inverter's total beside its strings', and the
+  table has a column for each string, each inverter's total where you have more than one, and **Total**.
+- **History sensors**, as a device has them, for an inverter's total and for each string: older sensors for
+  its history, in the order they started, newest first — or yours, if you move them. Where they overlap, the
+  newest wins, unless it reads 0 where an older one has a figure. Each shows the days it holds, the days used,
+  where the next newer sensor takes over (from its first reading), and "no readings since" where one has
+  stopped while a newer one reports. **Set an end date** on one still reporting after it was replaced. Change a sensor and EMT offers to keep
+  the old one as history. Nothing is fetched from Home Assistant again when you do.
+- **PV on Live Power follows the inverter.** Choose the **battery on each inverter**: its card's PV dial shows
+  that inverter's total, as the one PV dial did. With one inverter and one battery they go together without
+  asking. An inverter with no battery has a Solar card of its own, and one with two or more strings that
+  have PV power sensors has a card with a dial for each string.
+- **Removing is a labelled ✕ Remove button**, as for devices, asked in EMT's own dialog, and a save Settings
+  refuses now says why in the Solar card and keeps your changes, instead of looking saved and coming back on the
+  next visit.
+- **Archive an inverter** you replaced, or the panels of a house you moved from, as you archive a device: from a
+  date, with an optional reason. It stops syncing and leaves Live Power, and its history stays in Usage Stats as
+  its own inverter, named with its date, in the periods it has yield. **↩ Unretire** brings it back. A
+  replacement can reuse the old inverter's sensors: the figures before the date go to the old one, those from it
+  to the new one, never both. When EMT has found a house move after an inverter was set up, the Solar card offers
+  to archive it at that date; it never archives anything by itself.
+
 ## [2026.12.1] — 2026-12-02
 
 - **A click on the carbon heatmaps no longer opens the half-hour's pricing.** On gCO₂ and gCO₂/kWh it

@@ -116,8 +116,16 @@
   </ul>
   <h3>Solar yield</h3>
   <p>
-    With a <strong>Solar Yield Sensor</strong> on the Site (Settings), what your panels made: a bar a half-hour,
-    day, month or year, as in Devices. <strong>Export</strong> adds the grid export below the axis. EMT reads
+    With solar on the Site (Settings → Site → <strong>Solar</strong>), what your panels made: a bar a half-hour,
+    day, month or year, as in Devices, each inverter stacked in it. An inverter whose strings have yield sensors
+    is drawn as those strings; where none of them has a figure for a half-hour — before their sensors started —
+    its own total is drawn instead, as <strong>rest of</strong> it, so a month the strings started part way
+    through still shows all of it. Where the strings report, nothing goes on top of them. "Rest of" shows only
+    in a period that has some. A string with no yield sensor isn't drawn; an inverter none of whose strings has
+    one is its total alone. The table has each string, each inverter's total where there is more than one
+    inverter, and <strong>Total</strong>. Where a sensor has
+    history sensors, each half-hour is from the newest one holding it, as Settings shows.
+    <strong>Export</strong> adds the grid export below the axis. EMT reads
     the sensor's history from Home Assistant's statistics: the last ten days or so to the half-hour, older
     days from HA's hourly figures with each hour split evenly between its half-hours — the hover says how much
     of a bar that is, and the table marks it ≈. A bar with nothing held (before the sensor, or where HA has

@@ -269,22 +269,75 @@ it. A size estimate warns over 10 MB.
 
 ## Solar yield
 
-[Solar yield design](../design/EMT-v5_solar_yield_design.md), 29 Nov 2026.
+[Solar yield design](../design/EMT-v5_solar_yield_design.md), 29 Nov 2026;
+[solar arrays design](../design/EMT-v5_solar_arrays_design.md), 2 Dec 2026 (archiving an inverter, §6, 3 Dec 2026).
 
-- **The Site's sensors.** `solar_yield_sensor` (a kWh total) and `pv_power_sensor` (live W/kW) are the
-  main meter's (`meters` columns); `BlockStore._pv_power_to_site` moves a device's PV sensor to the main
-  meter on every open, so a restored backup or an imported v4 database is moved too.
-- **`solar_yield`** holds a half-hour's kWh, its `source` and the `sensor` it came from; nothing that prices,
-  settles or splits reads it, so it is never consumption. `solar_yield.sync` fills it from HA's statistics
-  (asked in kWh): 5-minute ones to the half-hour (`engine._recorder_half_hours`' rule) from a little before
-  the newest held, else the ten days HA keeps; hourly ones over the whole history once per sensor, then from
-  a day before the last pass (`store_meta` `solar_yield_history`), each hour halved and marked `hour`. A
-  5-minute figure replaces an hour's; never the reverse. Another sensor clears the table.
+- **Inverters and strings.** `solar_arrays`: a top-level row is an **inverter**, a row with `parent_id` a
+  **string** of it (one level only); name, position, and on an inverter `battery_meter` — the battery device
+  whose Live Power card shows its PV, `'none'`, or NULL (unset); `history_manual` — 1 where its history
+  sensors' order was set by hand. `show_power` is no longer read. `solar_sensors` (per inverter or string: one
+  primary `yield` and one primary `power` sensor, and `secondary` yield sensors for history, each with an
+  optional `use_until`, naive UTC, exclusive — the card's folded-away **end date**). The history sensors are
+  newest first **by their data** (`solar_config`: each one's first held half-hour, the latest start first; one
+  holding nothing yet last), or by `position` where `history_manual` is set — moving one by hand sets it, and
+  "Order them by when each started" clears it. An entity is on one **live** inverter or string only, per kind,
+  and any number of archived ones (below); the table has no UNIQUE for it (SQLite cannot say "live" across rows),
+  so `_solar_check` holds it. Never `meters`: the yield is not consumption. Settings' **Solar** card saves them
+  through `/api/solar`, checked by `web/server.py`'s `_solar_check`: a name once among its live siblings (two
+  inverters may each have an "East"), strings one level under an inverter, a battery only on an inverter. A
+  yield sensor taken off every row takes its half-hours with it. A refused save is said in the card, which keeps
+  the changes; **✕ Remove** asks in EMT's own dialog.
+- **Archiving an inverter** (§6), the devices' policy and words: **Archive** (`/api/solar/archive`, a local day
+  and an optional reason; not after today) sets `archived_at` — naive UTC, the start of that local day — and
+  `archived_reason` on the inverter (`BlockStore.solar_archive`; its strings read the inverter's in
+  `solar_config`). Saved at once; a save keeps it. From that day it and its strings are not synced
+  (`solar_yield_sensors` lists live arrays' sensors, each once), have no Live Power card or battery link
+  (`battery_links` and `live_power_plan` read live inverters only; the stored link stays for an unretire), and are
+  read only before it. **↩ Unretire** (`/api/solar/unretire`, `solar_unretire`) is refused, naming them, while a
+  live array holds any of its sensors. **✕ Remove** of an archived inverter is a save without it. A replacement
+  reusing its entity ids **shares the sensor**: one stream in `solar_yield`, split on read (`solar_yield.sensor_from`:
+  the holders in archive-date order, each from the previous one's archive date, the live one from the last).
+  Settings lists archived inverters, collapsed, under the live ones. A **House move** home era newer than a live
+  inverter's `added_at` is offered as the archive day (`_solar_view`'s `move`); "Not now" is kept per move in
+  `store_meta` `solar_move_dismissed`. Never archived by itself.
+- **The upgrade** (`BlockStore._solar_to_arrays`, every open, a no-op once done): `solar_yield` keyed by the
+  half-hour alone is rebuilt keyed by sensor; `solar_sensors` with UNIQUE (kind, entity_id) is rebuilt without
+  it, its rows and ids kept (§6); with no array, the main meter's `solar_yield_sensor` and
+  `pv_power_sensor` (`_pv_power_to_site` moves a device's there first) become the array "Solar", the columns
+  are cleared, and `store_meta` `solar_yield_history` becomes a mark per sensor.
+- **`solar_yield`** holds each sensor's half-hours apart (`sensor`, `period_start`, kWh, `source`); nothing that
+  prices, settles or splits reads it. `solar_yield.sync` fills one sensor from HA's statistics (asked in kWh):
+  5-minute ones to the half-hour (`engine._recorder_half_hours`' rule) from a little before the newest held,
+  else the ten days HA keeps; hourly ones over the whole history once per sensor, then from a day before the
+  last pass, each hour halved and marked `hour`. A 5-minute figure replaces an hour's; never the reverse.
+- **An array's yield is worked out on read** (`solar_yield.resolve`): per half-hour, its yield sensors newest
+  first, the first holding it wins — a 0 gives way to an older sensor holding more — and a history sensor's
+  half-hours from its `use_until` are not used — nor, on an archived inverter's arrays, from its `archived_at`, nor
+  a shared sensor's before `sensor_from`'s start. An inverter's total is its own sensor where it holds the
+  half-hour, else its strings added up. `unsplit` is an inverter's own figure in the half-hours none of its
+  strings holds (strings whose sensors started part way into a period) — Usage Stats' "rest of" it; where its
+  strings hold a half-hour nothing is added on top, as its sensor measures what they add up to. The Site is its
+  inverters' totals. Settings says, per sensor, where the next newer one takes over — from that one's first
+  reading (`solar_yield.sensor_use`) — and "no readings since" where one stopped 14 days or more before a
+  newer one's latest (`_solar_view`'s `quiet_since`): said only, never acted on.
 - **When:** `engine.solar_yield_task`, once per process — after startup's writes settle
-  (`_hold_sweep_after_startup`), then 2½ minutes after each half-hour and within a minute of the sensor
-  changing; skipped while the tick is paused. A delete of blocks leaves the table.
-- **Readers:** `usage_view.day_stats` / `slot_stats` add `solar_kwh` and `solar_est_kwh` (None where none is
-  held) when the Site has a sensor (`page_meta` `has_solar`); `day_fingerprints`, `history_token` and the
-  change poll's token fold it in.
-- **Live Power:** the Site's PV dial sits on the first battery's card, else a Solar card of its own.
+  (`_hold_sweep_after_startup`), then each array's live sensor 2½ minutes after each half-hour, a sensor added
+  within a minute, and a history sensor once a day; skipped while the tick is paused. A delete of blocks
+  leaves the table.
+- **Readers:** `usage_view.day_stats` / `slot_stats` add `solar_kwh`, `solar_est_kwh` (the Site's) and `solar`
+  (`{array id: kWh}`, an inverter's total by its id and `u<id>` its rest) — None where none is held — and `solar_arrays` beside `has_solar`
+  (`usage_view._solar_meta`: each inverter with a figure, and under it only the strings with a yield sensor;
+  an inverter none of whose strings has one is `combined` False, drawn as its total alone; an archived one after
+  the live ones, `archived`, named "<name> (archived <day>)" — the page draws it only where the bars on show hold
+  its yield above 0). The page draws an
+  inverter's strings and its "rest of" — only in a period where it is above 0 — and tables each string, the rest
+  where shown, each inverter's total (with more than one inverter) and Total, the Site's; `day_fingerprints`, `history_token` and the change poll's token fold the table in,
+  and `_config_token` the arrays and sensors (`solar_config_token`), so a reorder or a date redraws.
+- **Live Power** (`solar_yield.live_power_plan`, through `web/server.py` `_solar_plan`): an inverter's PV total
+  is its own power sensor, else its strings' added up (`_build_soc_response` sums `pv_entities`). Linked to a
+  battery (`solar_yield.battery_links`: its own choice; unset, the home's one battery when there is exactly one
+  inverter and one battery, worked out on read, never stored), the total is that battery card's PV dial. An
+  inverter with no battery has a Solar card of its own with one dial; one with two or more string power sensors
+  has a Solar card with a dial per string (`pv_dials`), linked or not. An inverter with no power sensor shows
+  nothing.
 

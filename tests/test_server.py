@@ -5808,6 +5808,23 @@ class TestErrorRepliesKeepTheErrorInTheLog(unittest.TestCase):
         self.assertIn("/data/secret/path", logged)             # the detail is kept, with its
         self.assertIn("Traceback", logged)                     # traceback
 
+    def test_the_solar_routes_do_not_echo_the_exception(self):
+        """2 Dec 2026: #283's /api/solar GET and POST answered with `str(e)` again (CodeQL 228, 229)."""
+        cli = make_client()
+        boom = RuntimeError("/data/secret/path near SELECT x FROM y")
+        with patch.object(server, "_solar_view", side_effect=boom), \
+             patch.object(server, "_engine_write", side_effect=boom), \
+             self.assertLogs(server.logger, level="ERROR"):
+            for r in (cli.get("/api/solar"), cli.post("/api/solar", json={"arrays": [], "sensors": []})):
+                self.assertEqual(r.status_code, 500)
+                self.assertNotIn("secret", r.get_json()["error"])
+                self.assertIn("the log has the detail", r.get_json()["error"])
+
+    def test_no_route_answers_a_500_with_the_exception(self):
+        src = open(server.__file__, encoding="utf-8").read()
+        n = src.count('"error": str(e)}), 500')
+        self.assertEqual(n, 0, "%d route(s) answer a 500 with str(e): use _error_reply(e)" % n)
+
     def test_an_octopus_error_says_what_to_do(self):
         """2 Nov 2026: Octopus's errors in plain words (kraken_api_client.person_message)."""
         import kraken_api_client as K

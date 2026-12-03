@@ -3,7 +3,8 @@ panel output in usage stats").
 
 The Site's yield sensor is a kWh total; EMT reads HA's statistics for it, never the live state:
 - 5-minute statistics give each half-hour exactly; hourly ones give the history before, each hour halved and
-  marked an estimate; a 5-minute figure replaces an estimate, never the reverse; another sensor clears the table.
+  marked an estimate; a 5-minute figure replaces an estimate, never the reverse. Since the solar arrays design
+  (2 Dec 2026) each sensor's half-hours are kept apart: another sensor no longer clears the table.
 - The yield lives in its own table and only Usage Stats reads it: each day's and half-hour's row carries
   `solar_kwh` (None where none is held), and nothing else on the row moves.
 - The day fingerprints, the history token and the change poll follow it, so a day kept in the browser redraws.
@@ -76,6 +77,9 @@ class FakeHA:
 def _store():
     st = BlockStore(":memory:")
     st.insert_config_period(CONFIG)
+    # the Site's yield sensor as one array (the solar arrays design, 2 Dec 2026)
+    st.save_solar_config([{"key": "a", "name": "Solar", "parent": None}],
+                         [{"array": "a", "kind": "yield", "entity_id": SENSOR, "role": "primary"}])
     return st
 
 
@@ -137,14 +141,16 @@ class TheSync(unittest.TestCase):
         _sync(st)
         self.assertEqual(_rows(st)["2026-11-01T00:00:00"], (0.6, "hour"))
 
-    def test_another_sensor_clears_the_table(self):
+    def test_another_sensors_rows_are_kept_apart(self):
+        # the solar arrays design (2 Dec 2026): it cleared the table until then
         st = _store()
         _sync(st)
         st.upsert_solar_yield({"2020-01-01T00:00:00": 9.0}, "hour", SENSOR)
         _sync(st, sensor="sensor.other_yield")
-        self.assertNotIn("2020-01-01T00:00:00", _rows(st))
+        self.assertEqual(st._conn.execute("SELECT kwh FROM solar_yield WHERE sensor = ? AND period_start = ?",
+                                          (SENSOR, "2020-01-01T00:00:00")).fetchone()[0], 9.0)
         self.assertEqual({r[0] for r in st._conn.execute("SELECT DISTINCT sensor FROM solar_yield")},
-                         {"sensor.other_yield"})
+                         {SENSOR, "sensor.other_yield"})
 
 
 class TheRows(unittest.TestCase):
@@ -172,9 +178,8 @@ class TheRows(unittest.TestCase):
 
     def test_the_page_knows_there_is_a_yield_sensor(self):
         self.assertTrue(self.day["has_solar"])
-        cfg = {"meters": {k: dict(v, meta={kk: vv for kk, vv in v["meta"].items() if kk != "solar_yield_sensor"})
-                          for k, v in CONFIG["meters"].items()}}
-        self.assertFalse(usage_view.page_meta(cfg)["has_solar"])
+        bare = BlockStore(":memory:")          # no array: no view
+        self.assertFalse(usage_view._solar_meta(bare)["has_solar"])
 
     def test_the_day_carries_its_yield_and_the_estimated_part(self):
         r = self.day["rows"][0]
@@ -187,7 +192,7 @@ class TheRows(unittest.TestCase):
         self.assertIsNone(by["2026-11-28T09:00:00"])
 
     def test_nothing_else_on_the_row_moves(self):
-        strip = lambda r: {k: v for k, v in r.items() if not k.startswith("solar_")}   # noqa: E731
+        strip = lambda r: {k: v for k, v in r.items() if not k.startswith("solar")}   # noqa: E731
         self.assertEqual([strip(r) for r in self.day["rows"]], [strip(r) for r in self.before["rows"]])
 
     def test_the_fingerprints_follow_it(self):
@@ -209,8 +214,13 @@ class ThePvPowerSensor(unittest.TestCase):
         c.close()
         st = BlockStore(p)
         got = dict(st._conn.execute("SELECT meter_id, pv_power_sensor FROM meters").fetchall())
+        sol = st.solar_config()
         st.close()
-        self.assertEqual(got, {"electricity_main": "sensor.pv_power", "house_battery": None})
+        # moved to the Site, and then (the solar arrays design, 2 Dec 2026) to its array, "Solar"
+        self.assertEqual(got, {"electricity_main": None, "house_battery": None})
+        self.assertEqual([a["name"] for a in sol["arrays"]], ["Solar"])
+        self.assertEqual({(x["kind"], x["entity_id"]) for x in sol["sensors"]},
+                         {("power", "sensor.pv_power"), ("yield", SENSOR)})
 
 
 class TheView(unittest.TestCase):
@@ -243,6 +253,12 @@ class TheView(unittest.TestCase):
               "function barSetActive() {} function barSaveState() {} function barSyncUI() {} function barRender() {}"
               "function barSolar() { return barShow === 'solar'; }"
               "function barSolarExport() { var cb = document.getElementById('bar-solar-exp'); return !!(cb && cb.checked); }"
+              + "var barSolarArrays = [], BAR_SOLAR_SHADES = ['#ff0'], barSolarShown = [];"
+              + self._fn(src, "function barSolarBy(a) {")
+              + self._fn(src, "function barSolarRestShown(id) {")
+              + self._fn(src, "function barSolarInverters() {")
+              + self._fn(src, "function barSolarSegments() {")
+              + self._fn(src, "function barSolarSegValue(seg, a) {")
               + self._fn(src, "function barSolarDatasets(aggList) {")
               + self._fn(src, "function barSetShow(v, el) {")
               + "var aggs = [{solar_kwh: 2.5, exp_kwh: 1.25}, {solar_kwh: null, exp_kwh: 0.5}];"

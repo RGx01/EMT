@@ -1148,9 +1148,6 @@ def live_power_page():
         for _m in (cfg.get("meters") or {}).values():
             _mm = (_m or {}).get("meta") or {}
             if not _mm.get("sub_meter"):
-                if _mm.get("pv_power_sensor"):          # the Site's PV dial (solar yield design)
-                    has_sub_devices = True
-                    break
                 continue
             if _mm.get("retired_at") and _mm["retired_at"] <= _today_sd:
                 continue
@@ -1161,6 +1158,10 @@ def live_power_page():
                 break
     except Exception:
         has_sub_devices = False
+    if not has_sub_devices:                        # the inverters' PV dials (the solar arrays design)
+        _sp = _solar_plan(meters_cfg=cfg.get("meters") or {})
+        if _sp["battery"] or _sp["cards"]:
+            has_sub_devices = True
 
     # Mini opt-in offer: a Mini is present AND there's no cheaper live source
     # (no power_sensor entity, no BCD demand sensor). Cheap — no GraphQL here.
@@ -1246,6 +1247,34 @@ def live_power_page():
     )
 
 
+def _solar_batteries(meters_cfg) -> list:
+    """The battery devices still set up today, in the config's order: what an inverter can be linked to."""
+    from datetime import datetime as _dt_b
+    today = _dt_b.now().strftime("%Y-%m-%d")
+    out = []
+    for mid, m in (meters_cfg or {}).items():
+        meta = (m or {}).get("meta") or {}
+        if meta.get("sub_meter") and _is_meter_type(meta, mid, "battery") and not (
+                meta.get("retired_at") and meta["retired_at"] <= today):
+            out.append(mid)
+    return out
+
+
+def _solar_plan(store=None, meters_cfg=None) -> dict:
+    """Live Power's PV (the solar arrays design, inverters, 2 Dec 2026): solar_yield.live_power_plan over the
+    inverters and the batteries set up — `{"battery": {meter: [entities]}, "cards": [...]}`. Never raises:
+    nothing to show."""
+    import solar_yield as _sy
+    try:
+        cfg = (store or store_access.store()).solar_config()
+        if meters_cfg is None:
+            meters_cfg = (load_config() or {}).get("meters") or {}
+        return _sy.live_power_plan(cfg, _solar_batteries(meters_cfg))
+    except Exception as e:
+        logger.debug("solar plan: %s", e)
+        return {"battery": {}, "cards": []}
+
+
 def _is_meter_type(meta: dict, meter_id: str, expected_type: str) -> bool:
     """Check if a meter is of the given type using only the explicit meter_type field.
     No keyword fallback — meter_type must be explicitly set via the config UI (2.7.0+).
@@ -1297,20 +1326,31 @@ def _build_soc_response(soc_sensors, ha_client):
                 temp_c = _od_t.to_celsius(ha_client.get_state(info["temp_entity"]), _tu)
         except (ValueError, TypeError):
             pass
-        # PV / solar generation — always positive, auto unit, no invert.
-        try:
-            if ha_client and info.get("pv_entity"):
-                v = ha_client.get_state(info["pv_entity"])
-                if v not in (None, "unknown", "unavailable"):
+        # PV / solar generation — always positive, auto unit, no invert. An inverter's total can be its
+        # strings' added up (`pv_entities`, the solar arrays design, inverters): None until one reads.
+        def _pv(ents):
+            tot = None
+            for ent in ents or ():
+                try:
+                    v = ha_client.get_state(ent) if ha_client else None
+                    if v in (None, "unknown", "unavailable"):
+                        continue
                     unit = ""
                     try:
-                        unit = (ha_client.get_attributes(info["pv_entity"])
-                                or {}).get("unit_of_measurement", "")
+                        unit = (ha_client.get_attributes(ent) or {}).get("unit_of_measurement", "")
                     except Exception:
                         pass
-                    pv_kw = _eng_pc._power_value_to_kw(v, unit, None, False)
-        except (ValueError, TypeError):
-            pass
+                    kw = _eng_pc._power_value_to_kw(v, unit, None, False)
+                    if kw is not None:
+                        tot = (tot or 0.0) + kw
+                except (ValueError, TypeError):
+                    pass
+            return tot
+        if info.get("pv_entity"):
+            pv_kw = _pv(info.get("pv_entities") or [info["pv_entity"]])
+        pv_dials = None
+        if info.get("pv_dials"):
+            pv_dials = [{"label": d["label"], "kw": _pv(d["entities"])} for d in info["pv_dials"]]
         result[m_id] = {
             "label":        info.get("label", m_id),
             "type":         info.get("type", "battery"),
@@ -1323,6 +1363,7 @@ def _build_soc_response(soc_sensors, ha_client):
             "temp_c":       temp_c,
             "power_kw":     power_kw,
             "pv_kw":        pv_kw,
+            "pv_dials":     pv_dials,
         }
     return result
 
@@ -1415,7 +1456,8 @@ def api_power():
         _main_power_invert = False
         _main_power_unit = None
         soc_sensors = {}  # {meter_id: {soc, inverter_power}}
-        site_pv = None    # the Site's PV power sensor (the solar yield design, 29 Nov 2026)
+        # the inverters' PV power sensors (the solar arrays design, inverters, 2 Dec 2026; the Site's one before)
+        solar_plan = _solar_plan(meters_cfg=meters_cfg)
         from datetime import datetime as _dt2
         _today = _dt2.now().strftime("%Y-%m-%d")
         for m_id, m_data in meters_cfg.items():
@@ -1427,7 +1469,6 @@ def api_power():
                 power_sensor = meta.get("power_sensor")
                 power_source = meta.get("power_source")
                 postcode_prefix = meta.get("postcode_prefix")
-                site_pv = meta.get("pv_power_sensor") or None
                 # invert / unit-override apply to the user's OWN sensor only.
                 if power_sensor:
                     _main_power_invert = bool(meta.get("power_invert", False))
@@ -1468,24 +1509,22 @@ def api_power():
                         "type":         "heat_pump",
                     }
 
-        # The Site's PV dial: on the first battery's card, as it was, else a Solar card of its own
-        # (a home with panels and no battery had nowhere to put it).
-        if site_pv:
-            _bat = next((k for k, v in soc_sensors.items() if v.get("type") == "battery"), None)
-            if _bat is None:
-                _bat = next((k for k, v in meters_cfg.items()
-                             if ((v or {}).get("meta") or {}).get("sub_meter")
-                             and _is_meter_type((v or {}).get("meta") or {}, k, "battery")
-                             and not (((v or {}).get("meta") or {}).get("retired_at") or "9999") <= _today), None)
-                if _bat is not None:
-                    _bm = (meters_cfg.get(_bat) or {}).get("meta") or {}
-                    soc_sensors[_bat] = {"soc_entity": None, "power_entity": None, "label": _bm.get("device") or _bat,
-                                         "type": "battery"}
-            if _bat is not None:
-                soc_sensors[_bat]["pv_entity"] = site_pv
-            else:
-                soc_sensors["solar"] = {"soc_entity": None, "power_entity": None, "pv_entity": site_pv,
-                                        "label": "Solar", "type": "solar"}
+        # The PV dials (the solar arrays design, inverters): a battery's card shows its inverter's total, one
+        # dial as before; an inverter with no battery, or with two or more string power sensors, has a Solar
+        # card of its own — a dial per string, or one for its total.
+        for _bat, _ents in solar_plan["battery"].items():
+            if _bat not in soc_sensors:
+                _bm = (meters_cfg.get(_bat) or {}).get("meta") or {}
+                soc_sensors[_bat] = {"soc_entity": None, "power_entity": None, "label": _bm.get("device") or _bat,
+                                     "type": "battery"}
+            soc_sensors[_bat]["pv_entity"] = _ents[0]
+            soc_sensors[_bat]["pv_entities"] = _ents
+        for _card in solar_plan["cards"]:
+            _d = _card["dials"]
+            soc_sensors["solar_%d" % _card["id"]] = {
+                "soc_entity": None, "power_entity": None, "label": _card["name"], "type": "solar",
+                "pv_entity": _d[0][1][0], "pv_entities": _d[0][1] if len(_d) == 1 else None,
+                "pv_dials": [{"label": n, "entities": e} for n, e in _d] if len(_d) > 1 else None}
 
         def sensor_kw(entity_id, invert=False, unit_override=None):
             if not entity_id or not _ha_client:
@@ -2510,6 +2549,11 @@ def _config_token(store) -> str:
             _xg = None
         if _xg is not None:
             _cfgf += "/xg%g" % _xg
+        # The solar arrays and their sensors (the solar arrays design, 2 Dec 2026): a reorder or a use-until
+        # date moves the yield the page shows, and no stored half-hour moves with it
+        _so = store.solar_config_token()
+        if _so:
+            _cfgf += "/so%d" % _zlib.crc32(_so.encode())
     except Exception:
         _cfgf = "0"
     return _cfgf
@@ -2637,6 +2681,319 @@ def _all_history_utc(store, tz_name):
     zone = ZoneInfo(tz_name)
     day = lambda iso: _dt.fromisoformat(iso).replace(tzinfo=_tz.utc).astimezone(zone).date().isoformat()
     return _ldtub(day(first), tz_name)[0], _ldtub(day(last), tz_name)[1]
+
+
+# ── Solar arrays (the solar arrays design, 2 Dec 2026) ─────────────────────────────────────────────
+# Settings' Solar section: the arrays, each with its yield sensor and history sensors (newest first, each
+# with an optional use-until date), its PV power sensor and the Live Power tick. Saved apart from the
+# config: the yield is never a meter's. A use-until date is a LOCAL day, inclusive; stored as the UTC
+# start of the day after (exclusive), as the yield's half-hours are naive UTC.
+_SOLAR_NAME_MAX = 40
+
+
+def _solar_local_day(utc_iso, tz_name, minus_one=False):
+    """A naive-UTC instant as a local date (YYYY-MM-DD); `minus_one`: the day before (an exclusive end)."""
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from zoneinfo import ZoneInfo
+    if not utc_iso:
+        return None
+    t = _dt.fromisoformat(utc_iso).replace(tzinfo=_tz.utc).astimezone(ZoneInfo(tz_name or "UTC"))
+    if minus_one:
+        t -= _td(microseconds=1)
+    return t.date().isoformat()
+
+
+def _solar_until_utc(day, tz_name):
+    """A local date (inclusive) as the naive-UTC start of the next local day, or None."""
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz, date as _date
+    from zoneinfo import ZoneInfo
+    if not day:
+        return None
+    d = _date.fromisoformat(day) + _td(days=1)
+    t = _dt(d.year, d.month, d.day, tzinfo=ZoneInfo(tz_name or "UTC")).astimezone(_tz.utc)
+    return t.replace(tzinfo=None).isoformat(timespec="seconds")
+
+
+def _solar_day_start_utc(day, tz_name):
+    """A local date as the naive-UTC start of that day (an archive date, §6), or None."""
+    from datetime import date as _date, timedelta as _td
+    if not day:
+        return None
+    return _solar_until_utc((_date.fromisoformat(day) - _td(days=1)).isoformat(), tz_name)
+
+
+_SOLAR_MOVES_SEEN = "solar_move_dismissed"   # store_meta: the house moves whose archive notice was answered "Not now"
+
+
+def _solar_move_notice(store, cfg, tz) -> dict:
+    """The newest House move home era (found, or added by hand) newer than a live inverter's added_at, unless
+    answered "Not now": `{date, inverters: [ids]}`, or None. Only said: nothing is archived by it (§6.5)."""
+    import home_eras as _he
+    try:
+        seen = set(store.get_meta(_SOLAR_MOVES_SEEN) or [])
+    except Exception:
+        seen = set()
+    moves = sorted({e.get("start") for e in _he.load(store) if e.get("kind") == "house_move" and e.get("start")},
+                   reverse=True)
+    for d in moves:
+        if d in seen:
+            continue
+        inv = [a["id"] for a in cfg["arrays"] if a["parent_id"] is None and not a.get("archived_at")
+               and (_solar_local_day(a.get("added_at"), tz) or "9999") < d]
+        if inv:
+            return {"date": d, "inverters": inv}
+        return None                                    # the newest move has no inverter from before it
+    return None
+
+
+def _solar_view(store) -> dict:
+    """The Solar section's state: the arrays, their sensors, and each yield sensor's dates — what it
+    holds, what the array takes from it, and where a newer sensor or its use-until date takes over."""
+    import solar_yield as _sy
+    tz = _config_timezone()
+    cfg = store.solar_config()
+    spans = store.solar_sensor_spans()
+    shared = {e for _a, e in _sy.sensor_from(cfg)}             # on an archived inverter and another (§6)
+    multi = [a for a, m in _sy.array_sensors(cfg).items() if len(m) > 1 or any(e in shared for e, _u in m)]
+    use = {}
+    if multi:
+        ents = [x["entity_id"] for x in cfg["sensors"] if x["kind"] == "yield" and x["array_id"] in multi]
+        rows = [r for r in store.solar_yield_rows("0000", "9999") if r[0] in ents]
+        use = _sy.sensor_use(cfg, rows)
+    # A history sensor gone quiet (§5.3): its last half-hour 14 days or more before a newer one's latest on
+    # the same row. Said, never acted on: nothing ends a sensor but its own use-until date.
+    from datetime import datetime as _dt_q, timedelta as _td_q
+    quiet = {}
+    for _aid, mine in _sy.array_sensors(cfg).items():
+        lasts = [(e, next((x.get("last_held") for x in cfg["sensors"]
+                           if x["kind"] == "yield" and x["entity_id"] == e), None)) for e, _u in mine]
+        for i, (e, last) in enumerate(lasts):
+            newer = [l for _e, l in lasts[:i] if l]
+            if last and newer and _dt_q.fromisoformat(max(newer)) - _dt_q.fromisoformat(last) >= _td_q(days=14):
+                quiet[e] = last
+    sensors = []
+    for x in cfg["sensors"]:
+        d = dict(x)
+        d["use_until_date"] = _solar_local_day(x.get("use_until"), tz, minus_one=True)
+        d["quiet_since"] = _solar_local_day(quiet[x["entity_id"]], tz) if x["entity_id"] in quiet else None
+        if x["kind"] == "yield":
+            sp = spans.get(x["entity_id"])
+            d["held"] = ([_solar_local_day(sp[0], tz), _solar_local_day(sp[1], tz), sp[2]] if sp else None)
+            u = use.get((x["array_id"], x["entity_id"]), use.get(x["entity_id"]))
+            if u is not None:
+                d["used"] = ([_solar_local_day(u["used"][0], tz), _solar_local_day(u["used"][1], tz), u["used"][2]]
+                             if u["used"] else None)
+                d["over"] = ({"by": u["over"]["by"], "from": _solar_local_day(u["over"]["from"], tz)}
+                             if u["over"] else None)
+        sensors.append(d)
+    # the batteries an inverter can be linked to, and each inverter's link as Live Power reads it (an unset
+    # one follows the home's one battery when there is one inverter and one battery)
+    try:
+        meters_cfg = (load_config() or {}).get("meters") or {}
+    except Exception:
+        meters_cfg = {}
+    bats = _solar_batteries(meters_cfg)
+    links = _sy.battery_links(cfg, bats)
+    arrays = []
+    for a in cfg["arrays"]:
+        d = dict(a)
+        d["archived_date"] = _solar_local_day(a.get("archived_at"), tz)
+        arrays.append(d)
+    try:
+        move = _solar_move_notice(store, cfg, tz)
+    except Exception as e:
+        logger.debug("solar: house move notice: %s", e)
+        move = None
+    return {"arrays": arrays, "sensors": sensors, "timezone": tz, "move": move,
+            "batteries": [{"id": b, "name": ((meters_cfg.get(b) or {}).get("meta") or {}).get("device") or b}
+                          for b in bats],
+            "links": {str(k): v for k, v in links.items()}}
+
+
+@app.route("/api/solar", methods=["GET"])
+def api_solar():
+    try:
+        return jsonify(_solar_view(store_access.store()))
+    except Exception as e:
+        return _error_reply(e)
+
+
+def _solar_check(body, tz, archived=()):
+    """`(arrays, sensors, error)` from the Solar section's save, checked: names (once among their siblings),
+    inverters and their strings one level deep, a battery only on an inverter, one entity per kind on one
+    LIVE array only (any number of archived ones, §6: `archived`, the archived inverters' ids as stored), a
+    use-until date only on a history sensor. Each refusal names what to change: the page shows it in the Solar
+    card and keeps the unsaved changes."""
+    import re as _re
+    arrays, sensors, keys = [], [], {}
+    raw = body.get("arrays") if isinstance(body, dict) else None
+    if not isinstance(raw, list):
+        return None, None, "no arrays"
+    for a in raw:
+        name = str((a or {}).get("name") or "").strip()
+        key = str((a or {}).get("key") or "")
+        if not name or len(name) > _SOLAR_NAME_MAX:
+            return None, None, "every inverter and string needs a name of up to %d characters" % _SOLAR_NAME_MAX
+        if not key or key in keys:
+            return None, None, "an inverter or string was sent twice"
+        keys[key] = a
+        bat = a.get("battery")
+        if bat is not None and not (isinstance(bat, str) and 0 < len(bat) <= 120):
+            return None, None, "%s's battery isn't a device" % name
+        arrays.append({"key": key, "name": name, "parent": a.get("parent") or None, "battery": bat or None,
+                       "history_manual": a.get("history_manual") is True,
+                       "id": int(key[1:]) if key[:1] == "a" and key[1:].isdigit() else None})
+    archived = set(archived or ())
+    gone = {a["key"] for a in arrays if a["id"] in archived}    # an archived inverter, and below its strings
+    gone |= {a["key"] for a in arrays if a["parent"] in gone}
+    names = {}                                  # a name once among its live siblings: two inverters may each have "East"
+    for a in arrays:
+        if a["key"] in gone:
+            continue
+        k = (a["parent"], a["name"].lower())
+        if k in names:
+            return None, None, ("two inverters are called %s" if a["parent"] is None
+                                else "%s has two strings called %%s" % keys[a["parent"]].get("name", "an inverter")) % a["name"]
+        names[k] = True
+    for a in arrays:
+        if a["parent"] and a["battery"]:
+            return None, None, "%s is a string: the battery goes on its inverter" % a["name"]
+    for a in arrays:
+        p = a["parent"]
+        if p is None:
+            continue
+        if p not in keys or p == a["key"]:
+            return None, None, "%s is a string of an inverter that isn't there" % a["name"]
+        if keys[p].get("parent"):
+            return None, None, "%s is a string of a string: strings go on an inverter" % a["name"]
+    parents = {a["parent"] for a in arrays if a["parent"]}
+    for a in arrays:
+        if a["parent"] and a["key"] in parents:
+            return None, None, "%s has strings and is a string itself: strings go on an inverter" % a["name"]
+    order = {a["key"]: i for i, a in enumerate(arrays)}         # each parent before its arrays
+    arrays.sort(key=lambda a: (order[a["parent"]] if a["parent"] else order[a["key"]], a["parent"] is not None,
+                               order[a["key"]]))
+    seen, prim = {}, set()
+    for x in body.get("sensors") or []:
+        ent = str((x or {}).get("entity_id") or "").strip()
+        kind, role, arr = x.get("kind"), x.get("role"), x.get("array")
+        if not ent:
+            continue
+        if not _re.match(r"^[a-z_]+\.[a-z0-9_]+$", ent):
+            return None, None, "%s isn't a Home Assistant entity id" % ent
+        if kind not in ("yield", "power") or role not in ("primary", "secondary") or arr not in keys:
+            return None, None, "a sensor was sent without its array"
+        if kind == "power" and role != "primary":
+            return None, None, "a PV power sensor has no history sensors"
+        if (kind, ent) in seen and arr not in gone:
+            return None, None, "%s is on %s and %s: a sensor can be on one inverter or string only" % (
+                ent, keys[seen[(kind, ent)]]["name"], keys[arr]["name"])
+        if arr not in gone:
+            seen[(kind, ent)] = arr
+        if role == "primary":
+            if (arr, kind) in prim:
+                return None, None, "%s has two live %s sensors" % (keys[arr]["name"], kind)
+            prim.add((arr, kind))
+        until = None
+        if role == "secondary" and x.get("use_until_date"):
+            if not _re.match(r"^\d{4}-\d{2}-\d{2}$", str(x["use_until_date"])):
+                return None, None, "a use-until date isn't a date"
+            until = _solar_until_utc(x["use_until_date"], tz)
+        sensors.append({"array": arr, "kind": kind, "entity_id": ent, "role": role, "use_until": until,
+                        "origin": x.get("origin") if x.get("origin") in ("configured", "rename", "site") else "configured"})
+    return arrays, sensors, None
+
+
+@app.route("/api/solar", methods=["POST"])
+def api_solar_save():
+    """Replace the arrays and their sensors. A yield sensor no longer on any array takes its half-hours with
+    it (the page asked first); every other sensor's are kept, so nothing is fetched again."""
+    body = request.get_json(silent=True) or {}
+    tz = _config_timezone()
+    try:
+        cfg = store_access.store().solar_config()
+    except Exception as e:
+        return _error_reply(e)
+    arrays, sensors, err = _solar_check(body, tz, [a["id"] for a in cfg["arrays"]
+                                                   if a["parent_id"] is None and a.get("archived_at")])
+    if err:
+        return jsonify({"error": err}), 400
+    try:
+        before = {x["entity_id"] for x in cfg["sensors"] if x["kind"] == "yield"}
+        after = {x["entity_id"] for x in sensors if x["kind"] == "yield"}
+        dropped = sorted(before - after)
+        _engine_write(lambda st: st.save_solar_config(arrays, sensors, dropped))
+        if dropped:
+            logger.info("solar arrays: saved; %s and its half-hours gone", ", ".join(dropped))
+        else:
+            logger.info("solar arrays: saved (%d array(s))", len(arrays))
+        return jsonify(dict(_solar_view(store_access.store()), ok=True, dropped=dropped))
+    except Exception as e:
+        return _error_reply(e)
+
+
+@app.route("/api/solar/archive", methods=["POST"])
+def api_solar_archive():
+    """Archive an inverter, with its strings, from a local day (§6): {id, date, reason}. Saved at once, as a
+    device's Archive is; its history stays. A date after today is refused."""
+    import re as _re
+    from datetime import datetime as _dt
+    from zoneinfo import ZoneInfo
+    body = request.get_json(silent=True) or {}
+    tz = _config_timezone()
+    inv, day = body.get("id"), str(body.get("date") or "")
+    if type(inv) is not int or not _re.match(r"^\d{4}-\d{2}-\d{2}$", day):
+        return jsonify({"error": "an inverter and a date are needed"}), 400
+    try:
+        _dt.strptime(day, "%Y-%m-%d")
+    except ValueError:                       # 2026-02-31: our words, never the exception's (CodeQL, #287)
+        return jsonify({"error": "that isn't a date"}), 400
+    if day > _dt.now(ZoneInfo(tz or "UTC")).date().isoformat():
+        return jsonify({"error": "the archive date can't be after today"}), 400
+    reason = " ".join(str(body.get("reason") or "").split())[:120]
+    try:
+        at = _solar_day_start_utc(day, tz)
+        refused = _engine_write(lambda st: st.solar_archive(inv, at, reason))
+        if refused:
+            return jsonify({"error": refused}), 400
+        logger.info("solar arrays: inverter %d archived from %s", inv, day)
+        return jsonify(dict(_solar_view(store_access.store()), ok=True))
+    except Exception as e:
+        return _error_reply(e)
+
+
+@app.route("/api/solar/unretire", methods=["POST"])
+def api_solar_unretire():
+    """↩ Unretire an archived inverter (§6): {id}. Refused while a live inverter holds any of its sensors."""
+    body = request.get_json(silent=True) or {}
+    inv = body.get("id")
+    if type(inv) is not int:
+        return jsonify({"error": "no inverter"}), 400
+    try:
+        refused = _engine_write(lambda st: st.solar_unretire(inv))
+        if refused:
+            return jsonify({"error": refused}), 400
+        logger.info("solar arrays: inverter %d unretired", inv)
+        return jsonify(dict(_solar_view(store_access.store()), ok=True))
+    except Exception as e:
+        return _error_reply(e)
+
+
+@app.route("/api/solar/move-seen", methods=["POST"])
+def api_solar_move_seen():
+    """"Not now" on the house-move notice (§6.5): {date}, that move's, not said again."""
+    import re as _re
+    day = str((request.get_json(silent=True) or {}).get("date") or "")
+    if not _re.match(r"^\d{4}-\d{2}-\d{2}$", day):
+        return jsonify({"error": "no date"}), 400
+    try:
+        def _w(st):
+            seen = st.get_meta(_SOLAR_MOVES_SEEN) or []
+            st.set_meta(_SOLAR_MOVES_SEEN, sorted(set(seen if isinstance(seen, list) else []) | {day}))
+        _engine_write(_w)
+        return jsonify(dict(_solar_view(store_access.store()), ok=True))
+    except Exception as e:
+        return _error_reply(e)
 
 
 @app.route("/api/entities")

@@ -24,6 +24,20 @@
     <li><strong>Main meter</strong> — the import and export read sensors (cumulative kWh from and to the
       grid), the rate and standing charge sensors, or Octopus's, and a power sensor for the live gauge.
       Each channel's <strong>Advanced</strong> section holds its MPAN and tariff, shown on the bill card, and its source.</li>
+    <li><strong>Solar</strong> (on the Site tab) — your panels as <strong>inverters</strong>, each with a
+      <strong>string</strong> for each set of panels on it that has sensors of its own. An inverter or a string
+      can have a yield sensor (a kWh total, with older <strong>history sensors</strong> under it — in the order
+      they started, newest first, each showing when the next takes over and, where one has stopped, since when;
+      ↑ and ↓ set the order by hand; <strong>Set an end date</strong> for one still reporting after it was
+      replaced) and a PV power sensor; an inverter without a total is its strings added up. Choose the <strong>battery on each
+      inverter</strong>: its Overview card shows that inverter's PV (with one inverter and one battery, they go
+      together without asking). An inverter with no battery, or with two or more strings that have PV power
+      sensors, gets a Solar card of its own. <strong>✕ Remove</strong> asks first, and the card's own
+      <strong>Save solar</strong> keeps it; if EMT can't save it, the card says why and keeps your changes.</li>
+    <li><strong>Archive</strong> an inverter you replaced, or the panels of a house you moved from — stop using it from a
+      date, keeping its history: Usage Stats shows it as its own inverter, up to that day (<strong>↩ Unretire</strong>
+      brings it back). A new inverter can reuse the old one's sensors: EMT gives the old one the figures before
+      the date and the new one those from it. When EMT knows you moved house, the Solar card offers that date.</li>
   </ul>
 </div>
 

@@ -18,7 +18,7 @@ the hybrid fold for one with an EV meter (`_hybrid_ev_by_block`).
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import car_first as _car_first
@@ -467,35 +467,85 @@ def page_meta(cfg) -> dict:
             "meters": meters,
             "export_color": colors.get("electricity_main_export", "#ff7f0e"),
             "has_postcode": bool(postcode),
-            # the Solar yield view (the solar yield design, 29 Nov 2026): a yield sensor on the Site
-            "has_solar": bool((meta.get("solar_yield_sensor") or "").strip())}
+            # the Solar yield view (the solar yield design, 29 Nov 2026): set from the store's arrays by
+            # _solar_meta (the solar arrays design, 2 Dec 2026), which the config does not hold
+            "has_solar": False}
+
+
+def _solar_meta(store) -> dict:
+    """`has_solar` (an inverter with a yield figure) and `solar_arrays`: what Usage Stats stacks, in order —
+    `{id, name, parent, combined, measured}` (the solar arrays design, inverters, 2 Dec 2026). Each inverter
+    with a figure (its own yield sensor, or strings that have one), and under it only the strings with a yield
+    sensor of their own: a string without one has no figure, and an inverter none of whose strings has one is
+    `combined` False — drawn as its total alone. `measured` False for an inverter its strings are added up
+    into. Never raises: no inverters, no view."""
+    try:
+        cfg = store.solar_config()
+    except Exception as e:
+        logger.debug("solar arrays: %s", e)
+        return {"has_solar": False}
+    own = {x["array_id"] for x in cfg["sensors"] if x["kind"] == "yield"}
+    arrays = []
+    tops = [a for a in cfg["arrays"] if a["parent_id"] is None]
+    # an archived inverter (§6) after the live ones, named with its date; the page draws it only in a period
+    # where it holds yield above 0, so a lifetime view shows old and new side by side
+    tops.sort(key=lambda a: (a.get("archived_at") is not None, a.get("archived_at") or ""))
+    tz = None
+    for t in tops:
+        kids = [k for k in cfg["arrays"] if k["parent_id"] == t["id"] and k["id"] in own]
+        if t["id"] not in own and not kids:
+            continue                                   # no figure at all
+        name = t["name"]
+        if t.get("archived_at"):
+            from zoneinfo import ZoneInfo
+            tz = tz or ZoneInfo(store.site_timezone() or "UTC")
+            d = datetime.fromisoformat(t["archived_at"]).replace(tzinfo=timezone.utc).astimezone(tz)
+            name = "%s (archived %d %s %d)" % (name, d.day, d.strftime("%b"), d.year)
+        arrays.append({"id": t["id"], "name": name, "parent": None, "combined": bool(kids),
+                       "measured": t["id"] in own, "archived": bool(t.get("archived_at"))})
+        arrays.extend({"id": k["id"], "name": k["name"], "parent": t["id"], "combined": False, "measured": True}
+                      for k in kids)
+    return {"has_solar": True, "solar_arrays": arrays} if arrays else {"has_solar": False}
 
 
 def _solar_by(store, utc_start, utc_end, key_of) -> dict:
     """The panels' yield over [utc_start, utc_end), summed by `key_of(half-hour start)`:
-    `{key: [kWh, kWh estimated from HA's hours]}` (the solar yield design). Read from its own
-    table, never a block: no device, bill or pricing figure includes it."""
+    `{key: [kWh, kWh estimated from HA's hours, {array id: kWh}]}` — the Site's, and each array's,
+    worked out from each sensor's half-hours (solar_yield.resolve, the solar arrays design). Read from
+    its own table, never a block: no device, bill or pricing figure includes it."""
+    import solar_yield as _sy
     out = {}
     try:
         rows = store.solar_yield_rows(utc_start, utc_end)
+        res = _sy.resolve(store.solar_config(), rows)
     except Exception as e:                    # an older store, mid-upgrade: no yield, not an error page
         logger.debug("solar yield: %s", e)
         return out
-    for ps, kwh, est in rows:
-        a = out.setdefault(key_of(ps), [0.0, 0.0])
+    for ps, (kwh, est) in res["site"].items():
+        a = out.setdefault(key_of(ps), [0.0, 0.0, {}])
         a[0] += kwh
-        if est:
-            a[1] += kwh
+        a[1] += est
+    for aid, got in res["arrays"].items():
+        for ps, (kwh, _est) in got.items():
+            a = out.setdefault(key_of(ps), [0.0, 0.0, {}])
+            a[2][aid] = a[2].get(aid, 0.0) + kwh
+    for aid, got in (res.get("unsplit") or {}).items():   # an inverter before its strings' sensors: "u<id>"
+        for ps, (kwh, _est) in got.items():
+            a = out.setdefault(key_of(ps), [0.0, 0.0, {}])
+            a[2]["u%s" % aid] = a[2].get("u%s" % aid, 0.0) + kwh
     return out
 
 
 def _put_solar(rows, solar, key_fn) -> None:
-    """Each row's `solar_kwh` and `solar_est_kwh` (4 dp, so the page sums across rows without
-    per-row rounding error); None where no yield is held for it — "not known", not 0."""
+    """Each row's `solar_kwh` and `solar_est_kwh` — the Site's — and `solar` (`{array id: kWh}`, every
+    inverter's total and string's, and `u<inverter id>`: an inverter's yield where none of its strings holds
+    the half-hour), 4 dp, so the page sums across rows without per-row rounding error;
+    None where no yield is held for it — "not known", not 0."""
     for r in rows:
         v = solar.get(key_fn(r))
         r["solar_kwh"] = round(v[0], 4) if v else None
         r["solar_est_kwh"] = round(v[1], 4) if v else None
+        r["solar"] = {str(k): round(x, 4) for k, x in v[2].items()} if v else None
 
 
 def _dev_cols(car):
@@ -794,6 +844,7 @@ def day_stats(store, cfg, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) -
     _apply_ev(store, cfg, _ev_rows(store, cfg, meta["meters"], utc_start, utc_end), rows,
               meta["meters"], utc_start, utc_end, _day,
               key_fn=lambda r: "%04d-%02d-%02d" % (r["year"], r["month"], r["day"]))
+    meta.update(_solar_meta(store))
     if meta["has_solar"]:
         _put_solar(rows, _solar_by(store, utc_start, utc_end, _day),
                    lambda r: "%04d-%02d-%02d" % (r["year"], r["month"], r["day"]))
@@ -834,6 +885,7 @@ def slot_stats(store, cfg, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) 
         t += timedelta(minutes=bm)
     _apply_ev(store, cfg, raw, rows, meta["meters"], utc_start, utc_end, lambda bs: bs,
               key_fn=lambda r: r.get("slot"))
+    meta.update(_solar_meta(store))
     if meta["has_solar"]:
         # the yield is held by the half-hour: a shorter block takes its share of its half-hour
         n = max(1, 30 // bm) if bm < 30 else 1
@@ -841,7 +893,8 @@ def slot_stats(store, cfg, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) 
         for k, v in _solar_by(store, utc_start, utc_end, lambda ps: ps).items():
             t0 = datetime.fromisoformat(k)
             for i in range(n):
-                solar[(t0 + timedelta(minutes=bm * i)).isoformat()] = [v[0] / n, v[1] / n]
+                solar[(t0 + timedelta(minutes=bm * i)).isoformat()] = [
+                    v[0] / n, v[1] / n, {a: x / n for a, x in v[2].items()}]
         _put_solar(rows, solar, lambda r: r.get("slot"))
     return dict(meta, rows=rows)
 
