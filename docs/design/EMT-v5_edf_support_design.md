@@ -1,0 +1,179 @@
+# EDF, and E.ON Next later: a second Kraken supplier
+
+*Design — 3 Dec 2026, being decided. Not built. For beta 2026.12.3b1.*
+
+## 1. Why
+
+EMT supports Octopus only. EDF and E.ON Next run on Kraken too, Octopus's own platform, each on a
+host of its own. The user, 3 Dec 2026:
+
+> Currently we only support Octopus. I want to provide limited support for Eon Next and EDF. That means
+> logging in changes and possibly tariff mappings as EDF provide IOG which behaves like the pre smb era
+> octopus IOG. EDF also provide pdf bills.
+
+A v4 user on EDF sent notes on a fork of v4 they had made work with EDF (written with Claude, for
+4.5.21–4.5.22, sent by hand). Their code is not taken: v4's shape differs from EMT's, and this is
+written to EMT's. Their findings were checked against a real EDF account and are used here as
+evidence; each is marked where EMT has yet to confirm it.
+
+## 2. What we know
+
+### 2.1 From the EDF user's notes (a real EDF account, not yet confirmed by EMT)
+
+| check | result |
+|---|---|
+| REST with the API key as the Basic username | works, until EDF regenerates the key |
+| GraphQL `obtainKrakenToken` with `{APIKey}` | works |
+| GraphQL `obtainKrakenToken` with `{email, password}` | works |
+| REST `/v1/accounts/{acct}/` with `Authorization: JWT <token>` | 200 |
+| the same with `Authorization: Bearer <token>` | 200 |
+| GraphQL `viewer { liveSecretKey }` | masked (ends `****`): the key cannot be read back |
+| that masked key on REST | 401 |
+
+- **EDF regenerates the API key**, and the new one cannot be read by a program. A stored key stops
+  working with no warning and no way back.
+- **The login token is accepted on REST as well as GraphQL.** A login is all EMT needs.
+- **Minting a key** (`regenerateSecretKey`, as one EDF Home Assistant integration does at setup)
+  cancels every key already issued on the account, so two tools that each mint knock each other out.
+  The notes suspect this is behind some "EDF keeps changing my key" reports.
+- Host: `https://api.edfgb-kraken.energy`.
+- Band labels in settled data are Octopus's older ones, `OFF_PEAK` and `STANDARD_RATE`.
+- Settled data arrives in about one to two days, as Octopus's does.
+- Their tariff was an EV fixed tariff (`EDF_EV_FIX_GOELEC_18M_V3_HH`), not IOG; dispatches were picked up
+  by capability (an Indra charger) but none had happened when they looked.
+- Two gaps they hit, both worth checking in EMT (§5.6):
+  - An export MPAN listed with no export data yet leaves every half-hour waiting on export settlement.
+  - Rates for older agreements fail with HTTP 400, "period_from: Must not be greater than period_to".
+
+### 2.2 From the user (3 Dec 2026)
+
+- An EDF tester is on IOG and has PDF bills. He will not share either, but the user has seen the
+  bills: **they look identical to Octopus's.**
+- EDF's IOG behaves like Octopus's IOG **before SMB**.
+
+### 2.3 In EMT today (checked 3 Dec 2026)
+
+- `suppliers.py`: `API_CAPABLE = frozenset({"octopus"})`. `engine.normalize_supplier` maps any free text
+  containing "octopus" to `octopus`, an exact registry key to itself, and anything else to
+  `not-listed`. `tests/test_bl73_supplier_stamp.py:46` asserts "EDF" is `not-listed`.
+- `kraken_api_client.py` already takes `base_url` and `graphql_url` as separate arguments, defaulting to
+  `https://api.oegb-kraken.energy` (Octopus's newer host). Its token comes from `obtainKrakenToken` with
+  `{"APIKey": ...}`, cached until shortly before it expires (`_get_gql_token`).
+- Credentials: `kraken_credentials.json` in the data folder (`engine.save_kraken_credentials`,
+  `_kraken_env`), holding the key, the account number and an optional `base_url`. Not in the database,
+  not in EMT's own backups (they carry the database and `meters_config.json`), not in support files.
+  **Home Assistant's own add-on backup copies the whole data folder, so the file is in those** — as
+  the Octopus key is today.
+- The setup wizard's supplier list: `WIZ_SUPPLIERS` in `web/templates/meter_config.html`.
+- IOG is recognised by the tariff code: `"IOG" in code or "INTELLI" in code` (`engine.py`), and the
+  capped SMB rules by `"IOG-SMB"` in it. Pre-SMB IOG is what Octopus's `INTELLI-` tariffs were.
+- The PDF bill reader (`bill_parser.py`) matches the statement's layout, not the brand, with one
+  exception: the export product line is found by `Outgoing Octopus` (`bill_parser.py:323`).
+
+## 3. Decided
+
+- **Limited support** for EDF in 2026.12.3b1, behind a tester. E.ON Next when someone with an account
+  can confirm its host and login (§6).
+- **EDF signs in with email and password**, never an API key: it gets a token and sends
+  `Authorization: JWT <token>` on REST and GraphQL alike. EMT never mints a key, so it cannot cancel
+  anyone else's. Octopus keeps its API key, its requests unchanged.
+- **A key reset does not touch EMT** (the user's worry, 3 Dec): there is no key to reset.
+
+## 4. Coping with the login (the user, 3 Dec: "the key being reset at any time, how will we cope?")
+
+| what happens | what EMT does |
+|---|---|
+| the token expires (about hourly — to confirm) | signs in again, or renews with the refresh token if EDF issues one that works (to confirm) |
+| a request is refused, 401 | signs in once and retries |
+| that retry is refused too, or the login itself is refused | **stops every EDF call** — never retries a refused login, which could lock the customer's EDF account — and shows a banner on every page: EDF refused the login; enter the password again. Live metering from Home Assistant goes on; settlement catches up on the next sweep once signed in |
+| the password is changed | the row above |
+| EDF adds two-factor sign-in | the row above, every time. The fallback, not built now: sign in once, mint a key, keep only the key, with the same banner when it is reset |
+| too many logins | the token is kept in memory and across restarts; EMT signs in only when it has none that works (the rule for new Octopus calls: few, paced, kept across restarts) |
+
+The banner is for Octopus too: a revoked key today fails quietly.
+
+Rate-limit, cooldown and edge-block errors from `obtainKrakenToken` must stay what they are, never read
+as a refused login.
+
+## 5. Design
+
+### 5.1 The registry
+
+- `suppliers.py`: `API_CAPABLE` gains `edf`, and a host for each supplier — `octopus` →
+  `DEFAULT_BASE_URL` (unchanged), `edf` → `https://api.edfgb-kraken.energy` — with how it signs in
+  (`key` or `login`).
+- `normalize_supplier`: free text naming EDF becomes `edf`, matched as a word (`edf` not inside another
+  word), so "needful power" stays `not-listed`. `test_bl73_supplier_stamp` changes with it.
+- `WIZ_SUPPLIERS` gains EDF, with the same host and sign-in, from one place the server hands the page,
+  so the two lists cannot drift.
+
+### 5.2 The host
+
+The client takes `base_url` from the credentials file, else from the supplier's entry. `graphql_url`
+follows `base_url` unless set. The wizard sends the host with its connect request: during first setup no
+supplier is stamped yet, and without it discovery would ask Octopus's host and be refused (the notes'
+own bug).
+
+### 5.3 The client
+
+- Login mode: `email` and `password` in place of `api_key`. `obtainKrakenToken` takes
+  `{email, password}`; REST sends `Authorization: JWT <token>`. Key mode is byte-for-byte as now.
+- On a 401 in login mode: drop the token, sign in once, retry once. A second refusal raises
+  `KrakenAuthError` and sets `auth_rejected`, which stops the client (§4) until new credentials arrive.
+- A refused login is told apart from rate limits and the edge block, which keep their own handling.
+
+### 5.4 Credentials
+
+- `kraken_credentials.json` gains `email` and `password`, written only together; the file stays 0600.
+- The password **never** appears in a log line, an error reply, a support file, an API response or the
+  page. `GET /api/kraken-config` returns the host, the sign-in mode, the email address and whether
+  credentials were refused — never the password or a key. A test reads every route's reply and every log
+  line of a refused login for the password.
+- The reconnect form shows the stored email and an empty password box; leaving it empty keeps the
+  stored one.
+
+### 5.5 Tariffs
+
+- EDF's IOG goes through the pre-SMB rules if its tariff code matches EMT's IOG test (§2.3). If it does
+  not, the code test gains EDF's form — from the tester's log, not guessed.
+- Band labels: `OFF_PEAK` / `STANDARD_RATE` are already understood.
+- To watch on the tester's account: whether a daytime dispatch is billed off-peak, as on Octopus before
+  SMB, and what EDF's dispatch data looks like.
+
+### 5.6 The two gaps from the notes
+
+Checked in EMT before building, each with a test that fails first if the gap is real:
+- an export MPAN with no export data holding every half-hour in "awaiting settlement"
+  (`block_store._export_settlement_expected` reads discovery's flag);
+- rates for older agreements asked with the dates reversed.
+
+### 5.7 PDF bills
+
+- The reader accepts an EDF statement where the layout matches; the export product line matches EDF's
+  name as well as Octopus's.
+- Where a statement does not read, the log says which page and which pattern failed — **no figures** —
+  so the tester's log is enough to fix it without the bill.
+- A test bill: the Octopus test statement with EDF's name, so the reader's brand-independence is pinned.
+
+### 5.8 What the page says
+
+Text that names Octopus where it means "your supplier" says the stamped supplier's name. Octopus-only
+features stay labelled Octopus.
+
+## 6. Open
+
+- **E.ON Next:** host and login to confirm on a real account. Believed to be Kraken, with a login and no
+  customer API key.
+- Token lifetime and the refresh token on EDF (§4).
+- EDF's IOG tariff code, and how its dispatches are billed (§5.5).
+- A v4 database from the EDF user's fork: stamped `edf`, which this build's import gate reads as unknown.
+  Refuse with the way on, as for any unlisted supplier, unless the user decides otherwise.
+
+## 7. The tester's checklist (for the beta's notes)
+
+1. Connect with email and password; the log says which host it reached.
+2. A few days of running, with at least one restart: no banner, no login refused.
+3. A daytime dispatch: what EMT priced it at, and what the bill says.
+4. Import his PDF bills; send the bill reader's log lines.
+5. Change the password on EDF's site: the banner appears, and EMT makes no more attempts until it is
+   entered again.
