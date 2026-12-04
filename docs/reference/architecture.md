@@ -12,7 +12,7 @@ fixed.*
 | Engine | `engine.py` | One asyncio loop: Home Assistant's WebSocket, finalising half-hours, the Octopus calls, the settle sweep, the asker, backups. |
 | Domain | `settle.py`, `settlement_state.py`, `billing.py`, `iog_cap.py`, `kraken_rates.py`, `vat_calendar.py`, `pricing_segments.py`, `direct_import.py`, `statement_kwh.py`, `agile_bill.py`, `ev_split.py`, `car_first.py`, `carbon.py`, `overview_days.py` | Pure rules: pricing a half-hour, its settlement state, the bill, the 6-hour cap, rate schedules, VAT, the house's Direct import, an Agile statement's kWh and which half-hours take it, the EV split and the car's share on the charts, carbon, the Overview's today-against-yesterday lines. No store, no clock. |
 | Storage | `block_store.py`, `store_access.py`, `store_types.py` | One SQLite database, `blocks.db`; the schema (`EMT_SCHEMA = 5`); typed readers. |
-| Suppliers | `kraken_api_client.py`, `kraken_ingester.py`, `kraken_mini.py`, `agile_public.py`, `suppliers.py` | Octopus's GraphQL and REST APIs; the Home Mini; public Agile prices. |
+| Suppliers | `kraken_api_client.py`, `kraken_ingester.py`, `kraken_mini.py`, `agile_public.py`, `suppliers.py` | Kraken's GraphQL and REST APIs — Octopus with an API key, EDF with an email and password, each on its own host (`suppliers.py`); the Home Mini; public Agile prices. |
 | Import | `v4import/` | Bringing a v4 database across: the gate, the carry, the transforms, the checks. See [v4-import-and-first-run.md](v4-import-and-first-run.md). |
 | Web | `web/server.py`, `web/templates/` | Flask: Jinja pages (each an HTML shell), and JSON routes they fetch from. See [api.md](api.md). A request is ingress only from the Supervisor (`172.30.32.2`) on an add-on install; from anywhere else, or standalone, the ingress headers are dropped (`IngressMiddleware`), and the direct port asks for Home Assistant's sign-in (`web/signin.py`; [api.md](api.md#who-may-ask)). |
 | Home Assistant | `ha_client.py` | Reads sensors, their history and live state. **EMT writes nothing to Home Assistant**: it creates no entities, and the client has no call that could. |
@@ -90,7 +90,7 @@ query budgets, reachability (`check_reachability.py`, whose headline the archite
 the GraphQL deprecation and field watch. A change that moves one of these updates its baseline in the
 same PR.
 
-**Reachability today: 10 of 1,689 definitions unreachable** (`check_reachability.py`). The suite
+**Reachability today: 10 of 1,712 definitions unreachable** (`check_reachability.py`). The suite
 asserts this line (`tests/test_b_design_figures.py`): a PR that adds or removes a definition updates it.
 The history of the figure is in the [architecture record](../history/design/EMT-v5_architecture.md) §4.
 

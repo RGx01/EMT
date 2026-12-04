@@ -43,11 +43,19 @@ class TestStampValue(unittest.TestCase):
 
     def test_non_octopus_is_not_listed_not_octopus(self):
         """The case a reader must not get wrong: a local-only install."""
-        for raw in ("not-listed", "British Gas", "EDF"):
+        # "needful power" has EDF's letters inside a word: still not listed (3 Dec 2026, when EDF
+        # joined the registry and "EDF" stopped being an unlisted name).
+        for raw in ("not-listed", "British Gas", "needful power"):
             st, p = _mk_store(raw)
             self.assertEqual(engine.stamp_supplier(st), "not-listed",
                              "%r must not be read as Octopus" % raw)
             self.assertEqual(st.get_meta("supplier"), "not-listed")
+
+    def test_edf_is_its_own_supplier(self):
+        """EDF joined the registry (EDF support design, 3 Dec 2026)."""
+        for raw in ("EDF", "EDF Energy", "edf"):
+            st, p = _mk_store(raw)
+            self.assertEqual(engine.stamp_supplier(st), "edf", raw)
 
     def test_token_is_lowercase(self):
         """Guards against drift toward the display string ('Octopus Energy')."""

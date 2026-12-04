@@ -1,6 +1,7 @@
 # EDF, and E.ON Next later: a second Kraken supplier
 
-*Design — 3 Dec 2026, being decided. Not built. For beta 2026.12.3b1.*
+*Design — 3 Dec 2026, decided; built 4 Dec 2026 on `feat/edf-support` (§8 says what the build found). For beta
+2026.12.3b1.*
 
 ## 1. Why
 
@@ -177,3 +178,36 @@ features stay labelled Octopus.
 4. Import his PDF bills; send the bill reader's log lines.
 5. Change the password on EDF's site: the banner appears, and EMT makes no more attempts until it is
    entered again.
+
+## 8. What the build found (4 Dec 2026)
+
+- **§5.6, both gaps are already closed in EMT.** Export waits on settlement only while an export
+  *agreement* covers now (`engine._export_agreement_now`, 17 Oct 2026), not because an export MPAN is
+  listed; and an agreement whose window is empty or reversed is skipped before its rates are asked for
+  (`kraken_rates.agreement_schedules`, #53). Nothing changed for either. An export agreement in force
+  with no export data yet would still wait; that is left to show itself on the tester's account rather
+  than guessed at.
+- **§5.7, the export line.** `bill_parser._tariff_name` falls back to any `Outgoing …` line, so EDF's
+  export product is found without naming EDF. The reader's change is its log line alone
+  (`bill reader: …`: counts and yes/no, no figure, MPAN or file name).
+- **§6, a v4 database stamped `edf`.** The import spec already decides it: gate 3 admits any
+  API-capable supplier (§3, "`'octopus'` (any API-capable key)"), so with EDF in the registry it is
+  admitted. The restore page asks for credentials only where the supplier signs in with a key; an EDF
+  backup restores without asking and connects in Settings. In practice the EDF fork was built on 4.5.22,
+  below the 4.5.23 floor, so gate 2 refuses it first.
+- **The refusal outlives the client.** The hourly discovery retry builds a new client each time, so a
+  refusal held by the client alone would sign in again every hour. It is written to the credentials file
+  (`login_refused`) — by discovery's connection check, or by the client's token store when a later
+  login is refused mid-run — and cleared only by saving credentials.
+- **The token is kept** in `kraken_login_token.json` (0600), marked with the email and host it was
+  issued for; saving credentials removes it. The refresh token is not used: whether EDF issues one that
+  works is still open (§6).
+- The wizard's supplier list is `suppliers.wizard_list()`, handed to the page (`wiz_suppliers`).
+- **A token refused mid-run** (the user, 4 Dec: "if the token expires whilst emt is reconciling to edf
+  what happens?"). Normal expiry never reaches a call: the token is renewed when it has under 2 minutes
+  left, and a reconcile writes each half-hour as it arrives, so a failed call loses nothing. Two gaps
+  were closed. GraphQL (bills, costs, dispatches) now signs in once more on a refused token
+  (`KT-CT-1124`, `KT-CT-1139`), as REST's 401 did; a refused fresh login is a refused login, while an
+  accepted one whose request is still refused fails that call alone, since the credentials are good.
+  Unplanned sign-ins on either path happen at most once in 10 minutes. A token with no `exp` is reused
+  for 50 minutes rather than replaced before every call, and the log says so once.

@@ -286,18 +286,28 @@
   <div style="max-width:480px;margin:120px auto;padding:0 16px;">
     <div class="card" style="padding:32px;">
       <div style="font-size:22px;margin-bottom:12px;">🔑</div>
-      <div style="font-size:17px;font-weight:700;margin-bottom:8px;">Reconnect to Octopus</div>
+      <div style="font-size:17px;font-weight:700;margin-bottom:8px;">Reconnect to <span id="reconnect-supplier">Octopus</span></div>
       <div style="font-size:13px;color:var(--muted);margin-bottom:20px;line-height:1.6;">
-        Re-enter your API key to resume import and settlement. This <strong>doesn't change your setup</strong> — your data source stays the same, so nothing is recalculated.
+        Re-enter your <span id="reconnect-what">API key</span> to resume import and settlement. This <strong>doesn't change your setup</strong> — your data source stays the same, so nothing is recalculated.
       </div>
       <div class="form-group" style="margin-bottom:12px;">
         <label>Account number</label>
         <input type="text" id="reconnect-account" placeholder="A-XXXXXXXX" autocomplete="off">
         <div id="reconnect-account-note" style="font-size:11px;color:var(--muted);margin-top:4px;display:none;">Pre-filled from this database's previous connection — edit if needed.</div>
       </div>
-      <div class="form-group" style="margin-bottom:8px;">
+      <div class="form-group" style="margin-bottom:8px;" id="reconnect-key-group">
         <label>API key</label>
         <input type="password" id="reconnect-apikey" placeholder="sk_live_…" autocomplete="off">
+      </div>
+      <div id="reconnect-login-group" style="display:none;">
+        <div class="form-group" style="margin-bottom:12px;">
+          <label>Email</label>
+          <input type="email" id="reconnect-email" autocomplete="off">
+        </div>
+        <div class="form-group" style="margin-bottom:8px;">
+          <label>Password</label>
+          <input type="password" id="reconnect-password" autocomplete="off">
+        </div>
       </div>
       <div id="reconnect-status" style="font-size:12px;min-height:18px;margin-bottom:12px;"></div>
       <div style="display:flex;gap:12px;justify-content:flex-end;">
@@ -2171,6 +2181,10 @@ function executeReactivate(btnEl) {
       if (errEl) { errEl.textContent = '\u2717 Reactivate failed: ' + e; show('alert-error'); }
     });
 }
+// The refused-credentials banner (base.html) links here: open the reconnect form.
+document.addEventListener('DOMContentLoaded', function () {
+  if (location.hash === '#reconnect') { setTimeout(openReconnectModal, 0); }
+});
 function openReconnectModal() {
   var acct  = document.getElementById('reconnect-account');
   var key   = document.getElementById('reconnect-apikey');
@@ -2186,9 +2200,24 @@ function openReconnectModal() {
       var prev = (d && (d.db_account || d.account_number)) || '';
       if (acct && !acct.value) acct.value = prev;
       if (note) note.style.display = prev ? 'block' : 'none';
+      reconnectShowLogin(!!(d && d.uses_login), d && d.supplier_label, d && d.email);
     })
     .catch(function(){ /* leave account blank on failure */ });
   setTimeout(function(){ if (key) key.focus(); }, 60);
+}
+// EDF signs in with email and password, not an API key (EDF support design §3). The modal shows
+// the fields for how the stored credentials sign in.
+var RECONNECT_LOGIN = false;
+function reconnectShowLogin(login, label, email) {
+  RECONNECT_LOGIN = !!login;
+  document.getElementById('reconnect-key-group').style.display = login ? 'none' : '';
+  document.getElementById('reconnect-login-group').style.display = login ? '' : 'none';
+  document.getElementById('reconnect-supplier').textContent = label || 'Octopus';
+  document.getElementById('reconnect-what').textContent = login ? 'password' : 'API key';
+  var em = document.getElementById('reconnect-email');
+  if (login && em && !em.value) em.value = email || '';
+  var pw = document.getElementById('reconnect-password');
+  if (pw) pw.value = '';
 }
 function closeReconnectModal() {
   document.getElementById('reconnect-overlay').style.display = 'none';
@@ -2196,17 +2225,22 @@ function closeReconnectModal() {
 function executeReconnect() {
   var acct = (document.getElementById('reconnect-account').value || '').trim();
   var key  = (document.getElementById('reconnect-apikey').value || '').trim();
+  var email = (document.getElementById('reconnect-email').value || '').trim();
+  var pass  = document.getElementById('reconnect-password').value || '';
   var stat = document.getElementById('reconnect-status');
   var btn  = document.getElementById('reconnect-confirm-btn');
-  if (!key) {
-    if (stat) { stat.style.color = 'var(--error-color,#c00)'; stat.textContent = 'Enter your API key.'; }
+  if (RECONNECT_LOGIN ? !(email && pass) : !key) {
+    if (stat) { stat.style.color = 'var(--error-color,#c00)';
+      stat.textContent = RECONNECT_LOGIN ? 'Enter your email and password.' : 'Enter your API key.'; }
     return;
   }
   if (btn) { btn.disabled = true; btn.textContent = 'Reconnecting…'; }
   if (stat) { stat.style.color = 'var(--muted)'; stat.textContent = 'Connecting…'; }
   fetch(apiUrl('/api/kraken-config'), {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ api_key: key, account_number: acct || null })
+    body: JSON.stringify(RECONNECT_LOGIN
+      ? { email: email, password: pass, account_number: acct || null }
+      : { api_key: key, account_number: acct || null })
   })
     .then(function(r){ return r.text().then(function(t){
       var j; try { j = t ? JSON.parse(t) : {}; } catch(e){ j = { error: 'Unexpected response (' + r.status + ')' }; }
@@ -2222,7 +2256,8 @@ function executeReconnect() {
         closeReconnectModal();
         refreshConnState(true);
         document.getElementById('alert-success').textContent =
-          '✓ Reconnected to Octopus' + (acct ? ' — ' + acct : '') + '.';
+          '✓ Reconnected to ' + document.getElementById('reconnect-supplier').textContent +
+          (acct ? ' — ' + acct : '') + '.';
         show('alert-success');
       }
       function onFailed(detail){
@@ -3391,10 +3426,14 @@ var WIZ_STEPS = ['survey', 'main', 'sensors', 'devices', 'done'];
 // added as a NEW entry here with api:true + (eventually) its own profile —
 // NOT by untangling Octopus assumptions elsewhere. This is Depth A: an explicit
 // keyed field + dropdown, not a speculative multi-supplier abstraction.
-var WIZ_SUPPLIERS = [
-  { key: 'octopus',    label: 'Octopus Energy', api: true  },
-  { key: 'not-listed', label: "My supplier isn't listed / local metering only", api: false }
-];
+// From suppliers.wizard_list(), so this list and the server's registry cannot drift.
+var WIZ_SUPPLIERS = {{ wiz_suppliers|tojson }} || [];   // [] only where the page is read unrendered (the tests' harness)
+// EDF signs in with email and password, not an API key (EDF support design §3).
+function wizSupplierUsesLogin(key) {
+  for (var i = 0; i < WIZ_SUPPLIERS.length; i++)
+    if (WIZ_SUPPLIERS[i].key === key) return !!WIZ_SUPPLIERS[i].login;
+  return false;
+}
 function wizSupplierIsApiCapable(key) {
   for (var i = 0; i < WIZ_SUPPLIERS.length; i++)
     if (WIZ_SUPPLIERS[i].key === key) return !!WIZ_SUPPLIERS[i].api;
@@ -3432,6 +3471,8 @@ function wizNormalizeSupplierKey(s) {
   if (v.indexOf('octopus') !== -1) return 'octopus';
   for (var i = 0; i < WIZ_SUPPLIERS.length; i++)
     if (WIZ_SUPPLIERS[i].key === v) return v;
+  // "EDF" as a word of its own (suppliers.normalize): not the letters inside another word.
+  if (/(^|[^a-z])edf($|[^a-z])/.test(v)) return 'edf';
   return 'not-listed';
 }
 
@@ -3516,6 +3557,8 @@ function startWizard() {
     hasApi:        _knownMode ? (_curMode.indexOf('api') !== -1) : null,
     bcdFound:      false,         // BCD integration detected in HA?
     apiKey:        '',            // entered in credentials step (never persisted to config)
+    email:         '',            // a login supplier's (EDF): entered in the credentials step
+    password:      '',            // never persisted to config, never shown again
     accountNumber: '',
     site:          mainMeta.site       || '',
     supplier:      wizNormalizeSupplierKey(mainMeta.supplier),
@@ -3548,9 +3591,12 @@ function startWizard() {
     .then(function(d) {
       if (d && d.configured) {
         wiz.data.hasStoredKey = true;
+        wiz.data.storedLogin = !!d.uses_login;
+        wiz.data.storedEmail = d.email || '';
+        if (d.uses_login && !wiz.data.email) wiz.data.email = d.email || '';
         if (d.account_number && !wiz.data.accountNumber)
           wiz.data.accountNumber = d.account_number;
-        if (document.getElementById('wiz-api-key')) renderWizStep();  // refresh if shown
+        if (document.getElementById('wiz-api-account')) renderWizStep();  // refresh if shown
       }
     })
     .catch(function() {});
@@ -3785,6 +3831,7 @@ function wizDeriveMode() {
 }
 
 function wizStepCredentials() {
+  if (wizSupplierUsesLogin(wiz.data.supplier)) return wizStepCredentialsLogin();
   var onFile = !!wiz.data.hasStoredKey;
   var keyHint = onFile
     ? 'An API key is already saved. Leave this blank to keep it, or enter a new one to replace it.'
@@ -3797,6 +3844,32 @@ function wizStepCredentials() {
       '<input id="wiz-api-key" type="password" autocomplete="off" placeholder="' +
       (onFile ? '•••••••• saved — leave blank to keep' : 'sk_live_…') + '" ' +
       'value="' + esc(wiz.data.apiKey || '') + '"></div>' +
+    '<div class="form-group"><label>Account number</label>' +
+      '<input id="wiz-api-account" type="text" autocomplete="off" placeholder="A-XXXXXXXX" ' +
+      'value="' + esc(wiz.data.accountNumber || '') + '"></div>' +
+    '<div id="wiz-api-status" style="font-size:13px;color:var(--muted);margin-top:8px;"></div>';
+}
+
+// A supplier that signs in with email and password (EDF): its API key is regenerated by the
+// supplier and cannot be read back, so EMT signs in as you do on its website.
+function wizStepCredentialsLogin() {
+  var label = wizSupplierLabel(wiz.data.supplier);
+  var onFile = !!(wiz.data.hasStoredKey && wiz.data.storedLogin);
+  var hint = onFile
+    ? 'Your ' + esc(label) + ' login is saved. Leave the password blank to keep it, or enter it to replace it.'
+    : 'Sign in with the email and password you use on ' + esc(label) + '\'s website. They\'re stored in a ' +
+      'private file (never in EMT\'s backups), and the password is never shown again. We\'ll verify the ' +
+      'connection when you continue.';
+  return '<h3 style="margin:0 0 6px;">Connect your supplier</h3>' +
+    '<p style="color:var(--muted);font-size:13px;margin:0 0 18px;">' + hint + '</p>' +
+    '<div class="form-group"><label>Email</label>' +
+      '<input id="wiz-login-email" type="email" autocomplete="off" ' +
+      'value="' + esc(wiz.data.email || '') + '"></div>' +
+    '<div class="form-group"><label>Password' +
+      (onFile ? ' <span style="color:var(--ok,green);font-weight:400;">✓ on file</span>' : '') +
+      '</label>' +
+      '<input id="wiz-login-password" type="password" autocomplete="off" placeholder="' +
+      (onFile ? '•••••••• saved — leave blank to keep' : '') + '" value=""></div>' +
     '<div class="form-group"><label>Account number</label>' +
       '<input id="wiz-api-account" type="text" autocomplete="off" placeholder="A-XXXXXXXX" ' +
       'value="' + esc(wiz.data.accountNumber || '') + '"></div>' +
@@ -4054,7 +4127,11 @@ function wizCollectStep() {
   } else if (step === 'credentials') {
     var k = document.getElementById('wiz-api-key');
     var a = document.getElementById('wiz-api-account');
+    var em = document.getElementById('wiz-login-email');
+    var pw = document.getElementById('wiz-login-password');
     if (k) wiz.data.apiKey = k.value.trim();
+    if (em) wiz.data.email = em.value.trim();
+    if (pw) wiz.data.password = pw.value;
     if (a) wiz.data.accountNumber = a.value.trim();
   } else if (step === 'sensors') {
     // In API modes only the power field is rendered — guard every read so a
@@ -4104,9 +4181,12 @@ function _wizVerifyCredentialsThenAdvance() {
   // Keep the saved key: a blank field with a key on file means "don't change it".
   // POSTing an empty api_key would CLEAR the stored credential, so skip it and
   // advance — the key was verified when it was first saved.
-  if (!wiz.data.apiKey && wiz.data.hasStoredKey) {
+  var login = wizSupplierUsesLogin(wiz.data.supplier);
+  var keepLogin = login && !wiz.data.password && wiz.data.hasStoredKey && wiz.data.storedLogin &&
+                  (wiz.data.email || '').toLowerCase() === (wiz.data.storedEmail || '').toLowerCase();
+  if (keepLogin || (!login && !wiz.data.apiKey && wiz.data.hasStoredKey && !wiz.data.storedLogin)) {
     if (status) status.innerHTML =
-      '<span style="color:var(--ok,green);">✓ Using your saved API key</span>';
+      '<span style="color:var(--ok,green);">✓ Using your saved ' + (login ? 'login' : 'API key') + '</span>';
     WIZ_STEPS = computeWizSteps();
     wiz.step++;
     renderWizStep();
@@ -4116,8 +4196,13 @@ function _wizVerifyCredentialsThenAdvance() {
   if (nextBtn) nextBtn.disabled = true;
   fetch(apiUrl('/api/kraken-config'), {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({api_key: wiz.data.apiKey,
-                          account_number: wiz.data.accountNumber || null})
+    // The supplier picks the host and how it signs in (suppliers.py): during first setup no
+    // supplier is stamped yet, so the server cannot work it out for itself.
+    body: JSON.stringify(login
+      ? {supplier: wiz.data.supplier, email: wiz.data.email, password: wiz.data.password,
+         account_number: wiz.data.accountNumber || null}
+      : {supplier: wiz.data.supplier, api_key: wiz.data.apiKey,
+         account_number: wiz.data.accountNumber || null})
   })
     .then(function(r) {
       // Read as text first, then parse — a non-JSON body (HTML error page,
@@ -4148,6 +4233,9 @@ function _wizVerifyCredentialsThenAdvance() {
       // manual refresh.
       HAS_CREDENTIALS = true;
       wiz.data.hasStoredKey = true;
+      wiz.data.storedLogin = login;
+      wiz.data.storedEmail = login ? wiz.data.email : '';
+      wiz.data.password = '';
       // Connected — capture detected account and advance.
       if (res.j.account_number) wiz.data.accountNumber = res.j.account_number;
       if (status) status.innerHTML = '<span style="color:var(--ok,green);">✓ Connected'
@@ -4185,7 +4273,14 @@ function wizNext() {
   // Credentials: save + verify the API before advancing. Async, so we return
   // and let the verify callback advance on success.
   if (curStep === 'credentials') {
-    if (!wiz.data.apiKey && !wiz.data.hasStoredKey) {
+    if (wizSupplierUsesLogin(wiz.data.supplier)) {
+      var _keep = wiz.data.hasStoredKey && wiz.data.storedLogin &&
+                  (wiz.data.email || '').toLowerCase() === (wiz.data.storedEmail || '').toLowerCase();
+      if (!wiz.data.email || (!wiz.data.password && !_keep)) {
+        alert('Enter your email and password, or go back and choose a non-API mode.');
+        return;
+      }
+    } else if (!wiz.data.apiKey && !(wiz.data.hasStoredKey && !wiz.data.storedLogin)) {
       alert('Enter your API key, or go back and choose a non-API mode.');
       return;
     }

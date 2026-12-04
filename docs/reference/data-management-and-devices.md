@@ -179,8 +179,8 @@ meter and account details*, on by default, replaces MPANs, meter serials, the ac
 postcode with placeholders (`MPAN-1` …) everywhere they appear, tariff agreements included. Site names —
 every billing period's, each home era's, the live config's and the Instance name — become `SITE-1` …
 only where the name stands whole (a column holding exactly it, the name quoted in JSON or the log, the
-backup folder's slug), so a site called "Home" leaves "Home Assistant" alone. The API key is never in
-it. A size estimate warns over 10 MB.
+backup folder's slug), so a site called "Home" leaves "Home Assistant" alone. The API key, an EDF password and a login's token
+are never in it: they live in their own files, which it does not read. A size estimate warns over 10 MB.
 
 ## Devices
 

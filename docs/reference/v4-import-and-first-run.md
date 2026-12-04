@@ -38,7 +38,8 @@ In order; the first that fails refuses the backup, with its reason:
    numbers. Below it the refusal names the floor and the way on: update v4 while Home Assistant's
    add-on store still offers it, or bring about two years back from Octopus. EMT carries none of v4's heals; the
    floor is what guarantees they ran.
-3. **The supplier** — Octopus, not listed, or absent. Another supplier is refused.
+3. **The supplier** — Octopus or EDF, not listed, or absent. Another supplier is refused. EDF signs in with an
+   email and password, not a key, so its backup restores without asking and connects in Settings afterwards.
 4. **Units** — rates stored in pence rather than pounds are refused.
 
 ## The import (`v4import/`)

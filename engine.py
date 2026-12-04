@@ -44,6 +44,7 @@ CONFIG_PATH        = f"{DATA_DIR}/meters_config.json"
 # API credentials are stored in their OWN file (not the DB, not config.yaml) so
 # they are never swept into the DB backups. Entered in-app, read at startup.
 KRAKEN_CREDS_PATH  = f"{DATA_DIR}/kraken_credentials.json"
+KRAKEN_TOKEN_PATH  = f"{DATA_DIR}/kraken_login_token.json"   # a login's token, kept across restarts
 # current_block.json removed in 2.1.0 — state stored in DB current_block table
 BLOCKS_PATH        = f"{DATA_DIR}/blocks.json"    # legacy pre-SQLite store; detected only to warn (no longer auto-migrated)
 BLOCKS_DB_PATH     = f"{DATA_DIR}/blocks.db"
@@ -377,16 +378,10 @@ from suppliers import API_CAPABLE as _API_CAPABLE_SUPPLIERS
 def normalize_supplier(supplier: str) -> str:
     """Normalise a stored/submitted supplier (possibly legacy free-text like
     'Octopus Energy', or empty for a v2 user) to a registry key. Empty → ''.
-    Any non-Octopus free-text collapses to 'not-listed' (the local-only
-    migration default), so legacy configs map cleanly onto the gating model."""
-    v = (supplier or "").strip().lower()
-    if not v:
-        return ""
-    if "octopus" in v:
-        return "octopus"
-    if v in _API_CAPABLE_SUPPLIERS or v == "not-listed":
-        return v
-    return "not-listed"
+    Free text naming no listed supplier collapses to 'not-listed' (the local-only
+    migration default). The rules are suppliers.normalize's."""
+    import suppliers as _sup
+    return _sup.normalize(supplier)
 
 
 def supplier_is_api_capable(supplier: str) -> bool:
@@ -6337,62 +6332,164 @@ def _read_kraken_creds_file() -> dict:
         return {}
 
 
-def save_kraken_credentials(api_key, account_number, base_url=None) -> None:
+def save_kraken_credentials(api_key, account_number, base_url=None, email=None,
+                            password=None) -> None:
     """Persist API credentials to their own file (0600), outside the DB so they
-    are never included in backups. Passing None/'' for api_key clears the file
-    (disconnect). Account/base_url are stored alongside."""
+    are never in EMT's backups. An API key (Octopus) or an email and password
+    (EDF — its key is regenerated and cannot be read back; EDF support design,
+    3 Dec 2026) — the two written only together. With neither, the file is
+    removed (disconnect). Account/base_url are stored alongside. Saving clears a
+    refused login: these are the new credentials it waits for."""
     import json as _json
     ensure_dir(DATA_DIR)
     key = (api_key or "").strip()
-    if not key:
-        # Disconnect: remove the file entirely.
-        try:
-            os.remove(KRAKEN_CREDS_PATH)
-        except FileNotFoundError:
-            pass
+    em = (email or "").strip()
+    pw = password or ""
+    login = bool(em and pw)
+    if not key and not login:
+        # Disconnect: remove the file entirely, and any kept login token.
+        for path in (KRAKEN_CREDS_PATH, KRAKEN_TOKEN_PATH):
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
         return
-    payload = {"api_key": key,
+    payload = {"api_key": None if login else key,
                "account_number": (account_number or "").strip() or None,
                "base_url": (base_url or "").strip() or None}
-    tmp = KRAKEN_CREDS_PATH + ".tmp"
-    with open(tmp, "w") as f:
+    if login:
+        payload["email"] = em
+        payload["password"] = pw
+    _write_private_json(KRAKEN_CREDS_PATH, payload)
+    try:
+        os.remove(KRAKEN_TOKEN_PATH)       # a token from other credentials is not theirs
+    except FileNotFoundError:
+        pass
+
+
+def _write_private_json(path, payload) -> None:
+    """Write `payload` as JSON to `path` through a temporary file, readable by the owner only."""
+    import json as _json
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
         _json.dump(payload, f)
     try:
         os.chmod(tmp, 0o600)
     except OSError:
         pass
-    os.replace(tmp, KRAKEN_CREDS_PATH)
+    os.replace(tmp, path)
+
+
+def mark_kraken_login_refused() -> None:
+    """The supplier refused the stored login: say so in the credentials file, so neither the hourly
+    discovery retry nor a restart signs in again (EDF support design §4 — a refused login retried
+    could lock the customer's account). Saving credentials clears it."""
+    creds = _read_kraken_creds_file()
+    if not creds or creds.get("login_refused"):
+        return
+    creds["login_refused"] = True
+    _write_private_json(KRAKEN_CREDS_PATH, creds)
+
+
+def kraken_login_refused() -> bool:
+    """True when the supplier refused the stored login, or the live client's credentials (either
+    kind) were refused — for the banner on every page."""
+    try:
+        if _read_kraken_creds_file().get("login_refused"):
+            return True
+        c = _kraken_client
+        return bool(c is not None and getattr(c, "auth_rejected", False))
+    except Exception:
+        return False
+
+
+class _KrakenTokenFile:
+    """The login token kept across restarts (KRAKEN_TOKEN_PATH, 0600), for the login it was issued
+    to: a token kept for another email or host is not used."""
+
+    def __init__(self, email, base_url):
+        self._who = "%s|%s" % ((email or "").lower(), (base_url or "").rstrip("/").lower())
+
+    def load(self):
+        try:
+            import json as _json
+            with open(KRAKEN_TOKEN_PATH) as f:
+                d = _json.load(f)
+        except (FileNotFoundError, ValueError, OSError):
+            return None
+        if not isinstance(d, dict) or d.get("for") != self._who:
+            return None
+        return d.get("token") or None
+
+    def save(self, token):
+        if not token:
+            try:
+                os.remove(KRAKEN_TOKEN_PATH)
+            except FileNotFoundError:
+                pass
+            return
+        ensure_dir(DATA_DIR)
+        _write_private_json(KRAKEN_TOKEN_PATH, {"for": self._who, "token": token})
+
+    def refused(self):
+        """The supplier refused this login: recorded, so nothing signs in again until it is saved
+        anew."""
+        mark_kraken_login_refused()
 
 
 def _kraken_env() -> dict:
     """Resolve Kraken credentials. Prefers the in-app credentials file
     (KRAKEN_CREDS_PATH); falls back to environment variables for backward
     compatibility (the 2.x add-on-config path). Normalises empties to None.
-    Returns {api_key, account_number, base_url}."""
+    Returns {api_key, account_number, base_url, email, password, login_refused}."""
     def _clean(v):
         v = (v or "").strip()
         return None if v in ("", "null", "None") else v
     creds = _read_kraken_creds_file()
-    if creds.get("api_key"):
+    if creds.get("api_key") or (creds.get("email") and creds.get("password")):
         return {
             "api_key": _clean(creds.get("api_key")),
             "account_number": _clean(creds.get("account_number")),
             "base_url": _clean(creds.get("base_url")),
+            "email": _clean(creds.get("email")),
+            "password": creds.get("password") or None,     # never stripped: it is the password
+            "login_refused": bool(creds.get("login_refused")),
         }
     return {
         "api_key": _clean(os.environ.get("KRAKEN_API_KEY")),
         "account_number": _clean(os.environ.get("KRAKEN_ACCOUNT_NUMBER")),
         "base_url": _clean(os.environ.get("KRAKEN_BASE_URL")),
+        "email": None, "password": None, "login_refused": False,
     }
 
 
+def _have_kraken_login(env) -> bool:
+    """Credentials to connect with: an API key, or an email and password."""
+    return bool(env.get("api_key") or (env.get("email") and env.get("password")))
+
+
 def has_kraken_credentials() -> bool:
-    """True if a Kraken API key is configured (creds file or env). Used to guard
-    against activating an API mode with no credentials (Change Setup cad→api)."""
+    """True if Kraken credentials are configured (creds file or env): an API key,
+    or an email and password. Used to guard against activating an API mode with
+    no credentials (Change Setup cad→api)."""
     try:
-        return bool(_kraken_env().get("api_key"))
+        return _have_kraken_login(_kraken_env())
     except Exception:
         return False
+
+
+def _kraken_host(env) -> str | None:
+    """The host to connect to: the one stored with the credentials, else the stamped supplier's.
+    None = the client's default (Octopus)."""
+    if env.get("base_url"):
+        return env["base_url"]
+    try:
+        import suppliers as _sup
+        sup = _store.get_meta("supplier") if _store is not None else None
+        return _sup.host(sup) if sup else None
+    except Exception:
+        return None
 
 
 async def connect_kraken_now() -> dict:
@@ -6402,7 +6499,7 @@ async def connect_kraken_now() -> dict:
       {ok, connected, account_number?, import_mpan?, export_mpan?, mini?, detail?}
     Never raises."""
     env = _kraken_env()
-    if not env["api_key"]:
+    if not _have_kraken_login(env):
         return {"ok": False, "connected": False, "detail": "no_api_key"}
     try:
         await _kraken_startup_discovery(force=True)
@@ -6594,8 +6691,14 @@ async def _kraken_startup_discovery(force: bool = False) -> None:
     """
     global _kraken_client, _kraken_discovery, _kraken_account_number, _kraken_discovered_at
     env = _kraken_env()
-    if not env["api_key"]:
+    if not _have_kraken_login(env):
         logger.info("kraken_discovery: no API key configured — API integration off")
+        return
+    if env.get("login_refused"):
+        # Design §4: a refused login is never tried again — not by this, the hourly retry or a
+        # restart — until the password is entered again (saving credentials clears it).
+        logger.info("kraken_discovery: the supplier refused the stored login — not signing in "
+                    "again until the password is entered again in Settings")
         return
     # API-activation gate: only auto-activate the supplier API when a mode has
     # been EXPLICITLY chosen (by the survey) AND that mode uses the API. A flat/
@@ -6615,8 +6718,13 @@ async def _kraken_startup_discovery(force: bool = False) -> None:
         return
     try:
         kwargs = {"account_number": env["account_number"]}
-        if env["base_url"]:
-            kwargs["base_url"] = env["base_url"]
+        host = _kraken_host(env)
+        if host:
+            kwargs["base_url"] = host
+        if env.get("email") and env.get("password"):
+            kwargs["email"] = env["email"]
+            kwargs["password"] = env["password"]
+            kwargs["token_store"] = _KrakenTokenFile(env["email"], host)
         # Close any previous client first — connect_kraken_now() re-runs this on
         # every in-app credential save, and leaking the old aiohttp session
         # ("Unclosed client session") accumulates connections.
@@ -6630,8 +6738,10 @@ async def _kraken_startup_discovery(force: bool = False) -> None:
         # test_connection first — clean credential check, never raises.
         conn = await _kraken_client.test_connection()
         if not conn.get("ok"):
-            logger.warning("kraken_discovery: connection check failed: %s",
-                           conn.get("detail"))
+            if getattr(_kraken_client, "login_refused", False):
+                mark_kraken_login_refused()
+            logger.warning("kraken_discovery: connection check failed: %s [host %s]",
+                           conn.get("detail"), _kraken_client.base_url)
             return
         acct = env["account_number"] or conn.get("account_number")
         # DB↔account stamp guard (#357). A DB is stamped with its Octopus account on
@@ -6846,8 +6956,9 @@ async def _maybe_retry_discovery(now: "float | None" = None) -> bool:
     global _discovery_retry_at
     t = time.monotonic() if now is None else now
     try:
+        _env = _kraken_env()
         if (_kraken_discovery or _kraken_account_mismatch or not mode_uses_api()
-                or not _kraken_env().get("api_key")):
+                or not _have_kraken_login(_env) or _env.get("login_refused")):
             return False
     except Exception:
         return False
