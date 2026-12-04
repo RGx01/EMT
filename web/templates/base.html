@@ -367,7 +367,7 @@
       letter-spacing: 0.05em;
     }
 
-    input[type=text], input[type=number], select, textarea {
+    input[type=text], input[type=number], input[type=password], input[type=email], select, textarea {
       width: 100%;
       background: var(--bg);
       border: 1px solid var(--border);
@@ -382,6 +382,8 @@
 
     input[type=text]:focus,
     input[type=number]:focus,
+    input[type=password]:focus,
+    input[type=email]:focus,
     select:focus,
     textarea:focus {
       outline: none;
@@ -760,6 +762,43 @@ window.EMT = window.EMT || {};
       });
     })
     .catch(function () {});
+})();
+
+/* ── The supplier refused EMT's credentials (EDF support design §4) ─────────────────────────────
+   A login (EDF) refused is never retried: EMT makes no further call until the password is entered
+   again. A key (Octopus) refused fails every call. Either way, say so on every page, with no
+   Dismiss: nothing settles until it is fixed. Clears itself once the credentials work again. */
+(function () {
+  var ID = 'credentials-refused';
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+    });
+  }
+  function check() {
+    fetch(apiUrl('/api/kraken-config'))
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d || !d.credentials_refused) { EMT.dismiss(ID); return; }
+        var who = esc(d.supplier_label || 'Your supplier');
+        var what = d.uses_login ? 'login' : 'API key';
+        EMT.notify({
+          id: ID,
+          level: 'warn',
+          dismissible: false,
+          html: '⚠ <strong>' + who + ' refused EMT\u2019s ' + what + '</strong>' +
+                (d.uses_login ? ' \u2014 perhaps the password was changed. EMT has stopped signing in, so ' +
+                                'it cannot lock your account, and makes no calls until you enter it again'
+                              : ' \u2014 perhaps it was revoked or replaced') +
+                '. Your meter keeps recording; costs and settlement catch up once it is back. ' +
+                '<a href="{{ url_for('settings_page') }}#reconnect" onclick="if (window.openReconnectModal) ' +
+                '{ openReconnectModal(); return false; }">Enter your ' + what + ' again</a>.'
+        });
+      })
+      .catch(function () {});
+  }
+  check();
+  setInterval(check, 60000);
 })();
 
 /* ── Upgrade settle sweep advisory ───────────────────────────────────────────

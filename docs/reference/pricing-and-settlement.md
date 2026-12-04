@@ -3,6 +3,29 @@
 *Reference — describes the code on `dev`. When this page and the code disagree, the code is right and
 this page is fixed.*
 
+## Signing in to the supplier
+
+Octopus and EDF both run Kraken, each on its own host (`suppliers.py`). Octopus signs in with an API
+key: REST takes it as the Basic username, GraphQL's token comes from `obtainKrakenToken {APIKey}`. EDF
+signs in with email and password, because it regenerates its API key and the new one cannot be read
+back: `obtainKrakenToken {email, password}` gives a token sent as `Authorization: JWT <token>` on REST
+and GraphQL alike, kept across restarts (`kraken_login_token.json`, for that login only).
+
+- A 401 on EDF drops the token, signs in once more and retries once. A second 401 is a refusal.
+- **A refused login is never retried** — not by the hourly discovery retry, not by a restart: the
+  credentials file records it (`login_refused`) and the client makes no call. Retrying could lock the
+  customer's EDF account. Saving credentials again clears it.
+- A rate limit, the GraphQL cooldown, the edge block or a network failure on the login is not a refusal.
+- Either supplier's refused credentials show a banner on every page, with no Dismiss, linking to
+  Settings' reconnect form (`credentials_refused` on `GET /api/kraken-config`).
+- The credentials file (0600, `kraken_credentials.json`) holds the key, or the email and password. It is
+  not in EMT's backups or a support file; Home Assistant's own add-on backup copies the data folder,
+  so it is in those.
+
+EDF's settled data uses Octopus's older band labels (`OFF_PEAK`, `STANDARD_RATE`), which EMT already
+reads. EDF's IOG goes through the same tariff-code rules as Octopus's (`IOG`, `INTELLI`); how its
+dispatches are billed is still to be confirmed on a tester's account.
+
 ## One rule prices every half-hour
 
 `settle.settle(Facts)` prices a main-meter half-hour from its facts and reads no stored rate or cost.

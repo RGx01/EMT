@@ -100,7 +100,7 @@ class AFileThatIsNotABill(_Base):
         j = self.post(("oct.pdf", b"oct"), ("junk.pdf", b"junk"))
         self.assertEqual([f["file"] for f in j["failed"]], ["junk.pdf"])
         err = j["failed"][0]["error"]
-        self.assertIn("Not read as an Octopus electricity bill", err)
+        self.assertIn("Not read as an electricity bill", err)   # brand-free since EDF (4 Dec 2026)
         self.assertNotIn("secret", err)
         self.assertEqual(len(j["groups"]), 1)                 # the other bill is still read
 

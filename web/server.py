@@ -4317,6 +4317,7 @@ def settings_page():
     except Exception:
         _has_creds = False
     import energy_charts as _ec
+    import suppliers as _suppliers
     return render_template(
         "meter_config.html",
         config=cfg,
@@ -4325,6 +4326,7 @@ def settings_page():
         has_data=has_data,
         data_source_mode=_ds_mode,
         has_credentials=_has_creds,
+        wiz_suppliers=_suppliers.wizard_list(),
         ohme_detection=_ohme_detection(),
         chart_palette=_chart_style.PALETTE,
         chart_rate_mix=_chart_style.RATE_MIX,
@@ -4524,11 +4526,20 @@ def api_data_source_mode_post():
 @app.route("/api/kraken-config", methods=["GET"])
 def api_kraken_config_get():
     """Report whether API credentials are configured and the current connection
-    status. NEVER returns the API key itself."""
+    status. NEVER returns the API key or the password: for a login, the email address
+    only (EDF support design §5.4)."""
     try:
         import engine as _eng
+        import suppliers as _sup
         env = _eng._kraken_env()
-        configured = bool(env.get("api_key"))
+        uses_login = bool(env.get("email") and env.get("password"))
+        configured = bool(env.get("api_key")) or uses_login
+        supplier = _sup.supplier_for_host(env.get("base_url"))
+        if not supplier and configured:
+            _st = getattr(_eng, "_store", None)
+            supplier = _sup.normalize(_st.get_meta("supplier")) if _st is not None else None
+            supplier = supplier if supplier in _sup.API_CAPABLE else ("edf" if uses_login else "octopus")
+        _refused = getattr(_eng, "kraken_login_refused", None)
         out = {
             "configured": configured,
             "account_number": env.get("account_number"),
@@ -4538,6 +4549,12 @@ def api_kraken_config_get():
             # discovery). Lets the UI pre-fill the account on a lightweight reconnect
             # after a restore, so re-adding a key doesn't need the full setup wizard.
             "db_account": _eng.get_db_account(),
+            "supplier": supplier,
+            "supplier_label": _sup.label(supplier) if supplier else None,
+            "uses_login": uses_login,
+            "email": env.get("email") if uses_login else None,
+            # The supplier refused the credentials (a login, or a key): the banner on every page.
+            "credentials_refused": bool(configured and _refused is not None and _refused()),
         }
         # #357: if this DB is stamped to a different account than the credentials,
         # the API was NOT auto-activated — surface it so the UI can prompt an
@@ -4552,19 +4569,45 @@ def api_kraken_config_get():
         return _error_reply(e)
 
 
+def _kraken_credentials_from(data, env):
+    """The credentials a POST to /api/kraken-config asks to save, as
+    (api_key, account, base_url, email, password). `supplier` picks the host and how it signs in
+    (suppliers.py); without it the stored host is kept, so a reconnect from Settings cannot drop
+    EDF's. A login with the password left empty keeps the stored password for the same email."""
+    import suppliers as _sup
+    supplier = _sup.normalize(data.get("supplier")) if data.get("supplier") else None
+    base_url = (data.get("base_url") or "").strip() or None
+    if supplier in _sup.API_CAPABLE and not base_url:
+        base_url = _sup.host(supplier)
+    if not base_url:
+        base_url = env.get("base_url")
+    email = (data.get("email") or "").strip() or None
+    password = data.get("password") or None
+    if email and not password and (env.get("email") or "").lower() == email.lower():
+        password = env.get("password")
+    login = (supplier and _sup.auth(supplier) == "login") or (email and not supplier)
+    if login:
+        return None, data.get("account_number"), base_url, email, password
+    return data.get("api_key"), data.get("account_number"), base_url, None, None
+
+
 @app.route("/api/kraken-config", methods=["POST"])
 def api_kraken_config_post():
     """Save API credentials to the credentials file (outside the DB/backups),
-    then run discovery immediately and return the live result. Sending an empty
-    api_key disconnects (clears the file)."""
+    then run discovery immediately and return the live result. An API key
+    (Octopus), or an email and password (EDF). Sending neither disconnects
+    (clears the file)."""
     try:
         import engine as _eng
         data = request.get_json(force=True) or {}
-        api_key = data.get("api_key")
-        account = data.get("account_number")
-        base_url = data.get("base_url")
-        _eng.save_kraken_credentials(api_key, account, base_url)
-        if not (api_key or "").strip():
+        _env_of = getattr(_eng, "_kraken_env", None)
+        api_key, account, base_url, email, password = _kraken_credentials_from(
+            data, (_env_of() if _env_of is not None else {}) or {})
+        if email and not password:
+            return jsonify({"ok": False, "connected": False,
+                            "detail": "Enter the password for %s." % email}), 400
+        _eng.save_kraken_credentials(api_key, account, base_url, email, password)
+        if not (api_key or "").strip() and not (email and password):
             # Full disconnect, not just a file delete: stop polling, tear down the
             # live client + Mini, wipe API-derived state, land on cad. (Deleting
             # the file alone left the in-memory client polling until restart.)
@@ -4579,11 +4622,12 @@ def api_kraken_config_post():
             # failed verify never looks like the credentials were dropped, and
             # never auto-delete them here: only Disconnect removes credentials.
             result["saved"] = True
+            what = "login" if email else "key"
             result["message"] = (
                 "Credentials saved, but the connection could not be verified right "
                 "now (%s). They have been kept — EMT will connect automatically when "
-                "the API is reachable. If the key is wrong, use Disconnect to remove "
-                "it." % (result.get("detail") or "unknown"))
+                "the API is reachable. If the %s is wrong, use Disconnect to remove "
+                "it." % (result.get("detail") or "unknown", what))
         return jsonify(result), (200 if result.get("ok") else 400)
     except Exception as e:
         return _error_reply(e, {"ok": False})
@@ -6859,7 +6903,7 @@ def api_historical_bills_build():
             except Exception as e:
                 # the parser raises whatever pypdf or a pattern raised: not a message for a person
                 failed.append({"file": f.filename,
-                               "error": "Not read as an Octopus electricity bill. "
+                               "error": "Not read as an electricity bill. "
                                         + _error_text("a bill's parse", e)})
 
         # By import MPAN — a folder can span a house move. A bill with export only (a re-issued
@@ -9072,7 +9116,10 @@ def _restore_facts(path, rev):
         "written_by": written_by,
         "supplier": supplier,
         "supplier_inferred": bool(inferred),
-        "prompt": supplier if supplier in _sup.API_CAPABLE else None,
+        # The key prompt is for a supplier that signs in with a key; one that signs in with a
+        # login (EDF) restores without connecting, and connects in Settings afterwards.
+        "prompt": supplier if _sup.auth(supplier) == "key" else None,
+        "supplier_label": _sup.label(supplier) if supplier in _sup.API_CAPABLE else None,
         "account_stamped": bool(account),
         "blocks": n,
         "first_day": (first or "")[:10] or None,

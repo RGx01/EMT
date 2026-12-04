@@ -396,6 +396,12 @@ class KrakenAuthError(KrakenAPIError):
     """401/403 — bad or unauthorised API key."""
 
 
+class KrakenLoginRefusedError(KrakenAuthError):
+    """The supplier refused the email and password (login mode), or refused a fresh login's token.
+    The client makes no further call until it is given new credentials: retrying a refused login
+    could lock the customer's account (EDF support design §4)."""
+
+
 class KrakenRateLimitError(KrakenAPIError):
     """429 — REST rate limit hit. Caller should back off."""
 
@@ -579,20 +585,38 @@ class KrakenAPIClient:
 
     def __init__(
         self,
-        api_key: str,
+        api_key: Optional[str] = None,
         account_number: Optional[str] = None,
         *,
+        email: Optional[str] = None,
+        password: Optional[str] = None,
         base_url: str = DEFAULT_BASE_URL,
-        graphql_url: str = DEFAULT_GRAPHQL_URL,
+        graphql_url: Optional[str] = None,
         session: Optional[aiohttp.ClientSession] = None,
         timeout: int = _DEFAULT_TIMEOUT,
+        token_store=None,
     ):
-        if not api_key:
+        # Two ways in (EDF support design, 3 Dec 2026): an API key (Octopus), or an email and
+        # password (EDF, whose key is regenerated and cannot be read back). Given both, the login
+        # wins: it survives a key reset.
+        self._login = (email, password) if (email and password) else None
+        if not api_key and not self._login:
             raise ValueError("api_key is required")
-        self._api_key = api_key
+        self._api_key = None if self._login else api_key
         self.account_number = account_number
         self.base_url = base_url.rstrip("/")
-        self.graphql_url = graphql_url
+        # GraphQL lives on the same host as REST; for Octopus's default host this is exactly
+        # DEFAULT_GRAPHQL_URL.
+        self.graphql_url = graphql_url or f"{self.base_url}/v1/graphql/"
+        # Set when the supplier refuses the credentials: a 401 that a fresh login (login mode) did
+        # not cure, or the login itself. Cleared by any success. The page's banner reads it.
+        self.auth_rejected = False
+        # Login mode only: the login was refused, so no further call is made — never a retry.
+        self.login_refused = False
+        self._login_refused_logged = False
+        # Login mode: where the token is kept across restarts ({load() -> str|None, save(str)}),
+        # so a restart does not sign in again while the last token is good.
+        self._token_store = token_store if self._login else None
         self._timeout = aiohttp.ClientTimeout(total=timeout)
         self._session = session
         self._owns_session = session is None
@@ -675,47 +699,88 @@ class KrakenAPIClient:
         return self._session
 
     @property
+    def uses_login(self) -> bool:
+        """True when this client signs in with email and password (EDF), not an API key."""
+        return self._login is not None
+
+    @property
     def _rest_auth(self) -> "aiohttp.BasicAuth":
         """Basic auth for the REST surface — API key as username, empty
         password. Applied PER-REQUEST so it never leaks onto GraphQL calls."""
         return aiohttp.BasicAuth(self._api_key, "")
 
+    async def _rest_request_kwargs(self, *, force: bool = False) -> dict:
+        """The REST request's credentials. Key mode: Basic auth, as it always was. Login mode: the
+        login's token as `Authorization: JWT <token>` (an EDF account accepts it on REST)."""
+        if self._login:
+            token = await self._get_gql_token(force=force)
+            return {"headers": {"Authorization": f"JWT {token}"}}
+        return {"auth": self._rest_auth}
+
+    def _refuse_if_login_refused(self) -> None:
+        """No network once a login was refused (design §4): every call raises at once."""
+        if self.login_refused:
+            raise KrakenLoginRefusedError(
+                "the supplier refused the login — enter the password again in Settings",
+                status=401)
+
     # ── low-level GET with paging ────────────────────────────────────────
-    async def _get(self, path: str, params: Optional[dict] = None) -> dict:
-        """GET a single JSON object from an absolute path or full URL."""
+    async def _get(self, path: str, params: Optional[dict] = None,
+                   *, _retried: bool = False) -> dict:
+        """GET a single JSON object from an absolute path or full URL.
+
+        Login mode: a 401 drops the token and signs in once more, then retries once; a second 401
+        is a refusal (auth_rejected)."""
         url = path if path.startswith("http") else f"{self.base_url}{path}"
+        self._refuse_if_login_refused()
         session = self._ensure_session()
+        req = await self._rest_request_kwargs(force=_retried)
         try:
-            async with session.get(url, params=params,
-                                   auth=self._rest_auth) as resp:
+            async with session.get(url, params=params, **req) as resp:
                 if resp.status == 401:
-                    raise KrakenAuthError(
-                        "authentication failed (401) — check API key", status=401)
-                if resp.status == 403:
-                    text = await resp.text()
-                    if _looks_like_edge_block(text):
-                        # HTML 403 = an edge/WAF is blocking us; the request never
-                        # reached Kraken. NOT a key problem — say so, so the user
-                        # doesn't rotate a working key.
-                        raise KrakenEdgeBlockError(
-                            "REST blocked by supplier edge/WAF (HTTP 403) — the "
-                            "endpoint is refusing requests; this is NOT an API key "
-                            "problem", status=403)
-                    raise KrakenAuthError(
-                        "authentication failed (403) — check API key / permissions",
-                        status=403)
-                if resp.status == 429:
-                    raise KrakenRateLimitError(
-                        "REST rate limit hit (429)", status=resp.status)
-                if resp.status >= 400:
-                    text = await resp.text()
-                    raise KrakenAPIError(
-                        f"HTTP {resp.status} for {url}: {text[:200]}",
-                        status=resp.status)
-                return await resp.json()
+                    if self._login and not _retried:
+                        relogin = True
+                    else:
+                        self.auth_rejected = True
+                        raise KrakenAuthError(
+                            "authentication failed (401) — check %s"
+                            % ("email and password" if self._login else "API key"), status=401)
+                else:
+                    relogin = False
+                    if resp.status == 403:
+                        text = await resp.text()
+                        if _looks_like_edge_block(text):
+                            # HTML 403 = an edge/WAF is blocking us; the request never
+                            # reached Kraken. NOT a key problem — say so, so the user
+                            # doesn't rotate a working key.
+                            raise KrakenEdgeBlockError(
+                                "REST blocked by supplier edge/WAF (HTTP 403) — the "
+                                "endpoint is refusing requests; this is NOT an API key "
+                                "problem", status=403)
+                        raise KrakenAuthError(
+                            "authentication failed (403) — check API key / permissions",
+                            status=403)
+                    if resp.status == 429:
+                        raise KrakenRateLimitError(
+                            "REST rate limit hit (429)", status=resp.status)
+                    if resp.status >= 400:
+                        text = await resp.text()
+                        raise KrakenAPIError(
+                            f"HTTP {resp.status} for {url}: {text[:200]}",
+                            status=resp.status)
+                    out = await resp.json()
+                    self.auth_rejected = False
+                    return out
         except aiohttp.ClientError as e:
             # Network-level failure — distinct from an HTTP error response.
             raise KrakenAPIError(f"network error for {url}: {e}") from e
+        # Login mode, first 401: the token may have been revoked before its expiry. Drop it, sign
+        # in once more (forced), and retry once.
+        if relogin:
+            self._gql_token = None
+            self._gql_token_exp = None
+            return await self._get(path, params, _retried=True)
+        raise KrakenAPIError(f"no response for {url}")   # unreachable
 
     async def _get_paginated(self, path: str,
                              params: Optional[dict] = None) -> list[dict]:
@@ -974,7 +1039,9 @@ class KrakenAPIClient:
                               "not an API key problem; try again shortly",
                     "account_number": None}
         except KrakenAuthError as e:
-            return {"ok": False, "detail": "auth failed — check API key",
+            return {"ok": False,
+                    "detail": "auth failed — check %s"
+                              % ("email and password" if self._login else "API key"),
                     "account_number": None}
         except KrakenRateLimitError:
             return {"ok": False, "detail": "rate limited — try again shortly",
@@ -1119,12 +1186,28 @@ class KrakenAPIClient:
 
         Cached and reused until within _TOKEN_REFRESH_SKEW seconds of its exp
         claim. Network-cheap: one mutation per ~hour of token lifetime.
+
+        Login mode (EDF): the mutation takes {email, password}; a token kept by the token store is
+        used first, so a restart does not sign in again while it is good. A refused login sets
+        login_refused and is never retried (design §4); rate limits, the cooldown, the edge block
+        and transport errors keep their own handling and are never read as a refusal.
         """
         import time
+        self._refuse_if_login_refused()
         if (not force and self._gql_token
                 and self._gql_token_exp
                 and time.time() < self._gql_token_exp - _TOKEN_REFRESH_SKEW):
             return self._gql_token
+        if not force and self._token_store is not None and not self._gql_token:
+            try:
+                kept = self._token_store.load()
+            except Exception:
+                kept = None
+            exp = jwt_expires_at(kept) if kept else None
+            if kept and exp and time.time() < exp - _TOKEN_REFRESH_SKEW:
+                self._gql_token, self._gql_token_exp = kept, exp
+                logger.info("_get_gql_token: using the kept login token (exp=%s)", exp)
+                return kept
 
         # Use the typed-variable mutation form that Octopus's own example repo
         # (octoenergy/oejp-api-example) and working community integrations use:
@@ -1135,17 +1218,62 @@ class KrakenAPIClient:
             "mutation getToken($input: ObtainJSONWebTokenInput!) {"
             "  obtainKrakenToken(input: $input) { token } }"
         )
-        data = await self._graphql(
-            mutation, {"input": {"APIKey": self._api_key}},
-            authenticated=False)
+        if self._login:
+            email, password = self._login
+            creds = {"email": email, "password": password}
+        else:
+            creds = {"APIKey": self._api_key}
+        try:
+            data = await self._graphql(mutation, {"input": creds}, authenticated=False)
+        except (KrakenRateLimitError, KrakenQueryTooLargeError, KrakenCooldownError):
+            raise
+        except KrakenAPIError as e:
+            # A GraphQL error on the login (no HTTP status: Kraken answers 200 with `errors`) is
+            # the supplier refusing it. An HTTP error or a network failure is not.
+            if self._login and e.status is None and not str(e).startswith("GraphQL network"):
+                self._refuse_login()
+            raise
         token = (data.get("obtainKrakenToken") or {}).get("token")
         if not token:
+            if self._login:
+                self._refuse_login()
             raise KrakenAuthError("obtainKrakenToken returned no token")
         self._gql_token = token
         self._gql_token_exp = jwt_expires_at(token)
+        if self._token_store is not None:
+            try:
+                self._token_store.save(token)
+            except Exception as e:  # noqa: BLE001 — keeping it is a saving, not a need
+                logger.warning("_get_gql_token: could not keep the login token: %s",
+                               type(e).__name__)
         logger.info("_get_gql_token: obtained token (exp=%s)",
                     self._gql_token_exp)
         return token
+
+    def _refuse_login(self) -> None:
+        """The supplier refused the login: stop every call until new credentials arrive, and say
+        so once. Never names the email or the password."""
+        self.login_refused = True
+        self.auth_rejected = True
+        self._gql_token = None
+        self._gql_token_exp = None
+        if self._token_store is not None:
+            # The store forgets the token and records the refusal where a new client (the hourly
+            # discovery retry, a restart) will see it.
+            for step in (lambda: self._token_store.save(None),
+                         getattr(self._token_store, "refused", None)):
+                if step is None:
+                    continue
+                try:
+                    step()
+                except Exception:
+                    pass
+        if not self._login_refused_logged:
+            logger.warning("kraken login refused by %s — EMT makes no further calls until the "
+                           "password is entered again in Settings", self.base_url)
+            self._login_refused_logged = True
+        raise KrakenLoginRefusedError(
+            "the supplier refused the login — check the email and password", status=401)
 
     async def get_device_id(self, account_number: Optional[str] = None
                             ) -> Optional[str]:
