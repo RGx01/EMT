@@ -812,6 +812,39 @@ async def build_rate_schedule(
     return sched
 
 
+def rate_not_published(e) -> bool:
+    """A RateFetchError that is the supplier saying it does not publish the product (HTTP 404),
+    not a failed fetch: EDF's export product (EDF support design §8)."""
+    cause = getattr(e, "__cause__", None)
+    return getattr(cause, "status", None) == 404
+
+
+async def build_account_rate_schedule(client, mpan: str, tariff_code: str, *, vat,
+                                      product_code: str = "") -> RateSchedule:
+    """A schedule from the unit rates the account states for this meter's agreements, for a
+    product the supplier does not publish (EDF's export, 4 Dec 2026). One GraphQL call. Each
+    agreement with a rate gives one period, clipped to the agreement's window; an empty schedule
+    when the account gives none. Raises what the client raises."""
+    rows = await client.get_agreement_unit_rates()
+    records = []
+    for r in rows:
+        if mpan and r.get("mpan") and r["mpan"] != mpan:
+            continue
+        if r.get("unit_rate") is None or not r.get("valid_from"):
+            continue
+        if r.get("valid_to") and r["valid_to"] == r["valid_from"]:
+            continue                          # an empty window (#53)
+        rec = {"value_inc_vat": r["unit_rate"], "valid_from": r["valid_from"],
+               "valid_to": r.get("valid_to")}
+        if r.get("pre_vat_unit_rate") is not None:
+            rec["value_exc_vat"] = r["pre_vat_unit_rate"]
+        records.append(rec)
+    records.sort(key=lambda x: x["valid_from"])
+    if not records:
+        return RateSchedule([])
+    return _build_schedule_and_diag(records, product_code or "account", tariff_code, vat)
+
+
 async def build_ev_device_schedules(
     client, product_code: str, tariff_code: str,
     *, vat, period_from: Optional[str] = None, period_to: Optional[str] = None,

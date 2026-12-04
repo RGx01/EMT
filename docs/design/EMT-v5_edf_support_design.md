@@ -211,3 +211,17 @@ features stay labelled Octopus.
   accepted one whose request is still refused fails that call alone, since the credentials are good.
   Unplanned sign-ins on either path happen at most once in 10 minutes. A token with no `exp` is reused
   for 50 minutes rather than replaced before every call, and the log says so once.
+- **GoElectric is EDF's IOG** (the user, 4 Dec 2026, after the tester's first log). The tester's tariff is
+  `E-1R-EDF_EV_FIX_GOELEC_18M_HH-N`: two rates, 23:00–05:00 off-peak. EMT's Intelligent test matched
+  only `IOG` and `INTELLI`, so it was priced by the clock, published, and EDF's costs were never asked for.
+  `GOELEC` joins the test (§5.5's "the code test gains EDF's form"). The off-peak window comes from the
+  rates themselves, so EDF's 23:00–05:00 holds, not Octopus's 23:30–05:30.
+- **EDF does not publish its export product.** `EDF_EXPORT_SEG_12M_V2`'s `standard-unit-rates` answers 404,
+  so the export had no rate. Checked without signing in (4 Dec): EDF's public product list holds 34
+  products, all import; the export's predecessor `EDF_EXPORT_SEG_12M` answers by its code (one open rate,
+  tariff code `…_HH-N`), `_V2` does not in any form tried. EDF's GraphQL schema, introspected without
+  signing in, has `StandardTariff.unitRate` on each agreement's tariff. A 404 now reads that, for the
+  meter's own agreements, one call per refresh. Whether EDF fills it in for an export agreement is for the
+  tester's log (`… not published by the supplier; rate read from the account: found`).
+- **A failed rate fetch dropped the last-known schedule** for that channel whenever another answered: the
+  refresh replaces the whole cache. Found writing the export test; the schedule is carried now.

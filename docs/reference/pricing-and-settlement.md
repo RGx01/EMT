@@ -28,8 +28,16 @@ and GraphQL alike, kept across restarts (`kraken_login_token.json`, for that log
   so it is in those.
 
 EDF's settled data uses Octopus's older band labels (`OFF_PEAK`, `STANDARD_RATE`), which EMT already
-reads. EDF's IOG goes through the same tariff-code rules as Octopus's (`IOG`, `INTELLI`); how its
-dispatches are billed is still to be confirmed on a tester's account.
+reads. EDF's GoElectric (`…GOELEC…`) is its Intelligent tariff and goes through the same rules as
+Octopus's IOG before the cap: `engine._is_intelligent_code` matches `IOG`, `INTELLI` or `GOELEC`, so a
+dispatch re-bands a half-hour and EDF's own cost is asked for and settles it. It is not IOG-SMB, so no
+6-hour cap. How EDF bills a daytime dispatch is still to be confirmed on the tester's account.
+
+EDF does not publish every product: its export (`EDF_EXPORT_SEG_12M_V2`) answers 404 on the products
+API. A 404 on a rate fetch (`kraken_rates.rate_not_published`) reads the rate the account states for that
+meter's agreements instead (`build_account_rate_schedule`, one GraphQL call: `electricityAgreements` →
+`tariff` → `StandardTariff.unitRate`), and logs once that it did, with no figure. Any other failed fetch
+keeps the last-known schedule.
 
 ## One rule prices every half-hour
 
