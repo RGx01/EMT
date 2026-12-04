@@ -287,6 +287,86 @@ class TestClientLogin(unittest.TestCase):
         self.assertNotIn(EMAIL, text)
 
 
+def token_refused(code="KT-CT-1124"):
+    return Resp(200, {"errors": [{"message": "Signature of the JWT has expired.",
+                                  "extensions": {"errorCode": code}}]})
+
+
+VIEWER = "query { viewer { id } }"
+
+
+def viewer_ok():
+    return Resp(200, {"data": {"viewer": {"id": "1"}}})
+
+
+class TestTokenMidRun(unittest.TestCase):
+    """A token refused while EMT is reconciling (the user, 4 Dec: "if the token expires whilst emt
+    is reconciling to edf what happens?")."""
+
+    def test_graphql_signs_in_once_more_when_its_token_is_refused(self):
+        s = Session(gql=[token_ok(), token_refused(), token_ok(), viewer_ok()])
+        c = edf_client(s)
+        self.assertEqual(run(c._graphql(VIEWER)), {"viewer": {"id": "1"}})
+        logins = [p for p in s.posts if "obtainKrakenToken" in p[1]["query"]]
+        self.assertEqual(len(logins), 2)
+        self.assertFalse(c.login_refused or c.auth_rejected)
+
+    def test_a_failed_auth_code_is_a_refused_token_too(self):
+        s = Session(gql=[token_ok(), token_refused("KT-CT-1139"), token_ok(), viewer_ok()])
+        self.assertEqual(run(edf_client(s)._graphql(VIEWER)), {"viewer": {"id": "1"}})
+
+    def test_a_refused_fresh_login_is_a_refused_login(self):
+        s = Session(gql=[token_ok(), token_refused(), login_refused()])
+        c = edf_client(s)
+        with self.assertRaises(KrakenLoginRefusedError):
+            run(c._graphql(VIEWER))
+        self.assertTrue(c.login_refused)
+
+    def test_an_accepted_login_whose_request_is_still_refused_fails_that_call_only(self):
+        s = Session(gql=[token_ok(), token_refused(), token_ok(), token_refused()])
+        c = edf_client(s)
+        with self.assertRaises(KrakenAuthError) as cm:
+            run(c._graphql(VIEWER))
+        self.assertNotIsInstance(cm.exception, KrakenLoginRefusedError)
+        self.assertFalse(c.login_refused)
+        self.assertEqual(len(s.posts), 4)                  # two logins, two tries: no more
+
+    def test_unplanned_logins_are_spaced(self):
+        s = Session(gql=[token_ok(), token_refused(), token_ok(), viewer_ok(), token_refused()])
+        c = edf_client(s)
+        run(c._graphql(VIEWER))
+        with self.assertRaises(KrakenAuthError):
+            run(c._graphql(VIEWER))                         # within the floor: no third login
+        self.assertEqual(len(s.posts), 5)
+        self.assertFalse(c.login_refused)
+
+    def test_rest_unplanned_logins_are_spaced(self):
+        s = Session(rest=[Resp(401), Resp(200, {"number": "A-0000ABC7"}), Resp(401)],
+                    gql=[token_ok(), token_ok()])
+        c = edf_client(s)
+        run(c.get_account())
+        with self.assertRaises(KrakenAuthError):
+            run(c.get_account())
+        self.assertEqual(len(s.posts), 2)                  # the second 401 signed in no more
+        self.assertEqual(len(s.gets), 3)
+
+    def test_key_mode_refused_token_is_an_auth_error(self):
+        s = Session(gql=[token_ok(), token_refused()])
+        c = KrakenAPIClient("sk_live_placeholder", "A-0000ABC7")
+        c._session, c._owns_session = s, False
+        with self.assertRaises(KrakenAuthError):
+            run(c._graphql(VIEWER))
+        self.assertEqual(len(s.posts), 2)                  # key mode: no second login
+
+    def test_a_token_with_no_expiry_is_reused(self):
+        s = Session(gql=[token_ok("opaque-token"), viewer_ok(), viewer_ok(), viewer_ok()])
+        c = edf_client(s)
+        for _ in range(3):
+            run(c._graphql(VIEWER))
+        logins = [p for p in s.posts if "obtainKrakenToken" in p[1]["query"]]
+        self.assertEqual(len(logins), 1)
+
+
 class TestEngineCredentials(unittest.TestCase):
     def setUp(self):
         import engine

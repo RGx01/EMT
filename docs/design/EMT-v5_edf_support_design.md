@@ -203,3 +203,11 @@ features stay labelled Octopus.
   issued for; saving credentials removes it. The refresh token is not used: whether EDF issues one that
   works is still open (§6).
 - The wizard's supplier list is `suppliers.wizard_list()`, handed to the page (`wiz_suppliers`).
+- **A token refused mid-run** (the user, 4 Dec: "if the token expires whilst emt is reconciling to edf
+  what happens?"). Normal expiry never reaches a call: the token is renewed when it has under 2 minutes
+  left, and a reconcile writes each half-hour as it arrives, so a failed call loses nothing. Two gaps
+  were closed. GraphQL (bills, costs, dispatches) now signs in once more on a refused token
+  (`KT-CT-1124`, `KT-CT-1139`), as REST's 401 did; a refused fresh login is a refused login, while an
+  accepted one whose request is still refused fails that call alone, since the credentials are good.
+  Unplanned sign-ins on either path happen at most once in 10 minutes. A token with no `exp` is reused
+  for 50 minutes rather than replaced before every call, and the log says so once.

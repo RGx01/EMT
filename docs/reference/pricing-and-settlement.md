@@ -11,7 +11,12 @@ signs in with email and password, because it regenerates its API key and the new
 back: `obtainKrakenToken {email, password}` gives a token sent as `Authorization: JWT <token>` on REST
 and GraphQL alike, kept across restarts (`kraken_login_token.json`, for that login only).
 
-- A 401 on EDF drops the token, signs in once more and retries once. A second 401 is a refusal.
+- The token is renewed before a call when it has under 2 minutes left, so it does not run out partway
+  through a reconcile. A token with no expiry in it is reused for 50 minutes.
+- A token refused before its expiry — a 401 on REST, `KT-CT-1124`/`KT-CT-1139` on GraphQL — is dropped;
+  EDF signs in once more and retries once. If the fresh login is refused, that is a refused login (below).
+  If it is accepted and the request is still refused, that call fails alone. Such unplanned sign-ins
+  happen at most once in 10 minutes.
 - **A refused login is never retried** — not by the hourly discovery retry, not by a restart: the
   credentials file records it (`login_refused`) and the client makes no call. Retrying could lock the
   customer's EDF account. Saving credentials again clears it.

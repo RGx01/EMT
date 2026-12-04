@@ -74,6 +74,16 @@ _GQL_BREAKER_CAP = 900.0    # max cooldown — 15 min
 # Refresh the JWT this many seconds before its exp claim, to avoid using a
 # token that expires mid-flight.
 _TOKEN_REFRESH_SKEW = 120
+# A login token whose payload carries no exp claim is taken to last this long (login mode), so it
+# is reused rather than replaced before every call. Whether EDF's tokens carry exp is still open
+# (EDF support design §6); Octopus's do.
+_TOKEN_ASSUMED_LIFETIME = 50 * 60
+# Login mode: at most one unplanned sign-in (a token refused before its expiry) in this long, so a
+# request the supplier refuses for another reason cannot sign in again on every poll.
+_FORCED_LOGIN_FLOOR = 10 * 60
+# GraphQL errors that say the token itself was refused: expired (KT-CT-1124) or failed
+# authentication (KT-CT-1139). Kraken answers these with HTTP 200 and an `errors` entry.
+_GQL_TOKEN_ERROR_CODES = frozenset({"KT-CT-1124", "KT-CT-1139"})
 
 
 def _mask(value: Optional[str]) -> str:
@@ -402,6 +412,11 @@ class KrakenLoginRefusedError(KrakenAuthError):
     could lock the customer's account (EDF support design §4)."""
 
 
+class KrakenTokenRejectedError(KrakenAuthError):
+    """A GraphQL request's token was refused (expired, or cancelled before its expiry). Login mode
+    signs in once more and retries once (_graphql); key mode raises it as an auth error."""
+
+
 class KrakenRateLimitError(KrakenAPIError):
     """429 — REST rate limit hit. Caller should back off."""
 
@@ -624,6 +639,9 @@ class KrakenAPIClient:
         # GraphQL token cache (obtained lazily, refreshed before exp).
         self._gql_token: Optional[str] = None
         self._gql_token_exp: Optional[float] = None
+        # Login mode: when the last unplanned sign-in happened (time.time()), for _FORCED_LOGIN_FLOOR.
+        self._forced_login_at: Optional[float] = None
+        self._no_exp_logged = False
         # One-shot: deprecation introspection runs once per process (first
         # get_dispatches). See check_field_deprecations. last_deprecations is
         # None until the first successful check, then a (possibly empty) list of
@@ -717,6 +735,16 @@ class KrakenAPIClient:
             return {"headers": {"Authorization": f"JWT {token}"}}
         return {"auth": self._rest_auth}
 
+    def _forced_login_allowed(self) -> bool:
+        """Login mode: may a refused token be answered by signing in again now? Once per
+        _FORCED_LOGIN_FLOOR, so a request refused for some other reason cannot sign in on every
+        poll (design §4: few sign-ins)."""
+        now = time.time()
+        if self._forced_login_at is not None and now - self._forced_login_at < _FORCED_LOGIN_FLOOR:
+            return False
+        self._forced_login_at = now
+        return True
+
     def _refuse_if_login_refused(self) -> None:
         """No network once a login was refused (design §4): every call raises at once."""
         if self.login_refused:
@@ -738,7 +766,7 @@ class KrakenAPIClient:
         try:
             async with session.get(url, params=params, **req) as resp:
                 if resp.status == 401:
-                    if self._login and not _retried:
+                    if self._login and not _retried and self._forced_login_allowed():
                         relogin = True
                     else:
                         self.auth_rejected = True
@@ -1074,7 +1102,7 @@ class KrakenAPIClient:
         last_exc: Optional[Exception] = None
         for attempt in range(_GQL_MAX_RETRIES + 1):
             try:
-                data = await self._graphql_once(
+                data = await self._graphql_attempt(
                     query, variables, authenticated=authenticated)
                 self._reset_gql_cooldown()
                 return data
@@ -1095,6 +1123,26 @@ class KrakenAPIClient:
             raise last_exc
         raise KrakenAPIError(
             f"GraphQL network error after retries: {last_exc}") from last_exc
+
+    async def _graphql_attempt(self, query: str, variables: Optional[dict] = None,
+                               *, authenticated: bool = True) -> dict:
+        """One GraphQL attempt; in login mode a refused token signs in once more and retries once,
+        as REST's 401 does (_get).
+
+        The fresh login is _get_gql_token's: if the supplier refuses *it*, that is a refused login
+        (banner, no further calls). If the login is accepted and the request is still refused, the
+        credentials are good and the request is the problem: it raises for this call alone."""
+        try:
+            return await self._graphql_once(query, variables, authenticated=authenticated)
+        except KrakenTokenRejectedError:
+            if not (authenticated and self._login and self._forced_login_allowed()):
+                raise
+        logger.warning("kraken: %s refused the login token before its expiry; signing in again "
+                       "once", self.base_url)
+        self._gql_token = None
+        self._gql_token_exp = None
+        await self._get_gql_token(force=True)
+        return await self._graphql_once(query, variables, authenticated=authenticated)
 
     async def _graphql_once(self, query: str, variables: Optional[dict] = None,
                             *, authenticated: bool = True) -> dict:
@@ -1168,6 +1216,8 @@ class KrakenAPIClient:
                     _operation_name(query),
                     [d.get("message") for d in drift])
             msg = "; ".join(str(e.get("message", e)) for e in errors)
+            if authenticated and any(c in _GQL_TOKEN_ERROR_CODES for c in codes):
+                raise KrakenTokenRejectedError(f"GraphQL token refused: {msg}", status=401)
             raise KrakenAPIError(f"GraphQL error: {msg}")
         return payload.get("data", {}) or {}
 
@@ -1240,6 +1290,13 @@ class KrakenAPIClient:
             raise KrakenAuthError("obtainKrakenToken returned no token")
         self._gql_token = token
         self._gql_token_exp = jwt_expires_at(token)
+        if self._gql_token_exp is None and self._login:
+            # No exp claim: assume a lifetime rather than sign in again before every call.
+            self._gql_token_exp = time.time() + _TOKEN_ASSUMED_LIFETIME
+            if not self._no_exp_logged:
+                logger.info("_get_gql_token: the login token carries no expiry; reusing it for "
+                            "%d minutes", _TOKEN_ASSUMED_LIFETIME // 60)
+                self._no_exp_logged = True
         if self._token_store is not None:
             try:
                 self._token_store.save(token)
