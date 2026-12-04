@@ -12,6 +12,8 @@ import re
 
 # (pattern in the product part, name) — first match wins, so the more specific come first
 _FAMILIES = (
+    (r"EDF_EXPORT", "EDF Export"),
+    (r"GOELEC", "EDF GoElectric"),
     (r"AGILE-OUTGOING|OUTGOING-AGILE", "Agile Outgoing"),
     (r"AGILE", "Agile"),
     (r"IOG-SMB", "Intelligent Go (SMB)"),
@@ -42,6 +44,7 @@ def tariff_name(code: str) -> str:
     up = product.upper()
     for pat, name in _FAMILIES:
         if re.search(pat, up):
-            fixed = name != "Fixed" and re.search(r"(?:^|-)FIX(?:-|$)", up)
+            # EDF's codes join their parts with "_" (`EDF_EV_FIX_GOELEC_18M_HH`), Octopus's with "-"
+            fixed = name != "Fixed" and re.search(r"(?:^|[-_])FIX(?:[-_]|$)", up)
             return name + (" fixed" if fixed else "")
     return product

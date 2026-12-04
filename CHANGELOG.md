@@ -7,6 +7,10 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **EDF GoElectric is priced as an Intelligent tariff.** A smart-charge slot outside the overnight hours is
+  priced at the off-peak rate when your charger had one, as on Octopus's Intelligent Go, and EMT asks EDF
+  for what each half-hour cost so its bill settles it. Before, GoElectric was priced by the clock alone, so
+  a daytime slot stayed at the peak rate. Usage Stats names the tariff "EDF GoElectric".
 - **EDF, in a limited way while it is tested.** EDF runs on the same platform as Octopus. Choose **EDF** in
   the setup and sign in with the email and password you use on EDF's website: EDF changes its API keys
   without warning and the new one can't be read back, so EMT doesn't use one, and never creates one (a new

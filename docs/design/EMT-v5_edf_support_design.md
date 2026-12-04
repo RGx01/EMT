@@ -211,3 +211,10 @@ features stay labelled Octopus.
   accepted one whose request is still refused fails that call alone, since the credentials are good.
   Unplanned sign-ins on either path happen at most once in 10 minutes. A token with no `exp` is reused
   for 50 minutes rather than replaced before every call, and the log says so once.
+- **GoElectric is EDF's IOG** (the user, 4 Dec 2026, after the tester's first log). The tester's tariff is
+  `E-1R-EDF_EV_FIX_GOELEC_18M_HH-N`: two rates, 23:00–05:00 off-peak. EMT's Intelligent test matched
+  only `IOG` and `INTELLI`, so it was priced by the clock, published, and EDF's costs were never asked for.
+  `GOELEC` joins the test (§5.5's "the code test gains EDF's form"). The off-peak window comes from the
+  rates themselves, so EDF's 23:00–05:00 holds, not Octopus's 23:30–05:30.
+- **EDF does not publish its export product.** `EDF_EXPORT_SEG_12M_V2`'s `standard-unit-rates` answers 404,
+  so the export has no rate. Open: read it from the account's agreements instead.

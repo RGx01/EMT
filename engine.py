@@ -8699,9 +8699,16 @@ def _agreement_era(channel: str, start: str):
     return None
 
 
+# EDF's GoElectric is its Intelligent tariff: smart-charge slots re-band a half-hour, as on Octopus's
+# IOG before the 6-hour cap (the user, 4 Dec 2026, from an EDF tester's account:
+# `E-1R-EDF_EV_FIX_GOELEC_18M_HH-N`). Not IOG-SMB, so no cap.
+_INTELLIGENT_MARKS = ("IOG", "INTELLI", "GOELEC")
+
+
 def _is_intelligent_code(code) -> bool:
+    """An Intelligent tariff: a dispatch can re-band a half-hour, so only the supplier's cost is final."""
     _tu = (code or "").upper()
-    return "IOG" in _tu or "INTELLI" in _tu
+    return any(m in _tu for m in _INTELLIGENT_MARKS)
 
 
 def export_agreement_at(start: str):
@@ -11664,8 +11671,7 @@ def bill_stage() -> dict:
     §4; all Intelligent agreements since 20 Oct 2026, not only IOG-SMB).
     `floor`: the measured pass's floor. One rule for the pill and the settlement views."""
     imp = (_kraken_discovery or {}).get("import") or {}
-    _tu = (imp.get("tariff_code") or "").upper()
-    fetched = "IOG" in _tu or "INTELLI" in _tu
+    fetched = _is_intelligent_code(imp.get("tariff_code"))
     return {"fetched": fetched, "every_half_hour": bool(fetched and _import_is_smb_capped()),
             # every Intelligent agreement's window: the drain asks for every half-hour in them
             "windows": [(vf, vt) for vf, vt, _s in _intelligent_windows()],
