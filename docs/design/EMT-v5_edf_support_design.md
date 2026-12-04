@@ -217,4 +217,11 @@ features stay labelled Octopus.
   `GOELEC` joins the test (§5.5's "the code test gains EDF's form"). The off-peak window comes from the
   rates themselves, so EDF's 23:00–05:00 holds, not Octopus's 23:30–05:30.
 - **EDF does not publish its export product.** `EDF_EXPORT_SEG_12M_V2`'s `standard-unit-rates` answers 404,
-  so the export has no rate. Open: read it from the account's agreements instead.
+  so the export had no rate. Checked without signing in (4 Dec): EDF's public product list holds 34
+  products, all import; the export's predecessor `EDF_EXPORT_SEG_12M` answers by its code (one open rate,
+  tariff code `…_HH-N`), `_V2` does not in any form tried. EDF's GraphQL schema, introspected without
+  signing in, has `StandardTariff.unitRate` on each agreement's tariff. A 404 now reads that, for the
+  meter's own agreements, one call per refresh. Whether EDF fills it in for an export agreement is for the
+  tester's log (`… not published by the supplier; rate read from the account: found`).
+- **A failed rate fetch dropped the last-known schedule** for that channel whenever another answered: the
+  refresh replaces the whole cache. Found writing the export test; the schedule is carried now.

@@ -185,6 +185,9 @@ _EMT_GRAPHQL_FIELDS = {
     # rate-limit pacing (import back-off watches the points allowance) + IOG state
     "pointsAllowanceRateLimit", "usedPoints", "remainingPoints", "isBlocked",
     "currentState",
+    # an agreement's rate read from the account, where the supplier does not publish its product
+    # (get_agreement_unit_rates: EDF's export, 4 Dec 2026)
+    "tariffCode", "unitRate", "preVatUnitRate",
 }
 # Fields too GENERIC to match by bare name (e.g. `id` exists on nearly every
 # type and is deprecated on many EMT never touches — ledgers, payments, …). We
@@ -198,6 +201,11 @@ _EMT_GRAPHQL_TYPED_FIELDS = {
     # Money.amount's successor, amountAsMinorUnits, is a whole number — a unit rate
     # read through it would lose its fraction of a penny.
     ("PricePerUnit", "amount"),
+    # get_agreement_unit_rates: generic names, read from these types only
+    ("ElectricityAgreementType", "validFrom"),
+    ("ElectricityAgreementType", "validTo"),
+    ("ElectricityAgreementType", "tariff"),
+    ("ElectricityMeterPointType", "mpan"),
 }
 # Enum VALUES EMT passes or compares literally — a rename/removal silently
 # breaks logic (telemetry grouping, onboarded-device test, charging-device match, and
@@ -1331,6 +1339,35 @@ class KrakenAPIClient:
             self._login_refused_logged = True
         raise KrakenLoginRefusedError(
             "the supplier refused the login — check the email and password", status=401)
+
+    async def get_agreement_unit_rates(self, account_number: Optional[str] = None) -> list[dict]:
+        """Each electricity agreement's unit rate as the account states it, for a product the
+        supplier does not publish (EDF's export, whose `standard-unit-rates` answers 404; EDF support
+        design §8). One GraphQL call. Single-rate (StandardTariff) agreements only: a multi-rate one
+        is published on every account seen. Returns [{mpan, tariff_code, valid_from, valid_to,
+        unit_rate, pre_vat_unit_rate}] in pence; a rate the account leaves empty is None."""
+        acct = account_number or self.account_number
+        if not acct:
+            raise ValueError("account_number required for get_agreement_unit_rates")
+        query = (
+            "query agreementRates($acc: String!) {"
+            "  account(accountNumber: $acc) {"
+            "    electricityAgreements {"
+            "      validFrom validTo meterPoint { mpan }"
+            "      tariff { ... on StandardTariff { tariffCode unitRate preVatUnitRate } } } } }"
+        )
+        data = await self._graphql(query, {"acc": acct})
+        out = []
+        for agr in ((data.get("account") or {}).get("electricityAgreements") or []):
+            tariff = agr.get("tariff") or {}
+            if not tariff.get("tariffCode"):
+                continue                      # not a single-rate tariff
+            out.append({"mpan": (agr.get("meterPoint") or {}).get("mpan"),
+                        "tariff_code": tariff.get("tariffCode"),
+                        "valid_from": agr.get("validFrom"), "valid_to": agr.get("validTo"),
+                        "unit_rate": tariff.get("unitRate"),
+                        "pre_vat_unit_rate": tariff.get("preVatUnitRate")})
+        return out
 
     async def get_device_id(self, account_number: Optional[str] = None
                             ) -> Optional[str]:

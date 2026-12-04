@@ -11,6 +11,11 @@ internal name for everything before the first public release and never appears i
   priced at the off-peak rate when your charger had one, as on Octopus's Intelligent Go, and EMT asks EDF
   for what each half-hour cost so its bill settles it. Before, GoElectric was priced by the clock alone, so
   a daytime slot stayed at the peak rate. Usage Stats names the tariff "EDF GoElectric".
+- **EDF's export is priced.** EDF doesn't publish its export tariff's rates as Octopus does, so EMT had no
+  export rate and said so at every refresh. It now reads the rate your EDF account states for your export
+  meter, and says once in the log that it did.
+- **A failed rate fetch keeps the last rates.** When Octopus answered the import's rates but not the
+  export's, EMT dropped the export rates it had while its log said it was keeping them. It keeps them now.
 - **EDF, in a limited way while it is tested.** EDF runs on the same platform as Octopus. Choose **EDF** in
   the setup and sign in with the email and password you use on EDF's website: EDF changes its API keys
   without warning and the new one can't be read back, so EMT doesn't use one, and never creates one (a new

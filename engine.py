@@ -8699,6 +8699,10 @@ def _agreement_era(channel: str, start: str):
     return None
 
 
+# Tariffs whose product the supplier does not publish, logged once each (_refresh_kraken_rate_schedules).
+_UNPUBLISHED_LOGGED: set = set()
+
+
 # EDF's GoElectric is its Intelligent tariff: smart-charge slots re-band a half-hour, as on Octopus's
 # IOG before the 6-hour cap (the user, 4 Dec 2026, from an EDF tester's account:
 # `E-1R-EDF_EV_FIX_GOELEC_18M_HH-N`). Not IOG-SMB, so no cap.
@@ -10148,8 +10152,9 @@ async def _refresh_kraken_rate_schedules() -> None:
     if _kraken_client is None or not _kraken_discovery:
         return
     try:
-        from kraken_rates import (build_rate_schedule,
-                                  build_standing_charge_schedule, RateFetchError)
+        from kraken_rates import (build_rate_schedule, build_account_rate_schedule,
+                                  build_standing_charge_schedule, RateFetchError,
+                                  rate_not_published)
     except Exception as e:
         logger.warning("_refresh_kraken_rate_schedules: import failed: %s", e)
         return
@@ -10165,9 +10170,23 @@ async def _refresh_kraken_rate_schedules() -> None:
         if not product or not tariff:
             continue
         try:
-            sched = await build_rate_schedule(
-                _kraken_client, product, tariff, vat=_vat_context(ch),
-                period_from=_rate_history_from(ch), raise_on_error=True)
+            try:
+                sched = await build_rate_schedule(
+                    _kraken_client, product, tariff, vat=_vat_context(ch),
+                    period_from=_rate_history_from(ch), raise_on_error=True)
+            except RateFetchError as e:
+                if not rate_not_published(e):
+                    raise
+                # The supplier does not publish this product (EDF's export, 4 Dec 2026): the
+                # rate as the account states it.
+                sched = await build_account_rate_schedule(
+                    _kraken_client, info.get("mpan"), tariff, vat=_vat_context(ch),
+                    product_code=product)
+                if tariff not in _UNPUBLISHED_LOGGED:
+                    _UNPUBLISHED_LOGGED.add(tariff)
+                    logger.info("_refresh_kraken_rate_schedules: %s product %s is not published "
+                                "by the supplier; rate read from the account: %s", ch, product,
+                                "found" if not sched.is_empty() else "none given")
         except RateFetchError as e:
             # The fetch FAILED (transport / HTTP / edge 403) — this is NOT an
             # unsupported tariff. Keep the last-known schedule and the previous
@@ -10175,6 +10194,10 @@ async def _refresh_kraken_rate_schedules() -> None:
             # "tariff unsupported" banner (or a stale banner can't clear wrongly).
             logger.warning("_refresh_kraken_rate_schedules: %s rate fetch failed "
                            "transiently (%s); keeping last-known schedule", ch, e)
+            # Carried into the new cache: it replaces the whole of _kraken_rate_schedules, so a
+            # channel left out of it was dropped, not kept, whenever another channel answered.
+            if (_kraken_rate_schedules or {}).get(ch) is not None:
+                new_cache[ch] = _kraken_rate_schedules[ch]
             continue
         except Exception as e:
             logger.warning("_refresh_kraken_rate_schedules: %s build failed: %s",
