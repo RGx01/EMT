@@ -178,6 +178,11 @@ features stay labelled Octopus.
 4. Import his PDF bills; send the bill reader's log lines.
 5. Change the password on EDF's site: the banner appears, and EMT makes no more attempts until it is
    entered again.
+6. Side by side (added 7 Dec 2026, with EMT-Lite's EDF sign-in, RGx01/EMT-lite `docs/suppliers-design.md`):
+   while EMT is running, sign in to EMT-Lite with the same email and password, and use EDF's app or
+   website: EMT carries on with no banner and no refused login. Each `obtainKrakenToken` should be a
+   session of its own — only `regenerateSecretKey`, which neither EMT nor EMT-Lite sends, cancels
+   others — but this is not yet seen on EDF.
 
 ## 8. What the build found (4 Dec 2026)
 
