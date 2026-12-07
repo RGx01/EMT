@@ -7,6 +7,11 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **A charge's last half-hour keeps the car when Octopus's first answer drops it.** Octopus sometimes
+  first puts a dispatched half-hour wholly on the house, and corrects it days later. EMT waits for the
+  correction where it knows the car drew — but at the tail of a charge the dispatch's own figure could be
+  too small to count, and the first answer was kept. Now any half-hour Octopus records a completed dispatch
+  in waits for the car, with or without a charger meter.
 - **A support file hides your meter's serial number everywhere.** A supplier integration's sensors carry the
   serial in their names, which EMT copies into the support file's settings. Where EMT's database didn't
   hold the serial, it was left in full beside a hidden MPAN. It's hidden now, as are the meters EMT's

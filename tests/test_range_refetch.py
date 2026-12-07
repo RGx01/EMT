@@ -97,7 +97,10 @@ class _Harness(unittest.TestCase):
          engine._refetch_preview) = self._save
         job_coordinator.reset_for_tests()
 
-    def _block(self, *, rate_source="settled", cost=None, ev=None, bill=True, vat=0.0):
+    def _block(self, *, rate_source="settled", cost=None, ev=None, bill=True, vat=0.0,
+               completed=True):
+        # completed=False: a house-only answer is the bill, not one to hold (7 Dec 2026: a
+        # completed dispatch holds a no-car answer whatever its figure) — for the tests of the £
         cost = round(KWH * OFF * (1 + vat), 6) if cost is None else cost
         self.st._conn.execute(
             "INSERT INTO blocks (block_start, block_end, meter_id, config_period_id, imp_kwh, "
@@ -115,8 +118,9 @@ class _Harness(unittest.TestCase):
             self.st.upsert_measured_breakdown(SLOT, mpan="IM", home_kwh=KWH, home_rate=OFF,
                                               ev_kwh=0.0, ev_rate=None)
         self.st.upsert_dispatch_slot(SLOT, off_peak=True, source="smart-charge")
-        self.st.record_dispatch_history(SLOT, "completed", provider="Myenergi", source="unknown",
-                                        energy_kwh=-3.23)
+        if completed:
+            self.st.record_dispatch_history(SLOT, "completed", provider="Myenergi",
+                                            source="unknown", energy_kwh=-3.23)
         self.st._conn.commit()
 
     def _dump(self):
@@ -181,7 +185,7 @@ class TheApply(_Harness):
 
     def test_a_vat_restatement_re_settles_the_cost(self):
         """#505: a bill at 5% on a 0% day, restated."""
-        self._block(vat=0.05)
+        self._block(vat=0.05, completed=False)
         st = self._preview(_Octopus(node=_node(KWH, 0.0)))
         self.assertEqual(st["summary"]["bill"], 1)
         self._apply(st["token"])
@@ -258,7 +262,7 @@ class TheApplyReportsHonestly(_Harness):
     def test_a_bill_the_block_would_not_take_is_counted_apart(self):
         """PR 4, 13 Oct 2026: the apply counted every stored bill as applied, even where
         apply_measured_to_block refused (no tariff rate to snap to)."""
-        self._block(vat=0.05)
+        self._block(vat=0.05, completed=False)
         st = self._preview(_Octopus(node=_node(KWH, 0.0)))
         engine._kraken_rate_schedules = {}                 # nothing to snap the rate to
         done = self._apply(st["token"])["applied"]
@@ -347,7 +351,7 @@ class ThePiPreview(_Harness):
         """Revised 14 Oct 2026 (design §1.2): Octopus's bill where none is held is a change even at
         the same £ — the cell goes from kWh x rate to Octopus's cost. (Until then: no difference,
         and a re-fetch left the cell red.)"""
-        self._block(bill=False)
+        self._block(bill=False, completed=False)
         st = self._preview(_Octopus(node=_node(KWH, 0.0)))
         (row,) = st["rows"]
         self.assertTrue(row["bill"]["new_bill"])
@@ -383,7 +387,7 @@ class TheBlockAgainstItsBill(_Harness):
     BILL = round(KWH * OFF, 6)
 
     def _drifted(self, cost=0.2):
-        self._block(cost=cost, bill=False)
+        self._block(cost=cost, bill=False, completed=False)
         self.st.upsert_measured_cost(SLOT, mpan="IM", cost_incl=self.BILL, cost_excl=self.BILL,
                                      label="OFF_PEAK", kwh=KWH)
         self.st.upsert_measured_breakdown(SLOT, mpan="IM", home_kwh=KWH, home_rate=OFF,
@@ -459,7 +463,7 @@ class TheCorrections(_Harness):
     automatic passes keep their guard."""
 
     def _corrected(self, cost=0.5):
-        self._block(rate_source="corrected", cost=cost, bill=False)
+        self._block(rate_source="corrected", cost=cost, bill=False, completed=False)
 
     def _row(self):
         return self.st._conn.execute(

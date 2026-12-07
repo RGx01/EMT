@@ -116,7 +116,7 @@ class TheReFetch(_Harness):
                                      "WHERE block_start=? AND meter_id=?", (SLOT, meter)).fetchone()
 
     def test_a_flagged_half_hour_is_listed_and_its_devices_priced_again(self):
-        self._block()
+        self._block(completed=False)              # a heat pump, no car: no dispatch to hold for
         self._device()
         (fact,) = self.st.get_settlement_facts("2026-09-01T00:00:00", "2026-09-02T00:00:00")
         self.assertTrue(SS.devices_exceed(fact))
@@ -134,7 +134,7 @@ class TheReFetch(_Harness):
         self.assertFalse(SS.devices_exceed(fact))
 
     def test_a_corrected_one_takes_the_bill_and_its_devices_follow(self):
-        self._block(rate_source="corrected")
+        self._block(rate_source="corrected", completed=False)
         self._device()
         st = self._preview(_Octopus(node=_node(KWH, 0.0)))
         (row,) = st["rows"]

@@ -8458,6 +8458,39 @@ class BlockStore:
                 out[r[0]] = r[1]
         return out
 
+    def get_completed_dispatch_slots(self, starts) -> set:
+        """The half-hours of `starts` that a completed dispatch with energy covers — Octopus's own
+        record that the car drew under its control, whatever the figure."""
+        starts = [s for s in dict.fromkeys(starts or []) if s]
+        out = set()
+        for i in range(0, len(starts), 500):
+            chunk = starts[i:i + 500]
+            out.update(r[0] for r in self._conn.execute(
+                "SELECT DISTINCT slot_start FROM dispatch_history WHERE kind = 'completed' "
+                "AND energy_kwh IS NOT NULL AND ABS(energy_kwh) > 0 AND slot_start IN (%s)"
+                % ",".join("?" * len(chunk)), chunk))
+        return out
+
+    def get_ev_meter_dispatched_kwh(self, starts) -> dict:
+        """{block_start: grid kWh} an EV meter (a sub-meter of type 'ev') read in each of `starts`
+        that a completed dispatch covers — evidence the car drew under Octopus's control, beside
+        the dispatch's own energy figure. The grid share, as device cost (COALESCE(imp_kwh_grid,
+        imp_kwh)). A half-hour with no EV meter block, no completed dispatch or no kWh is absent."""
+        starts = [s for s in dict.fromkeys(starts or []) if s]
+        out = {}
+        for i in range(0, len(starts), 500):
+            chunk = starts[i:i + 500]
+            for r in self._conn.execute(
+                    "SELECT b.block_start, SUM(COALESCE(b.imp_kwh_grid, b.imp_kwh)) FROM blocks b "
+                    "WHERE b.meter_id IN (SELECT meter_id FROM meters WHERE is_sub_meter = 1 "
+                    "AND meter_type = 'ev') AND b.block_start IN (%s) "
+                    "AND EXISTS (SELECT 1 FROM dispatch_history d WHERE d.kind = 'completed' "
+                    "AND d.slot_start = b.block_start AND d.energy_kwh IS NOT NULL) "
+                    "GROUP BY b.block_start" % ",".join("?" * len(chunk)), chunk):
+                if r[1]:
+                    out[r[0]] = r[1]
+        return out
+
     def get_measured_costs_to_apply(self, mpan: str, floor: str,
                                     meter_id: str = "electricity_main", *,
                                     after: str = "", limit: "int | None" = None) -> list:

@@ -11635,36 +11635,49 @@ _BILL_SPLIT_WAIT_DAYS = 28
 _BILL_SPLIT_EMT_MIN_KWH = 0.05              # EMT's EV split below this is no evidence of a charge
 
 
-def _bill_drops_ev(emt_ev_kwh, bill_ev_kwh) -> bool:
-    """The bill's breakdown has no EV where EMT's own split has the car drawing."""
+def _bill_drops_ev(emt_ev_kwh, bill_ev_kwh, dispatched: bool = False) -> bool:
+    """The bill's breakdown has no EV where the car is known to have drawn: EMT's evidence over the
+    minimum, or a completed dispatch covers the half-hour (`dispatched`), whatever its figure.
+
+    The minimum keeps a charger register's tick (a Zappi's 0.01 kWh step, #277) from counting; a
+    completed dispatch is Octopus's own record, and its figure can be tiny at a charge's tail (7 Dec
+    2026: across both test installs, every settled breakdown for a half-hour with a completed
+    dispatch had the car — the 20 with a figure of 0.05 kWh or less averaged 0.17 kWh on the bill —
+    save the one provisional answer, 2 Dec 00:30's 0.03 kWh, that Octopus later corrected)."""
     try:
         emt = float(emt_ev_kwh or 0.0)
         bill = float(bill_ev_kwh or 0.0)
     except (TypeError, ValueError):
         return False
-    return emt > _BILL_SPLIT_EMT_MIN_KWH and bill <= 1e-9
+    return bill <= 1e-9 and (dispatched or emt > _BILL_SPLIT_EMT_MIN_KWH)
 
 
-def emt_ev_reference(segment_ev, cached_bill_ev) -> float:
+def emt_ev_reference(segment_ev, cached_bill_ev, meter_ev=None) -> float:
     """What a new answer is judged against by the 4.5.23 hold-back (`_bill_drops_ev`): the car is
     known to have charged in a half-hour if EMT's split (its EV segments) OR a bill already cached
     has it — the larger of the two. Bill and split paths design §2 (16 Oct 2026): the four paths
     read it three ways (segments; the cached bill; the larger). Where nothing is cached (the live
     pass, the drain) this is the segments; where a bill is (the re-fetch), a later
-    answer that drops the car is the 10 Oct 2026 provisional answer the other way round."""
+    answer that drops the car is the 10 Oct 2026 provisional answer the other way round.
+    `meter_ev`: an EV meter's grid kWh in a half-hour a completed dispatch covers
+    (`get_ev_meter_dispatched_kwh`) — evidence too (7 Dec 2026, the beta: 2 Dec 00:30's dispatch
+    said 0.03 kWh, under the minimum, the charger read 0.13, and an answer with no car was cached
+    that a later one corrected to 0.2269)."""
     def _f(x):
         try:
             return float(x or 0.0)
         except (TypeError, ValueError):
             return 0.0
-    return max(_f(segment_ev), _f(cached_bill_ev))
+    return max(_f(segment_ev), _f(cached_bill_ev), _f(meter_ev))
 
 
 def emt_ev_at(store, starts) -> dict:
-    """{start: emt_ev_reference} for `starts` — one read of the segments and the cached bills."""
+    """{start: emt_ev_reference} for `starts` — one read of the segments, the cached bills and the
+    EV meter."""
     seg = store.get_ev_split_kwh(starts)
     bill = store.get_bill_ev_kwh(starts)
-    return {s: emt_ev_reference(seg.get(s), bill.get(s)) for s in starts}
+    meter = store.get_ev_meter_dispatched_kwh(starts)
+    return {s: emt_ev_reference(seg.get(s), bill.get(s), meter.get(s)) for s in starts}
 
 
 def _bill_split_wait(store) -> dict:
@@ -12896,7 +12909,8 @@ def _refetch_diff(facts: dict, octo: dict) -> list:
             arrives = (ev_new is not None and not ev_is_bill and have is not None
                        and (bool(f.get("completed")) or ev_new > _REFETCH_KWH_EPS))
             held = bool(bd and _bill_drops_ev(
-                emt_ev_reference(f.get("ev_kwh"), f.get("bill_ev_kwh")), ev_new))
+                emt_ev_reference(f.get("ev_kwh"), f.get("bill_ev_kwh"), f.get("ev_meter_kwh")),
+                ev_new, bool(f.get("completed"))))
             if held and not cost_diff:
                 ev_diff = False                          # held, and the £ agrees: nothing changes
             if held and not cost_diff:
@@ -12949,6 +12963,8 @@ async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) 
         if _store is None or _kraken_client is None:
             raise RuntimeError("no supplier API connected")
         facts = {f["block_start"]: f for f in _store.get_settlement_facts(utc_from, utc_to)}
+        for s, v in _store.get_ev_meter_dispatched_kwh(list(facts)).items():
+            facts[s] = {**facts[s], "ev_meter_kwh": v}      # the hold-back's evidence (`emt_ev_at`)
         fp = _refetch_fp(_store, utc_from, utc_to)
         octo = await _refetch_octopus(_store, utc_from, utc_to, parts, facts)
         no_bill = (octo.pop("_meta", None) or {}).get("no_bill") or []
@@ -13152,6 +13168,7 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
             bills_before, splits_before = _snapshot(bills), _snapshot(splits)
             page = [s for s in page if s not in kept]
             emt_ev = emt_ev_at(store, page)
+            dispatched = store.get_completed_dispatch_slots(page)
             try:
                 nodes = await _fetch_bill_nodes(mpan, page)
             except Exception as e:
@@ -13165,7 +13182,8 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
             # 2026, the support file). No await inside the batch.
             with store.batch():
                 _ask_write_page(store, mpan, page, sel, nodes, kwh, emt_ev, failed, st,
-                                (wait, wait_before), (bills, bills_before), (splits, splits_before))
+                                (wait, wait_before), (bills, bills_before), (splits, splits_before),
+                                dispatched=dispatched)
             st["done"] += len(page)
             await _apply_bills_paced()
             if failed:
@@ -13185,7 +13203,8 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
 
 
 def _ask_write_page(store, mpan: str, page: list, sel: dict, nodes: dict, kwh: dict, emt_ev: dict,
-                    failed: int, st: dict, wait_pair, bills_pair, splits_pair) -> None:
+                    failed: int, st: dict, wait_pair, bills_pair, splits_pair,
+                    dispatched=frozenset()) -> None:
     """One page's answers written, and the records' changes saved — synchronous, for one batch.
     Each `*_pair` is (the record as this page changed it, as it was read)."""
     wait, wait_before = wait_pair
@@ -13206,7 +13225,7 @@ def _ask_write_page(store, mpan: str, page: list, sel: dict, nodes: dict, kwh: d
                                        label="ZERO", kwh=0.0)
             continue
         bd = row.get("breakdown")
-        if bd and _bill_drops_ev(emt_ev.get(slot), bd[2]):
+        if bd and _bill_drops_ev(emt_ev.get(slot), bd[2], slot in dispatched):
             _bill_split_hold(wait, slot)
             st["held"] += 1
             continue
