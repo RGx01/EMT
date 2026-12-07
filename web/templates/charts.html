@@ -515,11 +515,14 @@ EMT.setCarFigure = function (v) {
   if (typeof EMT.onCarChange === 'function') EMT.onCarChange();
   else location.reload();
 };
-EMT.CAR_TITLE = 'EV Split \u2014 how the charts and Usage Stats give the car its share.\n' +
-  'On: as Octopus split each half-hour, once Octopus has (a day or two after); until then, as your ' +
-  'charger\u2019s meter read it.\n' +
-  'Off: as your charger\u2019s meter read it, throughout.\n' +
-  'The bill card always shows Octopus\u2019s split. The half-hour\u2019s import and cost are the same either way.';
+// With no supplier API there is no supplier's split: say so rather than promise one.
+EMT.CAR_TITLE = 'EV Split \u2014 how the charts and Usage Stats give the car its share.\n' + (EMT.supplierKey
+  ? 'On: as ' + EMT.supplierShort + ' split each half-hour, once ' + EMT.supplierShort + ' has (a day or two after); ' +
+    'until then, as your charger\u2019s meter read it.\n' +
+    'Off: as your charger\u2019s meter read it, throughout.\n' +
+    'The bill card always shows ' + EMT.supplierShort + '\u2019s split. The half-hour\u2019s import and cost are the same either way.'
+  : 'With no supplier API there is no supplier\u2019s split, so the car\u2019s share is your charger\u2019s ' +
+    'meter\u2019s either way.');
 // The switch (on: Octopus's split), for the Charts page and the Billing tab alike.
 EMT.carSwitchHTML = function (id) {
   var t = EMT.CAR_TITLE.replace(/"/g, '&quot;');

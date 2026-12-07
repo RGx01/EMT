@@ -23,6 +23,8 @@
 -->
 <script>
 window.EMTHeatmap = (function () {
+  // Who "your supplier" is (base.html): 'Octopus', 'EDF', or 'your supplier' with no API.
+  var SUP = (window.EMT && EMT.supplierShort) || 'Octopus';
   var PLUGIN = 'https://cdn.jsdelivr.net/npm/chartjs-chart-matrix@2.0.1/dist/chartjs-chart-matrix.min.js';
   var CHARTJS = 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js';
   var METRICS = {
@@ -41,37 +43,37 @@ window.EMTHeatmap = (function () {
   var SETTLE_METRICS = {
     bill:  {label: 'Import bill', title: 'Import bill — is each half-hour\u2019s cost final?', unit: '', dp: 0,
             tot: 'To look at', settle: 'bill',
-            sub: 'Green: final — Octopus\u2019s cost (a bill, or an API import), or on a published-rate ' +
-                 'tariff the settled kWh \u00d7 rate · teal: Octopus\u2019s cost, EMT\u2019s House/EV split · ' +
-                 'light amber: settled kWh \u00d7 rate, Octopus\u2019s cost not in yet, or (IOG-SMB) its cost in and its House/EV split awaited · amber: kWh not ' +
+            sub: 'Green: final — ' + SUP + '\u2019s cost (a bill, or an API import), or on a published-rate ' +
+                 'tariff the settled kWh \u00d7 rate · teal: ' + SUP + '\u2019s cost, EMT\u2019s House/EV split · ' +
+                 'light amber: settled kWh \u00d7 rate, ' + SUP + '\u2019s cost not in yet, or (IOG-SMB) its cost in and its House/EV split awaited · amber: kWh not ' +
                  'settled yet · red: not final after 7 days, the stored cost is not the bill, or a ' +
-                 'completed dispatch with no House/EV split · red, hatched yellow: no cost from Octopus, ' +
+                 'completed dispatch with no House/EV split · red, hatched yellow: no cost from ' + SUP + ', ' +
                  'and EMT no longer asks — kWh \u00d7 rate · blue: ' +
-                 'your correction · grey: nothing imported, imported history, or not on an Octopus agreement · ' +
+                 'your correction · grey: nothing imported, imported history, or not on an ' + SUP + ' agreement · ' +
                  'black hatched: no block (missing)',
             // the key, a swatch a state (BL-105, 1 Nov 2026, the user: "add visual colour keys to the
             // wordy key"); a swatch is the state's own colour, settleColour's, hatched where it is
-            key: [['applied', 'final \u2014 Octopus\u2019s cost, or settled kWh \u00d7 a published rate'],
-                  ['applied_emt_split', 'Octopus\u2019s cost, EMT\u2019s House/EV split'],
-                  ['estimate_dcc', 'settled kWh \u00d7 rate, Octopus\u2019s cost not in yet'],
+            key: [['applied', 'final \u2014 ' + SUP + '\u2019s cost, or settled kWh \u00d7 a published rate'],
+                  ['applied_emt_split', '' + SUP + '\u2019s cost, EMT\u2019s House/EV split'],
+                  ['estimate_dcc', 'settled kWh \u00d7 rate, ' + SUP + '\u2019s cost not in yet'],
                   ['estimate_cad', 'kWh not settled yet'],
-                  ['split_pending', 'Octopus\u2019s cost is in \u2014 waiting for its House/EV split to apply it'],
-                  ['overdue', 'needs a look: not final after 7 days, Octopus\u2019s figures disagreeing (its cost, kWh, VAT ' +
+                  ['split_pending', '' + SUP + '\u2019s cost is in \u2014 waiting for its House/EV split to apply it'],
+                  ['overdue', 'needs a look: not final after 7 days, ' + SUP + '\u2019s figures disagreeing (its cost, kWh, VAT ' +
                  'or split), or the devices costing more than the meter'],
-                  ['abandoned', 'no cost from Octopus, and EMT no longer asks \u2014 kWh \u00d7 rate'],
+                  ['abandoned', 'no cost from ' + SUP + ', and EMT no longer asks \u2014 kWh \u00d7 rate'],
                   ['corrected', 'your correction'],
-                  ['none', 'nothing imported, imported history, or not on an Octopus agreement'],
+                  ['none', 'nothing imported, imported history, or not on an ' + SUP + ' agreement'],
                   ['missing', 'no block (missing)']]},
     export: {label: 'Export bill', title: 'Export bill — is each half-hour\u2019s export cost final?', unit: '',
             dp: 0, tot: 'To look at', settle: 'export',
             sub: 'EMT fetches no export bill: kWh \u00d7 the export rate is final once the export kWh ' +
                  'settles. Green: settled (or an API import) · amber: not settled, under 7 days · red: ' +
-                 'not settled after 7 days · red, hatched yellow: no export figure from Octopus or the CSV · ' +
+                 'not settled after 7 days · red, hatched yellow: no export figure from ' + SUP + ' or the CSV · ' +
                  'grey: no export, or CSV history · black hatched: no block (missing)',
             intro: 'EMT fetches no export bill: kWh \u00d7 the export rate is final once the export kWh settles.',
             key: [['applied', 'settled (or an API import)'], ['waiting', 'not settled, under 7 days'],
                   ['overdue', 'not settled after 7 days'],
-                  ['no_data', 'no export figure from Octopus or the CSV'],
+                  ['no_data', 'no export figure from ' + SUP + ' or the CSV'],
                   ['none', 'no export, or CSV history'], ['missing', 'no block (missing)']]}
   };
   // The Split view went on 17 Oct 2026: the Import bill carries the split (teal for EMT's, red for
@@ -94,31 +96,31 @@ window.EMTHeatmap = (function () {
     presence: {present: 0, missing: 3}
   };
   var CAT_TEXT = {
-    bill: {none: 'nothing imported in this half-hour', imported: 'imported history, or no bill past Octopus\u2019s two years — not Octopus\u2019s cost',
-           applied: 'final — Octopus\u2019s cost, or the settled kWh \u00d7 a published rate',
-           applied_emt_split: 'Octopus\u2019s cost — the House/EV split is still EMT\u2019s',
+    bill: {none: 'nothing imported in this half-hour', imported: 'imported history, or no bill past ' + SUP + '\u2019s two years — not ' + SUP + '\u2019s cost',
+           applied: 'final — ' + SUP + '\u2019s cost, or the settled kWh \u00d7 a published rate',
+           applied_emt_split: '' + SUP + '\u2019s cost — the House/EV split is still EMT\u2019s',
            corrected: 'your rate correction',
-           estimate_dcc: 'settled kWh \u00d7 rate — Octopus\u2019s cost not in yet',
+           estimate_dcc: 'settled kWh \u00d7 rate — ' + SUP + '\u2019s cost not in yet',
            estimate_cad: 'kWh not settled yet \u00d7 rate',
-           split_pending: 'Octopus\u2019s cost is in, not applied yet: on IOG-SMB its band waits for Octopus\u2019s ' +
+           split_pending: '' + SUP + '\u2019s cost is in, not applied yet: on IOG-SMB its band waits for ' + SUP + '\u2019s ' +
                           'House/EV breakdown, which EMT is asking for \u2014 until then kWh \u00d7 rate',
            overdue: 'not final after 7 days — kWh \u00d7 rate',
-           abandoned: 'no cost from Octopus, and EMT no longer asks for it — kWh \u00d7 rate. ' +
+           abandoned: 'no cost from ' + SUP + ', and EMT no longer asks for it — kWh \u00d7 rate. ' +
                       'Re-fetch may still get it; a CSV or PDF bill for the day can supply it',
-           differs: 'Octopus\u2019s cost isn\u2019t kWh \u00d7 its rate', flagged: 'billed — but see below',
-           no_agreement: 'not on an Octopus agreement \u2014 another supplier\u2019s, or between agreements. ' +
-                         'EMT\u2019s price, kWh \u00d7 your configured rate; nothing to ask Octopus for',
+           differs: '' + SUP + '\u2019s cost isn\u2019t kWh \u00d7 its rate', flagged: 'billed — but see below',
+           no_agreement: 'not on an ' + SUP + ' agreement \u2014 another supplier\u2019s, or between agreements. ' +
+                         'EMT\u2019s price, kWh \u00d7 your configured rate; nothing to ask ' + SUP + ' for',
            missing: MISSING_TEXT},
     export: {none: 'no export in this half-hour', imported: 'CSV history',
              applied: 'export kWh settled — kWh \u00d7 rate is final',
              waiting: 'export kWh not settled yet', overdue: 'export kWh not settled after 7 days',
              no_agreement: 'no export agreement for this half-hour \u2014 nothing is paid',
-             no_data: 'no export figure from Octopus or the CSV \u2014 a gap. Re-fetch may get it; ' +
+             no_data: 'no export figure from ' + SUP + ' or the CSV \u2014 a gap. Re-fetch may get it; ' +
                       'a CSV can supply it',
              missing: MISSING_TEXT},
     presence: {present: 'recorded', missing: MISSING_TEXT},
     split: {bill: 'split from the bill', emt: 'EMT\u2019s split — the bill not in yet',
-            held: 'bill had no EV — asking Octopus again', kept: 'EMT\u2019s split kept (28 days)',
+            held: 'bill had no EV — asking ' + SUP + ' again', kept: 'EMT\u2019s split kept (28 days)',
             missing: 'completed dispatch, no split'}
   };
   var FLAG_TEXT = {bill_kwh_differs: 'the bill priced a different kWh than settled',
@@ -975,10 +977,10 @@ window.EMTHeatmap = (function () {
         return;
       }
       if (state.canRefetch) {
-        items.push({text: 'Re-fetch this half-hour from Octopus\u2026', run: function () {
+        items.push({text: 'Re-fetch this half-hour from ' + SUP + '\u2026', run: function () {
           openRefetch(h.starts[0], plus30(h.starts[h.starts.length - 1]), h.day + ' ' + h.label); }});
         var dr = dayRange(p, h.day);
-        if (dr) items.push({text: 'Re-fetch ' + h.day + ' from Octopus\u2026', run: function () {
+        if (dr) items.push({text: 'Re-fetch ' + h.day + ' from ' + SUP + '\u2026', run: function () {
           markSelection(dr[0], dr[1]); openRefetch(dr[0], dr[1], h.day); }});
       }
       items = items.concat(toolItems(h.starts[0], plus30(h.starts[h.starts.length - 1]), h.day + ' ' + h.label));
@@ -1002,7 +1004,7 @@ window.EMTHeatmap = (function () {
   }
   function selectionMenu(ev) {
     var sp = state.sel;
-    var items = state.canRefetch ? [{text: 'Re-fetch ' + sp.label + ' from Octopus\u2026', run: function () {
+    var items = state.canRefetch ? [{text: 'Re-fetch ' + sp.label + ' from ' + SUP + '\u2026', run: function () {
       openRefetch(sp.from, sp.to, sp.label); }}] : [];
     showMenu(ev, items.concat(toolItems(sp.from, sp.to, sp.label)), sp.label);
   }
@@ -1047,7 +1049,7 @@ window.EMTHeatmap = (function () {
       showMenu(ev, [{text: 'Open ' + day + ' in Data Management', run: function () { openInDM(day); }}], day);
       return;
     }
-    var items = state.canRefetch ? [{text: 'Re-fetch ' + day + ' from Octopus\u2026', run: function () {
+    var items = state.canRefetch ? [{text: 'Re-fetch ' + day + ' from ' + SUP + '\u2026', run: function () {
       openRefetch(dr[0], dr[1], day); }}] : [];
     items = items.concat(toolItems(dr[0], dr[1], day));
     markSelection(dr[0], dr[1]);
@@ -1268,8 +1270,8 @@ window.EMTHeatmap = (function () {
     var el = panelEl(), chunks = refetchChunks(from, to), i = 0,
         totals = {kwh: 0, export: 0, bill: 0, held: 0, not_settled: 0, corrections: 0}, noBill = 0;
     function box(inner, buttons) {
-      el.innerHTML = '<div class="hm-panel-box" role="dialog" aria-label="Re-fetch from Octopus">' +
-        '<div class="hm-panel-head"><b>Re-fetch from Octopus \u2014 ' + esc(label) +
+      el.innerHTML = '<div class="hm-panel-box" role="dialog" aria-label="Re-fetch from ' + SUP + '">' +
+        '<div class="hm-panel-head"><b>Re-fetch from ' + SUP + ' \u2014 ' + esc(label) +
         ' <span class="hm-note2">(' + esc(localTime(from)) + ' \u2192 ' + esc(localTime(to)) + ')</span></b>' +
         '<button class="hm-x" data-close="1" aria-label="Close">\u2715</button></div>' + inner +
         '<div class="hm-actions">' + (buttons || '') + '</div></div>';
@@ -1287,14 +1289,14 @@ window.EMTHeatmap = (function () {
     function next() {
       // "matches" only where Octopus answered for every half-hour asked (PR 5 on the Pi)
       if (i >= chunks.length) {
-        finish(noBill ? 'Done \u2014 but Octopus returned no bill for ' + noBill + ' half-hour' +
+        finish(noBill ? 'Done \u2014 but ' + SUP + ' returned no bill for ' + noBill + ' half-hour' +
                         (noBill === 1 ? '' : 's') + '; ' + (noBill === 1 ? 'it keeps' : 'they keep') +
                         ' EMT\u2019s kWh \u00d7 rate. Try again later.'
-                      : 'Done \u2014 the range now matches Octopus.');
+                      : 'Done \u2014 the range now matches ' + SUP + '.');
         return;
       }
       var c = chunks[i];
-      box('<p>Asking Octopus' + part() + '\u2026 nothing is changed yet.</p><p class="hm-note2 hm-phase"></p>');
+      box('<p>Asking ' + SUP + '' + part() + '\u2026 nothing is changed yet.</p><p class="hm-note2 hm-phase"></p>');
       postJSON('/api/settlement/refetch/preview', {from: c[0], to: c[1]}).then(function (r) {
         if (!r.ok) throw new Error(r.error || 'the preview did not start');
         return pollRefetch(function (ph) { var x = el.querySelector('.hm-phase'); if (x) x.textContent = ph; });
@@ -1303,12 +1305,12 @@ window.EMTHeatmap = (function () {
         noBill += sm.no_bill || 0;
         if (!sm.differ) { i++; next(); return; }                    // nothing different: move on
         box('<p>' + sm.differ + ' of ' + sm.checked + ' half-hours differ from what EMT holds' + part() + '.' +
-            (sm.no_bill ? ' Octopus returned no bill for ' + sm.no_bill + '.' : '') +
-            (sm.held ? ' ' + sm.held + ' would be held: Octopus\u2019s bill has no EV where your car charged.' : '') +
+            (sm.no_bill ? ' ' + SUP + ' returned no bill for ' + sm.no_bill + '.' : '') +
+            (sm.held ? ' ' + sm.held + ' would be held: ' + SUP + '\u2019s bill has no EV where your car charged.' : '') +
             '</p>' + diffTable(s.rows || []) +
             '<p class="hm-note2">Apply writes only these, after a safety backup. ' +
             (sm.corrected ? '<b>' + sm.corrected + ' of them replace' + (sm.corrected === 1 ? 's' : '') +
-             ' your own correction with Octopus\u2019s bill</b> \u2014 a correction cannot be put back. ' : '') +
+             ' your own correction with ' + SUP + '\u2019s bill</b> \u2014 a correction cannot be put back. ' : '') +
             (sm.devices ? sm.devices + ' price' + (sm.devices === 1 ? 's its' : ' their') +
              ' devices again, on their share of the meter\u2019s kWh. ' : '') +
             'Device readings are not touched.</p>',
@@ -1411,7 +1413,7 @@ window.EMTHeatmap = (function () {
             {text: 'Fill ' + what + ' from a CSV\u2026', run: function () { open('csv'); }}];
   }
   var FILL_GOING = {claimed: 1, running: 1, paused: 1, rate_limited: 1, finalising: 1};
-  var FILL_PHASE = {importing: 'asking Octopus', finalising: 'finishing', recovering_prices: 'pricing the new half-hours'};
+  var FILL_PHASE = {importing: 'asking ' + SUP + '', finalising: 'finishing', recovering_prices: 'pricing the new half-hours'};
   function gapText(g) {
     return esc(localTime(g.from)) + ' → ' + esc(localTime(g.to)) + ' · ' + hh(g.missing) +
            (g.deleted ? ' · ' + g.deleted + ' deleted by you' : '');
@@ -1448,11 +1450,11 @@ window.EMTHeatmap = (function () {
       }
       var oneOnly = one ? '' : 'One gap at a time — select a single gap to fill it this way.';
       box(gapList() + '<p class="hm-note2">Where should the data come from?</p><div class="hm-srcs">' +
-          (state.canRefetch ? card('api', 'From Octopus (API)', 'EMT asks Octopus for the missing half-hours. ' +
+          (state.canRefetch ? card('api', 'From ' + SUP + ' (API)', 'EMT asks ' + SUP + ' for the missing half-hours. ' +
                                    hh(fillable) + ' can be filled now.',
-                                   fillable ? '' : 'Nothing here Octopus can fill — too recent, or beyond its two years.') : '') +
+                                   fillable ? '' : 'Nothing here ' + SUP + ' can fill — too recent, or beyond its two years.') : '') +
           card('csv', 'From a CSV', 'Download this gap’s pre-filled templates, add your figures, upload them.', oneOnly) +
-          card('bills', 'From Octopus PDF bills', 'EMT reads your bills and builds the CSVs for you.', oneOnly) +
+          card('bills', 'From ' + (EMT.supplierKey === 'edf' ? 'EDF' : 'Octopus') + ' PDF bills', 'EMT reads your bills and builds the CSVs for you.', oneOnly) +
           '</div>', '<button class="hm-btn" data-close="1">Cancel</button>');
       el.querySelectorAll('.hm-src').forEach(function (b) {
         b.onclick = function () {
@@ -1467,19 +1469,19 @@ window.EMTHeatmap = (function () {
         if (!r.ok) throw new Error(r.error || 'the preview failed');
         before = r;
         var t = r.total || {}, out = [gapList()];
-        out.push('<p><b>From Octopus (API)</b></p>');
+        out.push('<p><b>From ' + SUP + ' (API)</b></p>');
         if (t.deleted) out.push('<p>' + hh(t.deleted) + ' of it you deleted — filling brings ' +
                                 (t.deleted === 1 ? 'it' : 'them') + ' back.</p>');
         var left = [];
-        if (t.too_recent) left.push(hh(t.too_recent) + ' too recent: Octopus has not settled ' +
+        if (t.too_recent) left.push(hh(t.too_recent) + ' too recent: ' + SUP + ' has not settled ' +
                                     (t.too_recent === 1 ? 'it' : 'them') + ' yet (under 48 hours)');
-        if (t.too_old) left.push(hh(t.too_old) + ' too old: beyond the two years Octopus keeps');
+        if (t.too_old) left.push(hh(t.too_old) + ' too old: beyond the two years ' + SUP + ' keeps');
         if (left.length) out.push('<p class="hm-note2">Left out: ' + left.map(esc).join('; ') + '.</p>');
         var sz = Object.keys(r.size || {}).map(function (ch) {
           var z = r.size[ch]; return esc(ch) + ' ' + hh(z.half_hours) + ' (' + z.chunks + ' request' + (z.chunks === 1 ? '' : 's') + ')';
         }).join(', ');
         out.push('<p>Fill ' + hh(t.fillable) + ' — ' + sz + '.</p><p class="hm-note2">Fill writes only half-hours EMT ' +
-                 'has no block for. Their bills follow from Octopus.</p>');
+                 'has no block for. Their bills follow from ' + SUP + '.</p>');
         box(out.join(''), '<button class="hm-btn" data-act="back">Back</button>' +
                           '<button class="hm-btn hm-primary" data-act="apply">Fill</button>');
         el.querySelector('[data-act="back"]').onclick = choose;
@@ -1504,7 +1506,7 @@ window.EMTHeatmap = (function () {
               seen = true;
               var done = s.runs.filter(function (x) { return x.status === 'done'; }).length;
               box('<p>Filling — ' + esc(FILL_PHASE[s.phase] || s.phase || s.status) +
-                  (s.status === 'rate_limited' ? ' (Octopus asked EMT to slow down; it carries on)' : '') +
+                  (s.status === 'rate_limited' ? ' (' + SUP + ' asked EMT to slow down; it carries on)' : '') +
                   '…</p><p class="hm-note2">' + done + ' of ' + s.runs.length + ' run' +
                   (s.runs.length === 1 ? '' : 's') + ' done.</p>',
                   '<button class="hm-btn" data-act="stop">Stop</button>');
@@ -1525,7 +1527,7 @@ window.EMTHeatmap = (function () {
         var msg = s.status === 'error' ? '<p class="hm-bad">The fill stopped: ' + esc(s.error || 'an error') + '.</p>'
                 : s.status === 'cancelled' ? '<p>Stopped.</p>' : '<p>Done.</p>';
         msg += still === null ? '' : '<p>Filled ' + hh(asked - still) + ' of ' + asked + '.' +
-               (still ? ' ' + hh(still) + ' left missing: Octopus had no data for ' + (still === 1 ? 'it' : 'them') +
+               (still ? ' ' + hh(still) + ' left missing: ' + SUP + ' had no data for ' + (still === 1 ? 'it' : 'them') +
                 ' (a meter offline, or before the account).' : '') + '</p>';
         if (lifted) msg += '<p class="hm-note2">Deleted ranges lifted: ' + lifted + '.</p>';
         box(msg, close);
@@ -1619,9 +1621,9 @@ window.EMTHeatmap = (function () {
           ' data for ' + hh(p.half_hours) + ' (' + esc(localTime(p.from_utc)) + ' \u2192 ' +
           esc(localTime(p.to_utc)) + ') are deleted.</p>' +
           (p.ha_reads ? '<p>HA\u2019s own readings are kept: when the half-hours are filled again from ' +
-           'Octopus or a CSV, the devices are rebuilt from them.</p>' : '') +
+           '' + SUP + ' or a CSV, the devices are rebuilt from them.</p>' : '') +
           (state.canRefetch && p.from_utc >= twoYears ? '<p class="hm-note2">If only the ' + chan +
-           ' is wrong, Re-fetch from Octopus corrects it without deleting anything.</p>' : '') +
+           ' is wrong, Re-fetch from ' + SUP + ' corrects it without deleting anything.</p>' : '') +
           choice + '<p class="hm-note2">A backup is taken first.</p>',
           '<button class="hm-btn" data-close="1">Cancel</button>' +
           '<button class="hm-btn hm-primary" data-act="go" style="background:#cc0000;border-color:#cc0000;">Delete</button>');
@@ -1686,7 +1688,7 @@ window.EMTHeatmap = (function () {
       if (!p.half_hours) {
         box('<p>No imported export on ' + esc(label) + ' \u2014 nothing to delete.' +
             (p.live_kept ? ' Its ' + hh(p.live_kept) + ' recorded live are not deleted here: Re-fetch from ' +
-             'Octopus corrects a live export.' : '') + '</p>', close);
+             '' + SUP + ' corrects a live export.' : '') + '</p>', close);
         return;
       }
       box('<p>Deletes the <b>imported export</b> for ' + hh(p.half_hours) + ' (' + p.kwh + ' kWh) over ' +
@@ -1760,7 +1762,7 @@ window.EMTHeatmap = (function () {
     function pence(r) { return r !== null && r !== undefined ? (r * 100).toFixed(3) + 'p' : '\u2014'; }
     // an import's kWh and cost are the import's, not a DCC read or a fetched bill (28 Oct 2026)
     var ORIGIN = {api_import: 'the API import', csv_import: 'the CSV import', import: 'the import'};
-    var kNote = k.origin === 'api_import' ? 'Octopus\u2019s, from the API import'
+    var kNote = k.origin === 'api_import' ? '' + SUP + '\u2019s, from the API import'
               : k.origin === 'csv_import' ? 'from the CSV import'
               : k.settled ? (k.dcc !== null && k.stored !== null && Math.abs(k.dcc - k.stored) > 0.0005
                   ? 'DCC ' + esc(kwh(k.dcc)) + ' — stored differs' : 'DCC settled')
@@ -1772,14 +1774,14 @@ window.EMTHeatmap = (function () {
       // stored cost is this bill, so no check mark.
       row('bill', esc(gbp(b.cost)), 'v4\u2019s price, ' + esc(kwh(b.kwh)) + ' \u00d7 ' + pence(c.rate) +
           (st.bill === 'applied' ? ' \u2014 final on a published tariff, checked against its rate'
-           : ' at Octopus\u2019s band \u2014 ' + (d.reachable ? 'until Octopus sends its own cost'
-                                                 : 'past Octopus\u2019s two years, so it can\u2019t be checked')));
+           : ' at ' + SUP + '\u2019s band \u2014 ' + (d.reachable ? 'until ' + SUP + ' sends its own cost'
+                                                 : 'past ' + SUP + '\u2019s two years, so it can\u2019t be checked')));
       if (b.cost_exc) row('', esc(gbp(b.cost_exc)) + ' ex-VAT',
           'VAT ' + (b.cost_exc > 0.001 ? ((b.cost / b.cost_exc - 1) * 100).toFixed(1) + '%' : '—'));
     } else if (b) {
       var same = c.stored !== null && Math.abs(c.stored - b.cost) <= 0.00001;
       row('bill', esc(gbp(b.cost)), (ORIGIN[b.origin] ? ORIGIN[b.origin] + '\u2019s cost, imported '
-                                     : 'Octopus, fetched ') + esc(localTime(b.fetched_at)) + ' · stored ' +
+                                     : '' + SUP + ', fetched ') + esc(localTime(b.fetched_at)) + ' · stored ' +
           esc(gbp(c.stored)) + (same ? ' \u2713' : ' \u2717'), same ? '' : 'hm-bad');
       if (b.cost_exc) row('', esc(gbp(b.cost_exc)) + ' ex-VAT',
           'VAT ' + (b.cost_exc > 0.001 ? ((b.cost / b.cost_exc - 1) * 100).toFixed(1) + '%' : '—'));
@@ -1809,8 +1811,8 @@ window.EMTHeatmap = (function () {
     // Octopus's band against its own rules (engine step 2b): billed wins, so a note, not an issue
     var bn = d.band, BN = {off_peak: 'off-peak', peak: 'peak'};
     if (bn && bn.disagrees)
-      row('band', 'billed ' + esc(BN[bn.settled]), 'Octopus\u2019s rules give ' + esc(BN[bn.predicted]) +
-          ' here \u2014 billed wins until Octopus corrects it');
+      row('band', 'billed ' + esc(BN[bn.settled]), '' + SUP + '\u2019s rules give ' + esc(BN[bn.predicted]) +
+          ' here \u2014 billed wins until ' + SUP + ' corrects it');
     var x = d.export;
     if (x && (METRICS.export || x.kwh !== null || x.dcc !== null)) {
       var xs = st.export, xv = x.dcc !== null ? x.dcc : x.kwh;
@@ -1829,7 +1831,7 @@ window.EMTHeatmap = (function () {
                    '<a class="hm-btn hm-primary" href="' + dmUrl(localParts(d.start).day) + '">Open in Data Management</a></div>'
        : state.canRefetch ? '<div class="hm-actions">' +
                             // past Octopus's two years there is nothing to re-fetch (28 Oct 2026)
-                            (d.reachable === false ? '' : '<button class="hm-btn" data-act="refetch">Re-fetch from Octopus</button>') +
+                            (d.reachable === false ? '' : '<button class="hm-btn" data-act="refetch">Re-fetch from ' + SUP + '</button>') +
                             '<button class="hm-btn" data-close="1">Close</button></div>' : '') + '</div>';
     el.style.display = 'flex';
     var rb = el.querySelector('[data-act="refetch"]');
@@ -2081,7 +2083,7 @@ window.EMTHeatmap = (function () {
     var d = '';
     try { d = new Intl.DateTimeFormat('en-GB', {timeZone: state.tz, day: 'numeric', month: 'long', year: 'numeric'})
                 .format(new Date(r + 'Z')); } catch (e) { d = r.slice(0, 10); }
-    el.innerHTML = 'Octopus holds your data back to <b>' + esc(d) + '</b> \u2014 ' +
+    el.innerHTML = '' + SUP + ' holds your data back to <b>' + esc(d) + '</b> \u2014 ' +
                    '<a href="' + apiUrl('/historical-import#api-import-panel') + '">import it</a>';
   }
 

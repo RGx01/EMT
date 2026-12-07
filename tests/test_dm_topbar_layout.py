@@ -46,14 +46,14 @@ class TheWholeHistoryMenu(unittest.TestCase):
 
     def test_is_whole_at_first_paint_with_the_api(self):
         menu = self._page(True, 12)
-        for item in ("Import history from Octopus", "Import a CSV", "Import PDF bills",
+        for item in ("Import history from ", "Import a CSV", "Import PDF bills",
                      "Recover every gap", "Delete all imported history"):
             self.assertIn(item, menu)
         self.assertNotRegex(menu, r'id="dm-purge-btn"[^>]*style="display:none;"')
 
     def test_without_the_api_its_jobs_are_not_offered(self):
         menu = self._page(False, 0)
-        self.assertNotIn("Import history from Octopus", menu)
+        self.assertNotIn("Import history from ", menu)
         self.assertNotIn("Recover every gap", menu)
         self.assertIn("Import a CSV", menu)
         self.assertRegex(menu, r'id="dm-purge-btn"[^>]*style="display:none;"')

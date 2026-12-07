@@ -112,7 +112,7 @@ class ThePanel(unittest.TestCase):
         i = self.PAGE.index("var bn = d.band")
         body = self.PAGE[i:i + 400]
         self.assertIn("if (bn && bn.disagrees)", body)
-        self.assertIn("billed wins until Octopus corrects it');", body)
+        self.assertIn("billed wins until ' + SUP + ' corrects it');", body)
         self.assertNotIn("hm-bad", body)
 
     def test_a_cell_knows_its_half_hours_and_a_click_opens_the_panel(self):

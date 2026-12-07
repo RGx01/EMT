@@ -27,7 +27,7 @@ class TheActions(unittest.TestCase):
     def test_a_right_click_offers_details_and_re_fetch(self):
         i = PAGE.index("row.addEventListener('contextmenu'")
         body = PAGE[i:i + 1500]
-        for needle in ("Show details", "Re-fetch this half-hour from Octopus", "openRefetch(dr[0], dr[1]"):
+        for needle in ("Show details", "Re-fetch this half-hour from ' + SUP + '", "openRefetch(dr[0], dr[1]"):
             self.assertIn(needle, body)
         self.assertIn("state.canRefetch", body)            # only on a supplier-API account
 
@@ -118,7 +118,7 @@ class TheDialog(unittest.TestCase):
         """14 Oct 2026: a re-fetch may now replace a correction — the dialog says so first."""
         self.assertIn("(your correction)", _fn("diffTable"))
         body = _fn("openRefetch")
-        self.assertIn("your own correction with Octopus", body)
+        self.assertIn("your own correction with ' + SUP + '", body)
         self.assertIn("replaced your correction", body)
         self.assertNotIn("Your corrections and device", body)
 
@@ -174,7 +174,7 @@ class TheNoBillCase(unittest.TestCase):
     def test_matches_is_said_only_when_octopus_answered(self):
         body = _fn("openRefetch")
         self.assertIn("noBill += sm.no_bill || 0;", body)
-        self.assertIn("Octopus returned no bill for", body)
+        self.assertIn("' + SUP + ' returned no bill for", body)
 
 
 if __name__ == "__main__":

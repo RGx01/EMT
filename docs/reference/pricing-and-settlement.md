@@ -39,6 +39,12 @@ meter's agreements instead (`build_account_rate_schedule`, one GraphQL call: `el
 `tariff` → `StandardTariff.unitRate`), and logs once that it did, with no figure. Any other failed fetch
 keeps the last-known schedule.
 
+**Agile in your region** (the Overview's card, `agile_public.py`) is Octopus's public prices, for an account
+with any supplier: an Octopus account fetches them with its own client, another supplier's with a
+credential-free one on Octopus's host (`engine._agile_client`), and its card reads "Octopus Agile". The Home
+Mini is looked for on Octopus accounts only. Pages name the supplier where they mean "your supplier"
+(`supplier_short` in templates, `EMT.supplierShort` in scripts; "your supplier" with no API).
+
 ## One rule prices every half-hour
 
 `settle.settle(Facts)` prices a main-meter half-hour from its facts and reads no stored rate or cost.

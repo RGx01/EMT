@@ -189,7 +189,7 @@ class TheBanner(_Base):
         base = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                  "web", "templates", "base.html"), encoding="utf-8").read()
         self.assertIn("fetch(apiUrl('/api/settlement/asking'))", base)
-        self.assertIn("Asking Octopus for your bills", base)
+        self.assertIn("Asking ' + EMT.supplierShort + ' for your bills", base)
 
 
 class TheTick(unittest.TestCase):
