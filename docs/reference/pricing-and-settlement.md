@@ -151,8 +151,10 @@ The bill wins over the prediction; where they disagree the detail panel notes it
   starts at noon. Breakdowns are asked in runs of under 12 half-hours (`recover_device_breakdown`).
 - **Unanswered**: hourly for 2 days, then daily; given up 30 days after the first unanswered ask
   (`abandoned`, red hatched).
-- **Hold-back**: a breakdown with no EV where EMT's split has the car is held and asked again on the
-  same backoff; after 28 days EMT's split is kept.
+- **Hold-back**: a breakdown with no EV where the car is known to have drawn more than 0.05 kWh is held and
+  asked again on the same backoff; after 28 days EMT's split is kept. Known from the largest of EMT's split,
+  a bill already cached, and an EV meter's grid kWh in a half-hour a completed dispatch covers
+  (`emt_ev_at`) — the meter because a dispatch's own figure can fall under the minimum at a charge's tail.
 
 ## The Import bill's states (Data Management's heatmap)
 

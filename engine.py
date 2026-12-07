@@ -11645,26 +11645,32 @@ def _bill_drops_ev(emt_ev_kwh, bill_ev_kwh) -> bool:
     return emt > _BILL_SPLIT_EMT_MIN_KWH and bill <= 1e-9
 
 
-def emt_ev_reference(segment_ev, cached_bill_ev) -> float:
+def emt_ev_reference(segment_ev, cached_bill_ev, meter_ev=None) -> float:
     """What a new answer is judged against by the 4.5.23 hold-back (`_bill_drops_ev`): the car is
     known to have charged in a half-hour if EMT's split (its EV segments) OR a bill already cached
     has it — the larger of the two. Bill and split paths design §2 (16 Oct 2026): the four paths
     read it three ways (segments; the cached bill; the larger). Where nothing is cached (the live
     pass, the drain) this is the segments; where a bill is (the re-fetch), a later
-    answer that drops the car is the 10 Oct 2026 provisional answer the other way round."""
+    answer that drops the car is the 10 Oct 2026 provisional answer the other way round.
+    `meter_ev`: an EV meter's grid kWh in a half-hour a completed dispatch covers
+    (`get_ev_meter_dispatched_kwh`) — evidence too (7 Dec 2026, the beta: 2 Dec 00:30's dispatch
+    said 0.03 kWh, under the minimum, the charger read 0.13, and an answer with no car was cached
+    that a later one corrected to 0.2269)."""
     def _f(x):
         try:
             return float(x or 0.0)
         except (TypeError, ValueError):
             return 0.0
-    return max(_f(segment_ev), _f(cached_bill_ev))
+    return max(_f(segment_ev), _f(cached_bill_ev), _f(meter_ev))
 
 
 def emt_ev_at(store, starts) -> dict:
-    """{start: emt_ev_reference} for `starts` — one read of the segments and the cached bills."""
+    """{start: emt_ev_reference} for `starts` — one read of the segments, the cached bills and the
+    EV meter."""
     seg = store.get_ev_split_kwh(starts)
     bill = store.get_bill_ev_kwh(starts)
-    return {s: emt_ev_reference(seg.get(s), bill.get(s)) for s in starts}
+    meter = store.get_ev_meter_dispatched_kwh(starts)
+    return {s: emt_ev_reference(seg.get(s), bill.get(s), meter.get(s)) for s in starts}
 
 
 def _bill_split_wait(store) -> dict:
@@ -12896,7 +12902,8 @@ def _refetch_diff(facts: dict, octo: dict) -> list:
             arrives = (ev_new is not None and not ev_is_bill and have is not None
                        and (bool(f.get("completed")) or ev_new > _REFETCH_KWH_EPS))
             held = bool(bd and _bill_drops_ev(
-                emt_ev_reference(f.get("ev_kwh"), f.get("bill_ev_kwh")), ev_new))
+                emt_ev_reference(f.get("ev_kwh"), f.get("bill_ev_kwh"), f.get("ev_meter_kwh")),
+                ev_new))
             if held and not cost_diff:
                 ev_diff = False                          # held, and the £ agrees: nothing changes
             if held and not cost_diff:
@@ -12949,6 +12956,8 @@ async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) 
         if _store is None or _kraken_client is None:
             raise RuntimeError("no supplier API connected")
         facts = {f["block_start"]: f for f in _store.get_settlement_facts(utc_from, utc_to)}
+        for s, v in _store.get_ev_meter_dispatched_kwh(list(facts)).items():
+            facts[s] = {**facts[s], "ev_meter_kwh": v}      # the hold-back's evidence (`emt_ev_at`)
         fp = _refetch_fp(_store, utc_from, utc_to)
         octo = await _refetch_octopus(_store, utc_from, utc_to, parts, facts)
         no_bill = (octo.pop("_meta", None) or {}).get("no_bill") or []
