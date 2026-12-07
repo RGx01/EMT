@@ -16,6 +16,10 @@ internal name for everything before the first public release and never appears i
   account's Overview now shows them, as **Octopus Agile**, fetched from Octopus without your details. Before,
   the card stayed empty and EMT asked EDF for Octopus's products several times a day.
 - **The Home Mini is looked for on Octopus accounts only.**
+- **EDF's bills are asked for.** EMT read every half-hour of an EDF account as another supplier's, so it
+  never asked EDF what a GoElectric half-hour cost, and the heatmap showed each one as not on an agreement.
+  It now reads them as your supplier's: the bills are asked for, back over your GoElectric agreement, and the
+  heatmap shows each half-hour waiting for or settled by its bill.
 
 - **EDF GoElectric is priced as an Intelligent tariff.** A smart-charge slot outside the overnight hours is
   priced at the off-peak rate when your charger had one, as on Octopus's Intelligent Go, and EMT asks EDF

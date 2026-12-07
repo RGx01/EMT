@@ -56,7 +56,9 @@ half-hour you corrected is skipped.
   imported half-hour's own.
 - **The tariff kind** comes from the half-hour's own agreement (`tariff_kind_at`): *intelligent*,
   *published* or *none*. Published is one leg at the schedule's rate; none is `no_agreement`, priced at
-  the configured rate. Rates come from the stitched schedule of each agreement. The current tariff's own schedule
+  the configured rate. A config period labelled with a supplier other than the one EMT signs in to
+  (`settlement_state.other_supplier`; Octopus where there is no API) is `no_agreement` too, and never
+  asked: on an EDF account an EDF-labelled period is the account's own. Rates come from the stitched schedule of each agreement. The current tariff's own schedule
   (an account with one agreement, the standing charge, export) is fetched from a day before the earlier
   of the channel's first agreement and the first half-hour stored (`_rate_history_from`) — not from the
   product's launch, which on Agile is years of half-hours.
