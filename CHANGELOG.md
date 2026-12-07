@@ -7,6 +7,13 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **A support file hides your meter's serial number everywhere.** A supplier integration's sensors carry the
+  serial in their names, which EMT copies into the support file's settings. Where EMT's database didn't
+  hold the serial, it was left in full beside a hidden MPAN. It's hidden now, as are the meters EMT's
+  supplier connection knows.
+- **EDF's unpublished export rate no longer warns at every refresh.** EMT reads it from your account and
+  says so once. It warns only if your account gives no export rate either.
+
 - **EMT names your supplier.** Where a page means "your supplier" — the settlement pill, the banners, the
   heatmap and its Re-fetch, Data Management, Settings' Disconnect and history offer, the EV Split switch — it
   now says EDF on an EDF account, where it said Octopus. Octopus's own features (the Home Mini, the 6-hour

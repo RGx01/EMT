@@ -10220,9 +10220,12 @@ async def _refresh_kraken_rate_schedules() -> None:
                     product_code=product)
                 if tariff not in _UNPUBLISHED_LOGGED:
                     _UNPUBLISHED_LOGGED.add(tariff)
-                    logger.info("_refresh_kraken_rate_schedules: %s product %s is not published "
-                                "by the supplier; rate read from the account: %s", ch, product,
-                                "found" if not sched.is_empty() else "none given")
+                    # once; a warning where the account gives no rate either, for that leaves the
+                    # channel unpriced (the fetch's own line is a debug one now)
+                    (logger.info if not sched.is_empty() else logger.warning)(
+                        "_refresh_kraken_rate_schedules: %s product %s is not published "
+                        "by the supplier; rate read from the account: %s", ch, product,
+                        "found" if not sched.is_empty() else "none given")
         except RateFetchError as e:
             # The fetch FAILED (transport / HTTP / edge 403) — this is NOT an
             # unsupported tariff. Keep the last-known schedule and the previous

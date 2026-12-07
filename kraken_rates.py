@@ -728,8 +728,11 @@ async def build_rate_schedule(
                 two_rate = True          # a two-rate tariff whose code did not say so
             else:
                 _msg = str(e) or type(e).__name__   # timeouts can stringify empty
-                logger.warning("build_rate_schedule: fetch failed for %s/%s: %s",
-                               product_code, tariff_code, _msg)
+                # Raised, the caller logs it: the refresh reads an unpublished product's rate from
+                # the account and says so once, and warns on a real failure (7 Dec 2026, an EDF
+                # tester: EDF's export 404 warned at every refresh while its rate was found).
+                (logger.debug if raise_on_error else logger.warning)(
+                    "build_rate_schedule: fetch failed for %s/%s: %s", product_code, tariff_code, _msg)
                 if raise_on_error:
                     raise RateFetchError(
                         f"unit-rate fetch failed for {product_code}/{tariff_code}: {_msg}"
@@ -747,8 +750,9 @@ async def build_rate_schedule(
                 period_from=period_from, period_to=period_to)
         except Exception as e:
             _msg = str(e) or type(e).__name__
-            logger.warning("build_rate_schedule: day/night fetch failed for %s/%s: %s",
-                           product_code, tariff_code, _msg)
+            (logger.debug if raise_on_error else logger.warning)(
+                "build_rate_schedule: day/night fetch failed for %s/%s: %s",
+                product_code, tariff_code, _msg)
             if raise_on_error:
                 raise RateFetchError(
                     f"day/night rate fetch failed for {product_code}/{tariff_code}: {_msg}"
