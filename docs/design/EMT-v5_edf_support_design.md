@@ -246,3 +246,11 @@ features stay labelled Octopus.
   with the supplier EMT signs in to (`engine._api_supplier`; Octopus with none), and the label check that
   logs a period its agreements miss (`own_labelled_outside`, was `octopus_labelled_outside`) reads it too.
   No stored data changes: the asker reaches back over the GoElectric agreements on its own pace.
+- **The same support file named the meter serial in full**, inside the integration's sensor names in its
+  config (`sensor.edf_energy_electricity_<serial>_<mpan>_…`, lower-cased), while the MPAN beside it was
+  redacted: the database held the MPAN (the stored agreements) but no serial (`meter_channels.mpan` is
+  empty on a sensor-fed install). The support file now adds discovery's serials and MPANs and those named
+  in entity ids, a serial in either case (`support_file.meters_in_text`, `_with_cases`).
+- **The export's 404 still warned at every refresh** — `build_rate_schedule`'s own "fetch failed" — before
+  the refresh found the rate on the account. Raised to its caller it is a debug line now; the refresh's
+  once-only line is a warning where the account gives no rate either.

@@ -6150,9 +6150,15 @@ def _support_worker(lo, hi, redact, summary):
                       for md in ((summary.get("config") or {}).get("meters") or {}).values()]
         except AttributeError:
             pass
+        # the meters discovery knows: a serial may be held nowhere in the database
+        meters = {"SERIAL": [], "MPAN": []}
+        for ch in ("import", "export"):
+            m = (getattr(_eng, "_kraken_discovery", None) or {}).get(ch) or {}
+            meters["SERIAL"].append(str(m.get("serial") or ""))
+            meters["MPAN"].append(str(m.get("mpan") or ""))
         r = _sf.build(os.path.join(DATA_DIR or _eng.DATA_DIR, "blocks.db"), os.path.join(d, name),
                       lo=lo, hi=hi, redact=redact, log_text=log, summary=summary, work_dir=d,
-                      site_extra=extra)
+                      site_extra=extra, identifier_extra=meters)
         logger.info("support file: %s, %.1f MB (span %s → %s, redacted %s)", name,
                     r["bytes"] / 1048576, lo or "the start", hi or "now", redact)
         _j.update({"status": "done", "name": name, "bytes": r["bytes"], "redacted": r["redacted"],
