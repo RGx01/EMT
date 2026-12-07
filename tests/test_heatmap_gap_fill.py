@@ -83,9 +83,9 @@ class TheDialog(unittest.TestCase):
 
     def test_three_separate_sources(self):
         body = _fn("openGapFill")
-        self.assertIn("(state.canRefetch ? card('api', 'From Octopus (API)'", body)
+        self.assertIn("(state.canRefetch ? card('api', 'From ' + SUP + ' (API)'", body)
         self.assertIn("card('csv', 'From a CSV'", body)
-        self.assertIn("card('bills', 'From Octopus PDF bills'", body)
+        self.assertIn("card('bills', 'From ' + (EMT.supplierKey === 'edf' ? 'EDF' : 'Octopus') + ' PDF bills'", body)
 
     def test_csv_and_pdf_one_gap_at_a_time(self):
         body = _fn("openGapFill")
@@ -99,7 +99,7 @@ class TheDialog(unittest.TestCase):
 
     def test_the_preview_says_what_is_left_out_and_what_was_deleted(self):
         body = _fn("openGapFill")
-        for s in ("t.too_recent", "t.too_old", "t.deleted", "Nothing here Octopus can fill"):
+        for s in ("t.too_recent", "t.too_old", "t.deleted", "Nothing here ' + SUP + ' can fill"):
             self.assertIn(s, body)
 
     def test_a_status_from_before_the_fill_is_not_its_end(self):
@@ -113,7 +113,7 @@ class TheDialog(unittest.TestCase):
     def test_the_result_counts_again_and_redraws(self):
         body = _fn("openGapFill")
         self.assertIn("postJSON('/api/gaps/fill/preview', {runs: before.fill_runs})", body)
-        self.assertIn("left missing: Octopus had no data", body)
+        self.assertIn("left missing: ' + SUP + ' had no data", body)
         self.assertIn("reloadRange(from, to);", body)
 
 

@@ -64,7 +64,7 @@ class TheRoute(unittest.TestCase):
     def test_the_panel_words_them(self):
         fn = self._fn(("web", "templates", "heatmap_module.html"),
                       "function renderPanel(d, label, more) {", "head('Import');")
-        self.assertIn("k.origin === 'api_import' ? 'Octopus\\u2019s, from the API import'", fn)
+        self.assertIn("k.origin === 'api_import' ? '' + SUP + '\\u2019s, from the API import'", fn)
         self.assertIn("k.origin === 'csv_import' ? 'from the CSV import'", fn)
         fn = self._fn(("web", "templates", "heatmap_module.html"),
                       "head('Import');", "var ev = 0")

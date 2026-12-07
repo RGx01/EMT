@@ -73,7 +73,7 @@ class ThePage(unittest.TestCase):
         self.assertIn("estimate_cad: 2, split_pending: 2, overdue: 3,", PAGE)
 
     def test_in_the_key(self):
-        self.assertIn("['split_pending', 'Octopus\\u2019s cost is in \\u2014 waiting for its House/EV split to apply it'],",
+        self.assertIn("['split_pending', '' + SUP + '\\u2019s cost is in \\u2014 waiting for its House/EV split to apply it'],",
                       PAGE)
 
     def test_an_issue_to_look_at(self):

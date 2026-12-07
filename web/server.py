@@ -184,6 +184,36 @@ def _instance_label() -> str:
     return label
 
 
+def _supplier_for_page() -> dict:
+    """{supplier_key, supplier_name} for the templates; 'your supplier' with no API."""
+    import suppliers as _sup
+    k = _api_supplier_key()
+    name = _sup.label(k) if k else "your supplier"
+    return {"supplier_key": k, "supplier_name": name,
+            # running text ("Asking Octopus…"): Octopus without "Energy"
+            "supplier_short": "Octopus" if k == "octopus" else name}
+
+
+def _api_supplier_key(env=None):
+    """The supplier EMT's API credentials are for ('octopus', 'edf'), or None with none saved:
+    the host they were saved with, else the stamped supplier, else how they sign in."""
+    try:
+        import engine as _eng
+        import suppliers as _sup
+        env = env if env is not None else _eng._kraken_env()
+        uses_login = bool(env.get("email") and env.get("password"))
+        if not (env.get("api_key") or uses_login):
+            return None
+        supplier = _sup.supplier_for_host(env.get("base_url"))
+        if not supplier:
+            _st = getattr(_eng, "_store", None)
+            supplier = _sup.normalize(_st.get_meta("supplier")) if _st is not None else None
+            supplier = supplier if supplier in _sup.API_CAPABLE else ("edf" if uses_login else "octopus")
+        return supplier
+    except Exception:
+        return None
+
+
 @app.context_processor
 def inject_globals():
     has_power_sensor = False
@@ -209,7 +239,10 @@ def inject_globals():
             "has_power_sensor": has_power_sensor, "has_postcode": has_postcode,
             "server_port": int(os.environ.get("EMT_PORT") or "8099"),
             "instance_label": _instance_label(), "unconfigured": unconfigured,
-            "signed_in_direct": _signin.signed_in()}
+            "signed_in_direct": _signin.signed_in(),
+            # Who the page means by "your supplier": the API supplier's name, else "your supplier"
+            # (no API). Octopus-only features keep Octopus's name (EDF support design §5.8).
+            **_supplier_for_page()}
 
 
 # The first-run fork (first-run design §1) is the only way in until a configuration is in place
@@ -4534,11 +4567,7 @@ def api_kraken_config_get():
         env = _eng._kraken_env()
         uses_login = bool(env.get("email") and env.get("password"))
         configured = bool(env.get("api_key")) or uses_login
-        supplier = _sup.supplier_for_host(env.get("base_url"))
-        if not supplier and configured:
-            _st = getattr(_eng, "_store", None)
-            supplier = _sup.normalize(_st.get_meta("supplier")) if _st is not None else None
-            supplier = supplier if supplier in _sup.API_CAPABLE else ("edf" if uses_login else "octopus")
+        supplier = _api_supplier_key(env)
         _refused = getattr(_eng, "kraken_login_refused", None)
         out = {
             "configured": configured,

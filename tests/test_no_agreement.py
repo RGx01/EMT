@@ -132,7 +132,7 @@ class TheHeatmap(unittest.TestCase):
                                "web", "templates", "heatmap_module.html"), encoding="utf-8") as f:
             hm = f.read()
         self.assertIn("bill:  {none: 0, imported: 0, no_agreement: 0,", hm)
-        self.assertIn("no_agreement: 'not on an Octopus agreement", hm)
+        self.assertIn("no_agreement: 'not on an ' + SUP + ' agreement", hm)
         self.assertIn("corrected: C.blue, imported: C.grey, no_agreement: C.grey, none: C.grey};", hm)
 
 

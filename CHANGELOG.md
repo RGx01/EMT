@@ -7,6 +7,16 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **EMT names your supplier.** Where a page means "your supplier" — the settlement pill, the banners, the
+  heatmap and its Re-fetch, Data Management, Settings' Disconnect and history offer, the EV Split switch — it
+  now says EDF on an EDF account, where it said Octopus. Octopus's own features (the Home Mini, the 6-hour
+  cap, Agile's rounding) keep Octopus's name. With no supplier API, the EV Split switch no longer promises
+  a supplier's split.
+- **Octopus Agile in your region, on any supplier.** Octopus publishes Agile's prices to anyone, so an EDF
+  account's Overview now shows them, as **Octopus Agile**, fetched from Octopus without your details. Before,
+  the card stayed empty and EMT asked EDF for Octopus's products several times a day.
+- **The Home Mini is looked for on Octopus accounts only.**
+
 - **EDF GoElectric is priced as an Intelligent tariff.** A smart-charge slot outside the overnight hours is
   priced at the off-peak rate when your charger had one, as on Octopus's Intelligent Go, and EMT asks EDF
   for what each half-hour cost so its bill settles it. Before, GoElectric was priced by the clock alone, so

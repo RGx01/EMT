@@ -265,13 +265,13 @@
   <div style="max-width:480px;margin:120px auto;padding:0 16px;">
     <div class="card" style="padding:32px;border:1px solid var(--danger);">
       <div style="font-size:22px;margin-bottom:12px;">🔌</div>
-      <div style="font-size:17px;font-weight:700;margin-bottom:8px;">Disconnect Octopus &amp; clear credentials?</div>
+      <div style="font-size:17px;font-weight:700;margin-bottom:8px;">Disconnect {{ supplier_short }} &amp; clear credentials?</div>
       <div style="font-size:13px;color:var(--muted);margin-bottom:20px;line-height:1.6;">
         This stops API polling immediately, deletes your stored API credentials, and switches the data source to <strong>local meter sensors</strong>.
         <br><br>
         <strong>Your billing history is kept</strong> — readings and costs already settled stay exactly as they are; nothing is re-priced.
         <br><br>
-        You'll then need local meter sensors to resume collecting new data — the import reading, and the <strong>import rate and standing charge</strong> (and export rate, if you export), since prices no longer come from Octopus. Or reconnect: this is reversible — re-entering your API key reconnects.
+        You'll then need local meter sensors to resume collecting new data — the import reading, and the <strong>import rate and standing charge</strong> (and export rate, if you export), since prices no longer come from {{ supplier_short }}. Or reconnect: this is reversible — entering your credentials again reconnects.
       </div>
       <div style="display:flex;gap:12px;justify-content:flex-end;">
         <button class="btn btn-secondary" onclick="closeDisconnectModal()">Cancel</button>
@@ -379,10 +379,10 @@
 <!-- A new account on Octopus's API: the offer of its history, once, as the first setup finishes (4 Nov 2026) -->
 <div id="history-offer-overlay" style="display:none;position:fixed;inset:0;z-index:1100;background:rgba(0,0,0,0.55);align-items:center;justify-content:center;">
   <div role="dialog" aria-modal="true" aria-labelledby="history-offer-title" style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:24px;max-width:440px;width:90%;box-shadow:0 8px 32px rgba(0,0,0,0.3);">
-    <div id="history-offer-title" style="font-size:15px;font-weight:600;margin-bottom:10px;color:var(--text);">Bring in your history from Octopus?</div>
+    <div id="history-offer-title" style="font-size:15px;font-weight:600;margin-bottom:10px;color:var(--text);">Bring in your history from {{ supplier_short }}?</div>
     <div style="font-size:13px;color:var(--muted);margin-bottom:20px;line-height:1.6;">
-      Octopus keeps up to <strong>two years</strong> of your half-hours. EMT can import them now, in the
-      background, paced to Octopus&rsquo;s limits &mdash; you see what it will fetch before it starts.
+      {{ supplier_short }} keeps up to <strong>two years</strong> of your half-hours. EMT can import them now, in the
+      background, paced to {{ supplier_short }}&rsquo;s limits &mdash; you see what it will fetch before it starts.
       You can do this later from Data Management&rsquo;s <strong>History</strong> menu.
     </div>
     <div style="display:flex;gap:8px;justify-content:flex-end;">
@@ -883,7 +883,7 @@ function buildApiEvPanel() {
   var div = document.createElement('div');
   div.className = 'card';
   div.innerHTML = '<div class="card-title">\ud83d\ude97 EV</div>' +
-    '<p style="margin:0 0 10px;">Your car as Octopus\u2019s bill splits it, or from a completed smart charge where ' +
+    '<p style="margin:0 0 10px;">Your car as ' + EMT.supplierShort + '\u2019s bill splits it, or from a completed smart charge where ' +
     'the bill has not said yet. It has no sensor in Home Assistant, so there is nothing to set up here. Its ' +
     'colour is set on the Charts page, with every meter\u2019s: its \u2699\ufe0e menu, Bar colours. Add an EV device to measure ' +
     'it yourself; the device starts with the EV\u2019s colour.</p>';
@@ -1145,7 +1145,7 @@ function ohmeEvNote() {
   } else {
     head = 'Using an Ohme charger?';
     body = 'Install the official Ohme integration to give EMT a charge-mode signal. ' +
-           'It can then tell a smart (off-peak) charge from a manual boost and price your Intelligent Octopus rates accurately. ' +
+           'It can then tell a smart (off-peak) charge from a manual boost and price your Intelligent tariff\'s rates accurately. ' +
            'Without one, planned charge windows are priced optimistically (still bounded by measured draw).';
   }
   var feedback = 'Ohme support is new and not yet validated on live hardware — please share feedback and your add-on log on <a href="' + gh + '" target="_blank" rel="noopener">GitHub</a>.';
@@ -2156,7 +2156,7 @@ function executeReactivate(btnEl) {
         HAS_CREDENTIALS = true;
         refreshConnState(true).then(function(){
           document.getElementById('alert-success').textContent =
-            '\u2713 Reactivated ' + (acct ? '\u2014 ' + acct : 'Octopus') + '.';
+            '\u2713 Reactivated ' + (acct ? '\u2014 ' + acct : EMT.supplierShort) + '.';
           show('alert-success');
         });
       }
@@ -2294,7 +2294,7 @@ function executeDisconnect() {
       if (btn) { btn.disabled = false; btn.textContent = 'Disconnect'; }
       if (d && d.ok) {
         document.getElementById('alert-success').textContent =
-          '\u2713 Octopus disconnected \u2014 credentials cleared, switched to local sensors.';
+          '\u2713 ' + EMT.supplierShort + ' disconnected \u2014 credentials cleared, switched to local sensors.';
         show('alert-success');
         // Mode is now cad and API state is gone — reload so the page re-renders
         // in local-sensor mode (the channel/sensor fields are shown again).
@@ -3714,7 +3714,7 @@ function wizStepSurvey() {
         'supplier\'s API for settled half-hourly data and rates? This is what ' +
         'enables dispatch-aware off-peak pricing.</p>' +
       '<div class="wiz-device-grid">' +
-        opt('hasApi', true,  '✅ Yes', 'Recommended for Octopus') +
+        opt('hasApi', true,  '✅ Yes', 'Recommended') +
         opt('hasApi', false, '❌ No',  'Local readings only') + '</div>';
   } else if (wiz.data.supplier) {
     // A chosen-but-not-API-capable supplier: explain the API path is unavailable.
@@ -3807,8 +3807,9 @@ function wizDeriveMode() {
     else if (hl === false && ha === true) {
       mode = 'api';
       msg = 'No local feed — supplier settlement is your import source. ' +
-            'If an Octopus Mini is detected, it\'ll add near-real-time import ' +
-            'automatically (no setup needed).';
+            (wizNormalizeSupplierKey(wiz.data.supplier) === 'octopus'
+              ? 'If an Octopus Mini is detected, it\'ll add near-real-time import automatically (no setup needed).'
+              : '');
     } else if (hl === false && ha === false) {
       mode = null;
       msg = '⚠ With no local readings and no supplier API, EMT has no data source. ' +
@@ -3944,7 +3945,7 @@ function wizStepSensors() {
   // resolves them from the Octopus rate schedules — so a sensor only overrides.
   var hasApi = (wiz.data.mode || '').indexOf('api') !== -1;
   var rateApiNote = hasApi
-    ? ' <span style="color:var(--muted);font-weight:400;">— leave blank to use your Octopus API rates, or override with an existing sensor</span>'
+    ? ' <span style="color:var(--muted);font-weight:400;">— leave blank to use your supplier\'s API rates, or override with an existing sensor</span>'
     : '';
 
   return '<h3 style="margin:0 0 6px;">Meter Sensors</h3>' +

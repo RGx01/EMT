@@ -58,8 +58,8 @@ class ThePanel(unittest.TestCase):
         fn = _panel()
         self.assertIn("if (b && b.origin === 'api_import') {", fn)
         self.assertIn("'v4\\u2019s price, ' + esc(kwh(b.kwh)) + ' \\u00d7 ' + pence(c.rate) +", fn)
-        self.assertIn("'past Octopus\\u2019s two years, so it can\\u2019t be checked'", fn)
-        self.assertIn("'until Octopus sends its own cost'", fn)
+        self.assertIn("'past ' + SUP + '\\u2019s two years, so it can\\u2019t be checked'", fn)
+        self.assertIn("'until ' + SUP + ' sends its own cost'", fn)
 
     def test_no_check_mark_on_it(self):
         fn = _panel()
@@ -71,7 +71,7 @@ class ThePanel(unittest.TestCase):
 
     def test_no_refetch_past_the_two_years(self):
         self.assertIn("(d.reachable === false ? '' : '<button class=\"hm-btn\" data-act=\"refetch\">"
-                      "Re-fetch from Octopus</button>')", _panel())
+                      "Re-fetch from ' + SUP + '</button>')", _panel())
 
     def test_GUARD_the_csv_wording_stays(self):
         self.assertIn("csv_import: 'the CSV import'", _panel())

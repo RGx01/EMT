@@ -7071,6 +7071,27 @@ def _start_agile_public_fetch() -> None:
     loop.create_task(_go())
 
 
+def _api_supplier():
+    """The registry key of the supplier the API client signs in to ('octopus', 'edf'), from its
+    host; None with no client."""
+    if _kraken_client is None:
+        return None
+    import suppliers as _sup
+    return _sup.supplier_for_host(getattr(_kraken_client, "base_url", None))
+
+
+def _agile_client():
+    """(client, owned) for Octopus's public Agile prices. An Octopus account's own client; for any
+    other supplier a credential-free client on Octopus's host, closed after the fetch (`owned`):
+    Octopus publishes Agile to anyone, and the account's client signs in to its own supplier's
+    host, which has no Agile (4 Dec 2026: an EDF account asked EDF for Octopus's products)."""
+    if _api_supplier() in ("octopus", None):     # None: a host not in the registry, as before
+        return _kraken_client, False
+    import suppliers as _sup
+    from kraken_api_client import KrakenAPIClient
+    return KrakenAPIClient(public=True, base_url=_sup.OCTOPUS_HOST), True
+
+
 async def _fetch_agile_public() -> dict:
     """BL-103: ask Octopus for Agile's prices in the account's region — the product list once a week,
     the prices from where the record ends (30 days back the first time) to the end of tomorrow — and
@@ -7079,7 +7100,9 @@ async def _fetch_agile_public() -> dict:
     import agile_public as _ap
     from zoneinfo import ZoneInfo
     rec = None
+    client, owned = None, False
     try:
+        client, owned = _agile_client()
         rec = dict(_reader().get_meta(_ap.META_KEY) or {})
         tz = ZoneInfo(_store.site_timezone() or "Europe/London")
         now = datetime.now(timezone.utc)
@@ -7091,7 +7114,7 @@ async def _fetch_agile_public() -> dict:
         rec["tries"] = {key: int((rec.get("tries") or {}).get(key, 0)) + 1}
         rec["region"] = region
         if _ap.products_due(rec, now_utc) or not all((rec.get(ch) or {}).get("product") for ch in _agile_public_channels()):
-            products = await _kraken_client.get_products()
+            products = await client.get_products()
             for ch in ("import", "export"):
                 p = _ap.pick_product(products, ch)
                 if p:
@@ -7110,7 +7133,7 @@ async def _fetch_agile_public() -> dict:
             frm = have or (now_utc - timedelta(days=_ap.COMPARE_DAYS + 1)).replace(minute=0, second=0, microsecond=0)
             if frm >= want:
                 continue
-            recs = await _kraken_client.get_unit_rates(
+            recs = await client.get_unit_rates(
                 c["product"], tc, period_from=frm.isoformat() + "Z", period_to=want.isoformat() + "Z")
             c["prices"] = _ap.merge(c.get("prices") or [], recs, now_utc)
             c["fetched"] = now_utc.isoformat()
@@ -7128,6 +7151,12 @@ async def _fetch_agile_public() -> dict:
         except Exception:
             pass
         return {}
+    finally:
+        if owned and client is not None:
+            try:
+                await client.close()
+            except Exception:
+                pass
 
 
 def _teardown_mini_if_no_api() -> bool:
@@ -7173,6 +7202,10 @@ async def _maybe_setup_mini() -> None:
     if not mode_uses_api():
         logger.info("mini_setup: mode is %s (no API) — Mini layer off",
                     get_data_source_mode())
+        return
+    if _api_supplier() not in ("octopus", None):
+        # The Home Mini is Octopus's device; another supplier's account is not asked for one.
+        logger.info("mini_setup: the supplier is not Octopus — Mini layer off")
         return
     try:
         device_id = await _kraken_client.get_device_id(_kraken_account_number)

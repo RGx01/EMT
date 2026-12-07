@@ -500,6 +500,11 @@
     EMT.instanceKey = ({{ instance_label|tojson }} || 'default')
       .replace(/[^A-Za-z0-9_-]/g, '_') || 'default';
     EMT.lsKey = function (name) { return name + '::' + EMT.instanceKey; };
+    // Who "your supplier" is in a page's own text: 'Octopus Energy', 'EDF', or 'your supplier' with
+    // no API. EMT.supplierShort drops "Energy" for running text ("Asking Octopus…").
+    EMT.supplierKey = {{ supplier_key|tojson }} || null;
+    EMT.supplierName = {{ supplier_name|tojson }} || 'your supplier';
+    EMT.supplierShort = {{ supplier_short|tojson }} || 'your supplier';
     // The build this page was served with (server.BUILD_ID): the change poll answers with the
     // running one, and a page that differs is running old code (18 Oct 2026).
     EMT.build = {{ build_id|default('')|tojson }};
@@ -862,7 +867,7 @@ window.EMT = window.EMT || {};
           id: ID,
           level: 'info',
           dismissible: true,
-          html: '\u23f3 <strong>Asking Octopus for your bills</strong> \u2014 ' + left + ' half-hour' +
+          html: '\u23f3 <strong>Asking ' + EMT.supplierShort + ' for your bills</strong> \u2014 ' + left + ' half-hour' +
                 (left === 1 ? '' : 's') + ' of ' + d.total + ' left, newest first. Until it finishes, ' +
                 'more half-hours read \u201cwaiting for a bill\u201d than will in the end.',
           onDismiss: function () { sessionStorage.setItem(DISMISS_KEY, '1'); }
@@ -895,17 +900,17 @@ window.EMT = window.EMT || {};
         EMT.notify({
           id: ID,
           level: 'warn',
-          html: '⚠ <strong>Octopus’s agreements have changed in the past</strong> — its answer ' +
+          html: '⚠ <strong>' + EMT.supplierShort + '’s agreements have changed in the past</strong> — its answer ' +
                 'drops or moves ' + c.odd.length + ' agreement' + (c.odd.length === 1 ? '' : 's') +
                 ' that ended over 30 days ago (' + esc(c.odd.map(fmt).join('; ')) + '). EMT kept its last ' +
-                'copy: this is more often an API change than a correction. If Octopus has corrected your ' +
+                'copy: this is more often an API change than a correction. If ' + EMT.supplierShort + ' has corrected your ' +
                 'agreements, accept its version and the history they cover is re-settled. ' +
-                '<button data-act="accept-agreements">Accept Octopus’s agreements</button>'
+                '<button data-act="accept-agreements">Accept ' + EMT.supplierShort + '’s agreements</button>'
         });
         var b = document.querySelector('[data-notif-id="' + ID + '"] [data-act="accept-agreements"]');
         if (b) b.onclick = function () {
-          var ask = 'EMT has:\n  ' + c.old.map(fmt).join('\n  ') + '\n\nOctopus now says:\n  ' +
-                    c.new.map(fmt).join('\n  ') + '\n\nAccept Octopus’s agreements and re-settle?';
+          var ask = 'EMT has:\n  ' + c.old.map(fmt).join('\n  ') + '\n\n' + EMT.supplierShort + ' now says:\n  ' +
+                    c.new.map(fmt).join('\n  ') + '\n\nAccept ' + EMT.supplierShort + '’s agreements and re-settle?';
           if (!window.confirm(ask)) return;
           b.disabled = true;
           fetch(apiUrl('/api/tariff-agreements/accept'), {method: 'POST'})
@@ -913,7 +918,7 @@ window.EMT = window.EMT || {};
             .then(function (res) {
               EMT.dismiss(ID);
               EMT.notify({id: ID + '-done', level: res.ok ? 'info' : 'warn', transient: true,
-                          html: res.ok ? 'Octopus’s agreements accepted — re-settling the history they move.'
+                          html: res.ok ? EMT.supplierShort + '’s agreements accepted — re-settling the history they move.'
                                        : esc(res.error || 'Not accepted')});
             })
             .catch(function () { b.disabled = false; });

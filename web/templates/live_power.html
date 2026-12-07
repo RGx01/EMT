@@ -1092,7 +1092,7 @@ function setMiniSource(enabled){
     </svg>
   </button>
   <div class="card-title">🚗 Smart Charging</div>
-  <div style="font-size:12px;color:var(--muted);margin:-2px 0 4px;">Your car's smart charges, as Octopus reports and bills them</div>
+  <div style="font-size:12px;color:var(--muted);margin:-2px 0 4px;">Your car's smart charges, as {{ supplier_short }} reports and bills them</div>
   <div id="charge-summary" style="color:var(--muted);font-size:13px;">Loading…</div>
 </div>
 </div><!-- /charge row -->
@@ -1102,7 +1102,7 @@ function setMiniSource(enabled){
   <div class="expand-modal" role="dialog" aria-label="Smart charging detail">
     <button class="expand-modal-close" onclick="_closeChargeModal()">✕</button>
     <div class="card-title">🚗 Smart Charging</div>
-    <div style="font-size:12px;color:var(--muted);margin:2px 0 8px;">The car's energy from Octopus's dispatches, or from its split of the bill for nights before EMT's record of them starts; its cost from the car's share of the bill (est. until billed). On the capped tariff, each noon-to-noon day's 6 hours of smart charging, as EMT estimates it.</div>
+    <div style="font-size:12px;color:var(--muted);margin:2px 0 8px;">The car's energy from {{ supplier_short }}'s dispatches, or from its split of the bill for nights before EMT's record of them starts; its cost from the car's share of the bill (est. until billed). On the capped tariff, each noon-to-noon day's 6 hours of smart charging, as EMT estimates it.</div>
     <div id="charge-range" style="display:flex;gap:6px;margin:2px 0 10px;">
       <button class="charge-range-btn" data-days="7"  onclick="_setChargeRange(7)">7 days</button>
       <button class="charge-range-btn" data-days="30" onclick="_setChargeRange(30)">30 days</button>
@@ -1975,7 +1975,7 @@ function _capLine(s, withDay){
     return _capBar(c) + (withDay ? ' <span style="color:var(--muted);">(cap-day '+_cesc(_capDayLabel(s.cap_day))+')</span>' : '');
   }
   var est=_estChargeTime(s);
-  return '<span title="Dispatched: '+_chargeTime(s)+' — the time Octopus had the car in a smart-charge window">'
+  return '<span title="Dispatched: '+_chargeTime(s)+' — the time ' + EMT.supplierShort + ' had the car in a smart-charge window">'
        + (est ? '≈'+est+' charging' : _chargeTime(s)+' dispatched') + '</span>';
 }
 var _PEAK_WHY={bump:'a bump charge', over_cap:'over the 6 hours'};
@@ -2317,7 +2317,9 @@ function _agileSummary(ch){
   document.getElementById('agile-now-' + ch).textContent = out.join(' · ');
   document.getElementById('agile-status-' + ch).textContent = _agileStatus(list, now);
   // BL-103: on an account not on Agile, Agile's prices in its region, and its last 30 days at them
-  document.getElementById('agile-title-' + ch).textContent = '⚡ Agile ' + ch +
+  // Another supplier's account sees Octopus's Agile by name: it is not its own supplier's tariff.
+  document.getElementById('agile-title-' + ch).textContent =
+    (EMT.supplierKey && EMT.supplierKey !== 'octopus' ? '⚡ Octopus Agile ' : '⚡ Agile ') + ch +
     (rec.public ? ' in your region' + (rec.region ? ' (' + rec.region + ')' : '') : '');
   var cmp = document.getElementById('agile-compare-' + ch), ci = rec.compare;
   function gbp(v) { return (v < 0 ? '−' : '') + '£' + Math.abs(v).toFixed(2); }

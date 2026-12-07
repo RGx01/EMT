@@ -618,12 +618,16 @@ class KrakenAPIClient:
         session: Optional[aiohttp.ClientSession] = None,
         timeout: int = _DEFAULT_TIMEOUT,
         token_store=None,
+        public: bool = False,
     ):
         # Two ways in (EDF support design, 3 Dec 2026): an API key (Octopus), or an email and
         # password (EDF, whose key is regenerated and cannot be read back). Given both, the login
         # wins: it survives a key reset.
         self._login = (email, password) if (email and password) else None
-        if not api_key and not self._login:
+        # `public`: no credentials at all, for what Octopus publishes to anyone (Agile's prices for
+        # an account with another supplier). REST only; GraphQL needs a sign-in and refuses.
+        self.public = bool(public) and not api_key and not self._login
+        if not api_key and not self._login and not self.public:
             raise ValueError("api_key is required")
         self._api_key = None if self._login else api_key
         self.account_number = account_number
@@ -741,6 +745,8 @@ class KrakenAPIClient:
         if self._login:
             token = await self._get_gql_token(force=force)
             return {"headers": {"Authorization": f"JWT {token}"}}
+        if self.public:
+            return {}
         return {"auth": self._rest_auth}
 
     def _forced_login_allowed(self) -> bool:
@@ -1252,6 +1258,8 @@ class KrakenAPIClient:
         """
         import time
         self._refuse_if_login_refused()
+        if self.public:
+            raise KrakenAuthError("a public client has no sign-in", status=401)
         if (not force and self._gql_token
                 and self._gql_token_exp
                 and time.time() < self._gql_token_exp - _TOKEN_REFRESH_SKEW):

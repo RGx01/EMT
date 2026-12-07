@@ -225,3 +225,12 @@ features stay labelled Octopus.
   tester's log (`… not published by the supplier; rate read from the account: found`).
 - **A failed rate fetch dropped the last-known schedule** for that channel whenever another answered: the
   refresh replaces the whole cache. Found writing the export test; the schedule is carried now.
+- **Octopus's cards on another supplier** (the user, 7 Dec: "what happens to octopus specific tariff cards
+  when supplier is not octopus?"). No card was gated on the supplier. The Agile card (BL-103, for every
+  account) showed for EDF, whose codes end in a region letter too, and stayed empty: the fetch asked the
+  signed-in client, on EDF's host, for Octopus's products, up to eight times a day. Octopus publishes Agile
+  to anyone (checked without signing in), so another supplier's account now fetches it from Octopus's host
+  with a credential-free client (`KrakenAPIClient(public=True)`, `engine._agile_client`) and the card says
+  "Octopus Agile". The Home Mini is asked for on Octopus accounts only. Text meaning "your supplier" reads
+  the supplier (`supplier_short` / `EMT.supplierShort`, from `web/server.py _supplier_for_page`); the Mini,
+  the cap and Agile's rounding stay Octopus's (§5.8). A host not in the registry keeps the old behaviour.
