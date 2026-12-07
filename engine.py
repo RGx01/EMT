@@ -11635,14 +11635,21 @@ _BILL_SPLIT_WAIT_DAYS = 28
 _BILL_SPLIT_EMT_MIN_KWH = 0.05              # EMT's EV split below this is no evidence of a charge
 
 
-def _bill_drops_ev(emt_ev_kwh, bill_ev_kwh) -> bool:
-    """The bill's breakdown has no EV where EMT's own split has the car drawing."""
+def _bill_drops_ev(emt_ev_kwh, bill_ev_kwh, dispatched: bool = False) -> bool:
+    """The bill's breakdown has no EV where the car is known to have drawn: EMT's evidence over the
+    minimum, or a completed dispatch covers the half-hour (`dispatched`), whatever its figure.
+
+    The minimum keeps a charger register's tick (a Zappi's 0.01 kWh step, #277) from counting; a
+    completed dispatch is Octopus's own record, and its figure can be tiny at a charge's tail (7 Dec
+    2026: across both test installs, every settled breakdown for a half-hour with a completed
+    dispatch had the car — the 20 with a figure of 0.05 kWh or less averaged 0.17 kWh on the bill —
+    save the one provisional answer, 2 Dec 00:30's 0.03 kWh, that Octopus later corrected)."""
     try:
         emt = float(emt_ev_kwh or 0.0)
         bill = float(bill_ev_kwh or 0.0)
     except (TypeError, ValueError):
         return False
-    return emt > _BILL_SPLIT_EMT_MIN_KWH and bill <= 1e-9
+    return bill <= 1e-9 and (dispatched or emt > _BILL_SPLIT_EMT_MIN_KWH)
 
 
 def emt_ev_reference(segment_ev, cached_bill_ev, meter_ev=None) -> float:
@@ -12903,7 +12910,7 @@ def _refetch_diff(facts: dict, octo: dict) -> list:
                        and (bool(f.get("completed")) or ev_new > _REFETCH_KWH_EPS))
             held = bool(bd and _bill_drops_ev(
                 emt_ev_reference(f.get("ev_kwh"), f.get("bill_ev_kwh"), f.get("ev_meter_kwh")),
-                ev_new))
+                ev_new, bool(f.get("completed"))))
             if held and not cost_diff:
                 ev_diff = False                          # held, and the £ agrees: nothing changes
             if held and not cost_diff:
@@ -13161,6 +13168,7 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
             bills_before, splits_before = _snapshot(bills), _snapshot(splits)
             page = [s for s in page if s not in kept]
             emt_ev = emt_ev_at(store, page)
+            dispatched = store.get_completed_dispatch_slots(page)
             try:
                 nodes = await _fetch_bill_nodes(mpan, page)
             except Exception as e:
@@ -13174,7 +13182,8 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
             # 2026, the support file). No await inside the batch.
             with store.batch():
                 _ask_write_page(store, mpan, page, sel, nodes, kwh, emt_ev, failed, st,
-                                (wait, wait_before), (bills, bills_before), (splits, splits_before))
+                                (wait, wait_before), (bills, bills_before), (splits, splits_before),
+                                dispatched=dispatched)
             st["done"] += len(page)
             await _apply_bills_paced()
             if failed:
@@ -13194,7 +13203,8 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
 
 
 def _ask_write_page(store, mpan: str, page: list, sel: dict, nodes: dict, kwh: dict, emt_ev: dict,
-                    failed: int, st: dict, wait_pair, bills_pair, splits_pair) -> None:
+                    failed: int, st: dict, wait_pair, bills_pair, splits_pair,
+                    dispatched=frozenset()) -> None:
     """One page's answers written, and the records' changes saved — synchronous, for one batch.
     Each `*_pair` is (the record as this page changed it, as it was read)."""
     wait, wait_before = wait_pair
@@ -13215,7 +13225,7 @@ def _ask_write_page(store, mpan: str, page: list, sel: dict, nodes: dict, kwh: d
                                        label="ZERO", kwh=0.0)
             continue
         bd = row.get("breakdown")
-        if bd and _bill_drops_ev(emt_ev.get(slot), bd[2]):
+        if bd and _bill_drops_ev(emt_ev.get(slot), bd[2], slot in dispatched):
             _bill_split_hold(wait, slot)
             st["held"] += 1
             continue

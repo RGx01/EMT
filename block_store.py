@@ -8458,6 +8458,19 @@ class BlockStore:
                 out[r[0]] = r[1]
         return out
 
+    def get_completed_dispatch_slots(self, starts) -> set:
+        """The half-hours of `starts` that a completed dispatch with energy covers — Octopus's own
+        record that the car drew under its control, whatever the figure."""
+        starts = [s for s in dict.fromkeys(starts or []) if s]
+        out = set()
+        for i in range(0, len(starts), 500):
+            chunk = starts[i:i + 500]
+            out.update(r[0] for r in self._conn.execute(
+                "SELECT DISTINCT slot_start FROM dispatch_history WHERE kind = 'completed' "
+                "AND energy_kwh IS NOT NULL AND ABS(energy_kwh) > 0 AND slot_start IN (%s)"
+                % ",".join("?" * len(chunk)), chunk))
+        return out
+
     def get_ev_meter_dispatched_kwh(self, starts) -> dict:
         """{block_start: grid kWh} an EV meter (a sub-meter of type 'ev') read in each of `starts`
         that a completed dispatch covers — evidence the car drew under Octopus's control, beside

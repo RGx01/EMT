@@ -21,7 +21,7 @@ __all__ = ["ReadStore"]
 
 
 class ReadStore:
-    """148 read-only methods of BlockStore, and nothing else.
+    """149 read-only methods of BlockStore, and nothing else.
 
     No `__getattr__`: a catch-all would restore every attribute this type exists
     to remove. No fallback to a writable store either — see the generator's
@@ -157,6 +157,7 @@ class ReadStore:
     get_blocks_lightweight = _BS.get_blocks_lightweight
     get_blocks_needing_pass2_rerun = _BS.get_blocks_needing_pass2_rerun
     get_blocks_off_dispatch_split = _BS.get_blocks_off_dispatch_split
+    get_completed_dispatch_slots = _BS.get_completed_dispatch_slots
     get_config_period = _BS.get_config_period
     get_config_period_for_date = _BS.get_config_period_for_date
     get_config_periods = _BS.get_config_periods
