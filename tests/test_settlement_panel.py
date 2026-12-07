@@ -69,7 +69,8 @@ class TheRoute(unittest.TestCase):
              unittest.mock.patch.object(eng, "export_agreement_at", create=True, return_value=None), \
              unittest.mock.patch.object(eng, "tariff_kind_at", create=True,
                                         return_value="intelligent"), \
-             unittest.mock.patch.object(eng, "_import_is_smb_capped", create=True, return_value=True):
+             unittest.mock.patch.object(eng, "_import_is_smb_capped", create=True, return_value=True), \
+             unittest.mock.patch.object(eng, "_api_supplier", create=True, return_value=None):
             return client.get("/api/blocks/settlement?start=" + start)
 
     def test_the_three_facts_with_their_sources(self):

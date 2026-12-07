@@ -239,3 +239,10 @@ features stay labelled Octopus.
   "Octopus Agile". The Home Mini is asked for on Octopus accounts only. Text meaning "your supplier" reads
   the supplier (`supplier_short` / `EMT.supplierShort`, from `web/server.py _supplier_for_page`); the Mini,
   the cap and Agile's rounding stay Octopus's (§5.8). A host not in the registry keeps the old behaviour.
+- **Every EDF half-hour read as another supplier's** (the tester's support file, 7 Dec, on b3: no
+  `octopus asks:` line, and no bill cached in a month). `settlement_state.other_supplier` (G1c) treated any
+  period not labelled Octopus as another supplier's, so on an EDF account, whose periods are labelled `edf`,
+  the one asker skipped every half-hour and the heatmap read each `no_agreement`. A label is now compared
+  with the supplier EMT signs in to (`engine._api_supplier`; Octopus with none), and the label check that
+  logs a period its agreements miss (`own_labelled_outside`, was `octopus_labelled_outside`) reads it too.
+  No stored data changes: the asker reaches back over the GoElectric agreements on its own pace.

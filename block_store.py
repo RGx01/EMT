@@ -4344,18 +4344,25 @@ class BlockStore:
             "FROM tariff_agreements WHERE account = ? AND superseded_at IS NULL "
             "ORDER BY direction DESC, valid_from", (account,))]
 
-    def octopus_labelled_outside(self, windows, meter_id: str = "electricity_main") -> dict:
-        """Main-meter half-hours with kWh in a config period labelled Octopus (or unlabelled) that no
-        window in `windows` [(from, to | None)] covers (G1 design §6: the label and the agreements
-        disagree). {n, first, last}."""
+    def own_labelled_outside(self, windows, account: str = "octopus",
+                             meter_id: str = "electricity_main") -> dict:
+        """Main-meter half-hours with kWh in a config period labelled with the account's supplier
+        (or unlabelled) that no window in `windows` [(from, to | None)] covers (G1 design §6: the
+        label and the agreements disagree). `account`: the registry key EMT signs in to (it was
+        Octopus alone until 7 Dec 2026, so an EDF account's periods were never checked). {n, first, last}."""
+        import suppliers as _sup
+        own = _sup.normalize(account) or "octopus"
+        ids = [r["id"] for r in self._conn.execute("SELECT id, supplier FROM config_periods")
+               if _sup.normalize(r["supplier"]) in ("", own)]
+        if not ids:
+            return {"n": 0, "first": None, "last": None}
         cond = " OR ".join("(b.block_start >= ? AND (? IS NULL OR b.block_start < ?))" for _ in windows)
         args = [x for vf, vt in windows for x in (vf, vt, vt)]
         r = self._conn.execute(
             "SELECT COUNT(*) AS n, MIN(b.block_start) AS first, MAX(b.block_start) AS last "
-            "FROM blocks b JOIN config_periods p ON p.id = b.config_period_id "
-            "WHERE b.meter_id = ? AND b.imp_kwh > 0 "
-            "  AND (p.supplier IS NULL OR p.supplier = '' OR lower(p.supplier) LIKE '%octopus%')"
-            + (" AND NOT (" + cond + ")" if windows else ""), [meter_id] + args).fetchone()
+            "FROM blocks b WHERE b.meter_id = ? AND b.imp_kwh > 0 "
+            "  AND b.config_period_id IN (" + ",".join("?" * len(ids)) + ")"
+            + (" AND NOT (" + cond + ")" if windows else ""), [meter_id] + ids + args).fetchone()
         return {"n": int(r["n"] or 0), "first": r["first"], "last": r["last"]}
 
     def replace_tariff_agreements(self, account: str, rows, fetched_at: str) -> dict:

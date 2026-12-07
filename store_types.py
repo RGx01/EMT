@@ -219,7 +219,7 @@ class ReadStore:
     list_historical_derivations = _BS.list_historical_derivations
     load_current_block = _BS.load_current_block
     measured_slots_missing = _BS.measured_slots_missing
-    octopus_labelled_outside = _BS.octopus_labelled_outside
+    own_labelled_outside = _BS.own_labelled_outside
     plan_csv_reconciliation = _BS.plan_csv_reconciliation
     plan_pre_import_sites = _BS.plan_pre_import_sites
     plan_region_reconciliation = _BS.plan_region_reconciliation

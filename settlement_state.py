@@ -72,11 +72,15 @@ def devices_exceed(f) -> bool:
     return settled and abs(dc) > abs(cost) + _EPS_GBP
 
 
-def other_supplier(supplier) -> bool:
-    """A config period labelled with a supplier that is not Octopus (G1 design §6): its half-hours
-    are not on an Octopus agreement, discovery or not. Unlabelled is not known: False."""
-    s = str(supplier or "").strip().lower()
-    return bool(s) and "octopus" not in s
+def other_supplier(supplier, account=None) -> bool:
+    """A config period labelled with a supplier that is not the account's (G1 design §6): its
+    half-hours are not on an agreement of the account's, discovery or not. Unlabelled is not known:
+    False. `account` is the registry key of the supplier EMT signs in to ('octopus', 'edf'); with
+    none, Octopus (7 Dec 2026, an EDF tester: every EDF half-hour read as another supplier's, so
+    none was asked for its bill and each showed `no_agreement`)."""
+    import suppliers as _sup
+    s = _sup.normalize(supplier)
+    return bool(s) and s != (_sup.normalize(account) or "octopus")
 
 
 def _published(f, src, bill_cost, published_rate_at):
@@ -116,7 +120,8 @@ def _clock(start, now):
 def classify(f: dict, *, smb: bool, now: datetime, held=frozenset(), kept=frozenset(),
              vat_at=None, kind_at=None, split_at=None, export_channel: bool = False,
              export_sensor: bool = True, export_agreement_at=None,
-             given_up=frozenset(), export_deleted=(), published_rate_at=None) -> dict:
+             given_up=frozenset(), export_deleted=(), published_rate_at=None,
+             account=None) -> dict:
     """One half-hour's {bill, export, split, flags}. `f` is a get_settlement_facts row. `smb` is
     the install's tariff (engine._import_is_smb_capped); `held` / `kept` are 4.5.23's wait map
     (engine.bill_split_held); `vat_at(start)` the VAT calendar; `kind_at(start)` the half-hour's
@@ -181,8 +186,8 @@ def classify(f: dict, *, smb: bool, now: datetime, held=frozenset(), kept=frozen
         bill = "none"
     elif f.get("rate_corrected") or f.get("rate_source") == "corrected":
         bill = "corrected"
-    elif src != "imported_csv" and (kind == "none" or other_supplier(f.get("supplier"))):
-        # not on an Octopus agreement (G1 design §6): another supplier's, or a gap between
+    elif src != "imported_csv" and (kind == "none" or other_supplier(f.get("supplier"), account)):
+        # not on an agreement of the account's (G1 design §6): another supplier's, or a gap between
         # agreements — never asked, priced at EMT's configured rate. CSV history keeps `imported`.
         bill = "no_agreement"
     elif _published(f, src, bill_cost, published_rate_at) is not None:

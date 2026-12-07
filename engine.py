@@ -8656,18 +8656,21 @@ async def _settle_spans_pass(max_days: int = 100000) -> int:
 
 
 def _log_label_mismatch() -> None:
-    """A config period labelled Octopus with half-hours no Octopus agreement covers (G1 design §6):
-    the agreement wins — they read `no_agreement` — and it is logged, at most daily (each discovery
-    answer stored). Never raises."""
+    """A config period labelled with the account's supplier with half-hours none of its agreements
+    covers (G1 design §6): the agreement wins — they read `no_agreement` — and it is logged, at most
+    daily (each discovery answer stored). Never raises."""
     try:
         wins = [(vf, vt) for _c, vf, vt in _agreement_windows("import") if vf]
         if not wins:
             return
-        r = _reader().octopus_labelled_outside(wins)
+        import suppliers as _sup
+        acct = _api_supplier() or "octopus"
+        r = _reader().own_labelled_outside(wins, acct)
         if r["n"]:
-            logger.warning("tariff agreements: %d half-hour(s) of a period labelled Octopus are on no "
-                           "Octopus agreement (%s to %s) — read as not on an agreement; check the "
-                           "period's supplier", r["n"], r["first"], r["last"])
+            name = "Octopus" if acct == "octopus" else _sup.label(acct)
+            logger.warning("tariff agreements: %d half-hour(s) of a period labelled %s are on no "
+                           "%s agreement (%s to %s) — read as not on an agreement; check the "
+                           "period's supplier", r["n"], name, name, r["first"], r["last"])
     except Exception as e:
         logger.debug("tariff agreements: label check skipped (%s)", e)
 
@@ -12274,9 +12277,10 @@ def ask_dry_run_status() -> dict:
     return dict(_ask_dry_run_state)
 
 def _ss_other_supplier(supplier) -> bool:
-    """settlement_state.other_supplier: a config period labelled with another supplier (G1 design §6)."""
+    """settlement_state.other_supplier: a config period labelled with a supplier other than the
+    account's (G1 design §6)."""
     import settlement_state as _ss
-    return _ss.other_supplier(supplier)
+    return _ss.other_supplier(supplier, _api_supplier())
 
 
 def _ask_queue(facts: list, store, mpan: str, now, considered: "dict | None" = None) -> dict:

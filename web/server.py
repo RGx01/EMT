@@ -5338,7 +5338,7 @@ def _settlement_states(store, utc_start, utc_end) -> dict:
         export_channel=_main_has_export(), export_sensor=_main_has_export_sensor(),
         export_agreement_at=_eng.export_agreement_at,
         given_up=given_up, export_deleted=_export_deleted(store),
-        published_rate_at=_eng.published_rate_at)
+        published_rate_at=_eng.published_rate_at, account=_eng._api_supplier())
 
 
 def _export_deleted(store) -> list:
