@@ -223,6 +223,94 @@ class TestClientRequests(unittest.TestCase):
         self.assertEqual(rows[0]["consumption"], 0.1)
         self.assertEqual(rows[1]["consumption"], 0.2)
 
+    # ── a long window, asked in pieces that fit on one page (8 Dec 2026) ──
+    # A supplier whose second page is unreliable: the EDF shape, a 53-day window's second page
+    # repeating half-hours from the first and leaving others out, scattered across it.
+    def _paging_supplier(self):
+        from datetime import datetime, timedelta
+
+        def z(dt):
+            return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def half_hours(lo, hi):          # REST includes the period_to half-hour
+            a = datetime.fromisoformat(lo.replace("Z", ""))
+            b = datetime.fromisoformat(hi.replace("Z", ""))
+            out = []
+            while a <= b:
+                out.append({"consumption": 0.25, "interval_start": z(a),
+                            "interval_end": z(a + timedelta(minutes=30))})
+                a += timedelta(minutes=30)
+            return out
+
+        asked = []
+        pending = {}
+
+        def route(url, params):
+            if "page2" in url:
+                return FakeResp(200, {"results": pending.pop("page2"), "next": None})
+            asked.append((params["period_from"], params["period_to"]))
+            rows = half_hours(params["period_from"], params["period_to"])
+            size = params["page_size"]
+            if len(rows) <= size:
+                return FakeResp(200, {"results": rows, "next": None})
+            first, rest = rows[:size], rows[size:]
+            # every 10th half-hour of the second page is swapped for a repeat from the first
+            pending["page2"] = [first[i] if i % 10 == 0 else r for i, r in enumerate(rest)]
+            return FakeResp(200, {"results": first,
+                                  "next": "https://api.edfgb-kraken.energy/page2"})
+        return route, asked, half_hours
+
+    def test_long_window_every_half_hour_once(self):
+        """Regression (8 Dec 2026): 22 Sep to 14 Nov is 2,517 half-hours over two pages; the
+        unreliable second page lost 102 of them. Asked in one-page pieces, none is lost or
+        repeated, and the rows stay in period order."""
+        route, asked, half_hours = self._paging_supplier()
+        c = self._client({"/v1/electricity-meter-points/": route, "page2": route})
+        lo, hi = "2026-09-22T23:00:00Z", "2026-11-14T09:00:00Z"
+        rows = run(c.get_consumption("2600000000001", "11111111",
+                                     period_from=lo, period_to=hi))
+        want = [r["interval_start"] for r in half_hours(lo, hi)]
+        got = [r["interval_start"] for r in rows]
+        self.assertEqual(len(want), 2517)
+        self.assertEqual(got, want)
+
+    def test_long_window_asks_fit_on_a_page(self):
+        """Each ask is at most 28 days, the next starting where the last ended."""
+        from datetime import datetime
+        route, asked, _ = self._paging_supplier()
+        c = self._client({"/v1/electricity-meter-points/": route, "page2": route})
+        run(c.get_consumption("2600000000001", "11111111",
+                              period_from="2026-09-22T23:00:00Z", period_to="2026-11-14T09:00:00Z"))
+        self.assertEqual(len(asked), 2)
+        self.assertEqual(asked[0][0], "2026-09-22T23:00:00Z")
+        self.assertEqual(asked[-1][1], "2026-11-14T09:00:00Z")
+        for (a, b), nxt in zip(asked, asked[1:] + [None]):
+            span = (datetime.fromisoformat(b[:-1]) - datetime.fromisoformat(a[:-1]))
+            self.assertLessEqual(span.days, 28)
+            if nxt:
+                self.assertEqual(nxt[0], b)
+
+    def test_short_window_one_ask(self):
+        """GUARD: a window inside the limit (a regular poll's 24 days) is asked once, as given."""
+        route, asked, half_hours = self._paging_supplier()
+        c = self._client({"/v1/electricity-meter-points/": route, "page2": route})
+        lo, hi = "2026-11-14T09:10:03Z", "2026-12-08T09:10:03Z"
+        rows = run(c.get_consumption("2600000000001", "11111111",
+                                     period_from=lo, period_to=hi))
+        self.assertEqual(asked, [(lo, hi)])
+        self.assertEqual(len(rows), len(half_hours(lo, hi)))
+
+    def test_newest_first_kept(self):
+        """order_by='-period' returns newest first across pieces, each half-hour once."""
+        route, asked, _ = self._paging_supplier()
+        c = self._client({"/v1/electricity-meter-points/": route, "page2": route})
+        rows = run(c.get_consumption("2600000000001", "11111111", order_by="-period",
+                                     period_from="2026-09-01T00:00:00Z",
+                                     period_to="2026-11-01T00:00:00Z"))
+        starts = [r["interval_start"] for r in rows]
+        self.assertEqual(starts, sorted(starts, reverse=True))
+        self.assertEqual(len(starts), len(set(starts)))
+
     def test_get_unit_rates(self):
         payload = {"results": [{"value_inc_vat": 24.5,
                                 "valid_from": "2026-05-01T00:00:00Z",

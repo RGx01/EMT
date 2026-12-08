@@ -29,7 +29,7 @@ import base64
 import logging
 import random
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import aiohttp
@@ -44,6 +44,10 @@ DEFAULT_BASE_URL = "https://api.oegb-kraken.energy"
 DEFAULT_GRAPHQL_URL = "https://api.oegb-kraken.energy/v1/graphql/"
 _DEFAULT_TIMEOUT = 30  # seconds per request
 _PAGE_SIZE = 1500      # consumption rows per page (API max is large; keep sane)
+# The longest consumption window asked at once: 28 days is 1,344 half-hours (1,346 across a clock
+# change, plus the period_to half-hour), inside one page. A longer window goes in pieces
+# (get_consumption): a second page is not to be trusted (EDF, 8 Dec 2026).
+_CONSUMPTION_CHUNK = timedelta(days=28)
 
 # GraphQL rate-limit error code (Kraken). Surfaced in the errors[] array of an
 # otherwise-200 response. Verified against Octopus GraphQL guides.
@@ -110,6 +114,39 @@ def _iso_naive_utc(s) -> Optional[str]:
     if dt.tzinfo is not None:
         dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
     return dt.replace(microsecond=0).isoformat()
+
+
+def _consumption_windows(period_from, period_to) -> list:
+    """get_consumption's asks: [(from, to)] as given, or — a bounded window longer than
+    _CONSUMPTION_CHUNK — consecutive pieces of at most that, each starting where the last ended.
+    An open or unreadable bound is asked as given."""
+    lo, hi = _iso_naive_utc(period_from), _iso_naive_utc(period_to)
+    if not (lo and hi):
+        return [(period_from, period_to)]
+    a, b = datetime.fromisoformat(lo), datetime.fromisoformat(hi)
+    if b - a <= _CONSUMPTION_CHUNK:
+        return [(period_from, period_to)]
+    out = []
+    while a < b:
+        nxt = min(a + _CONSUMPTION_CHUNK, b)
+        out.append((a.isoformat() + "Z", nxt.isoformat() + "Z"))
+        a = nxt
+    return out
+
+
+def _one_row_a_half_hour(rows, newest_first=False) -> list:
+    """Consumption rows with each half-hour once (the first row for it), in period order. A row
+    without a readable interval_start is kept, after the rest."""
+    seen, keyed, other = set(), [], []
+    for r in rows:
+        k = _iso_naive_utc(r.get("interval_start"))
+        if k is None:
+            other.append(r)
+        elif k not in seen:
+            seen.add(k)
+            keyed.append((k, r))
+    keyed.sort(key=lambda kr: kr[0], reverse=newest_first)
+    return [r for _, r in keyed] + other
 
 
 # SmartFlex device classification — the IOG-controllable charging devices whose
@@ -863,17 +900,29 @@ class KrakenAPIClient:
 
         order_by='period' returns earliest-first (what the ingester wants for
         sequential block writes).
+
+        A bounded window longer than _CONSUMPTION_CHUNK is asked in pieces that each fit on one
+        page, and the rows joined: one half-hour once, in order. EDF's second page of a 53-day
+        window repeated some half-hours and left out others, scattered across it (8 Dec 2026:
+        2,516 rows, 145 half-hours missing, each returned by a one-day ask), so no answer here
+        rests on a second page. REST includes the period_to half-hour, so the pieces' shared
+        boundary comes back twice and is kept once.
         """
         path = (f"/v1/electricity-meter-points/{mpan}"
                 f"/meters/{serial}/consumption/")
-        params: dict[str, Any] = {"order_by": order_by}
-        if period_from:
-            params["period_from"] = period_from
-        if period_to:
-            params["period_to"] = period_to
-        rows = await self._get_paginated(path, params)
-        logger.info("get_consumption: mpan=%s serial=%s → %d rows",
-                    _mask(mpan), _mask(serial), len(rows))
+        windows = _consumption_windows(period_from, period_to)
+        rows: list[dict] = []
+        for lo, hi in windows:
+            params: dict[str, Any] = {"order_by": order_by}
+            if lo:
+                params["period_from"] = lo
+            if hi:
+                params["period_to"] = hi
+            rows.extend(await self._get_paginated(path, params))
+        rows = _one_row_a_half_hour(rows, newest_first=order_by.startswith("-"))
+        logger.info("get_consumption: mpan=%s serial=%s → %d rows%s",
+                    _mask(mpan), _mask(serial), len(rows),
+                    " (%d asks)" % len(windows) if len(windows) > 1 else "")
         return rows
 
     async def get_unit_rates(

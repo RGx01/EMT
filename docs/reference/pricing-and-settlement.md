@@ -64,7 +64,9 @@ half-hour you corrected is skipped.
   local midnight (`_close_label_at_first_agreement`; a zero-length agreement is not the first), and
   the account's own half-hourly kWh is read once from its first agreement to where the poll reaches,
   that span re-settled (`_maybe_reread_since_agreement`, marked in `kraken_state`
-  `agreement_history_read`). Rates come from the stitched schedule of each agreement. The current tariff's own schedule
+  `agreement_history_read`). A half-hourly kWh window longer than 28 days is asked in pieces that each
+  fit on one page (`get_consumption`, `_CONSUMPTION_CHUNK`), each half-hour kept once: EDF's second page
+  repeated half-hours and left others out. Rates come from the stitched schedule of each agreement. The current tariff's own schedule
   (an account with one agreement, the standing charge, export) is fetched from a day before the earlier
   of the channel's first agreement and the first half-hour stored (`_rate_history_from`) — not from the
   product's launch, which on Agile is years of half-hours.
