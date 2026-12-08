@@ -2479,7 +2479,15 @@ function barNowX(chart, pd) {
   var xs = chart.scales.x, rows = pd.aggList || [], n = (pd.labels || []).length;
   if (!n || !xs) return null;
   var w = n > 1 ? xs.getPixelForValue(1) - xs.getPixelForValue(0) : xs.right - xs.left;
-  function at(i, f) { return xs.getPixelForValue(i) - w / 2 + f * w; }
+  // across the bar as drawn, not its whole slot: a bar is narrower than its slot, and 25% of a month's slot
+  // fell on the bar's left edge (8 Dec 2026, the user). The slot where no bar is drawn there.
+  function at(i, f) {
+    for (var k = 0; k < chart.data.datasets.length; k++) {
+      var meta = chart.getDatasetMeta(k), el = meta && meta.type === 'bar' && !meta.hidden && meta.data[i];
+      if (el && el.width > 0 && isFinite(el.x)) return el.x - el.width / 2 + f * el.width;
+    }
+    return xs.getPixelForValue(i) - w / 2 + f * w;
+  }
   if (pd.isHH) {
     var t = Date.now(), bm = (barBlockMinutes || 30) * 6e4;
     for (var i = 0; i < rows.length; i++) {
@@ -2488,7 +2496,8 @@ function barNowX(chart, pd) {
     }
     return null;
   }
-  var nl = EMT.nowLocal(), r = pd.bucketRanges || [], day = barDayNo(nl.ymd) + nl.min / 1440;
+  // a bar's whole period where its dates are clipped (Span's, to the span: its last month ends at now)
+  var nl = EMT.nowLocal(), r = pd.nowRanges || pd.bucketRanges || [], day = barDayNo(nl.ymd) + nl.min / 1440;
   for (var j = 0; j < r.length; j++) {
     if (!r[j] || !(r[j].from <= nl.ymd && nl.ymd < r[j].to)) continue;
     return at(j, (day - barDayNo(r[j].from)) / (barDayNo(r[j].to) - barDayNo(r[j].from)));
@@ -3023,12 +3032,16 @@ function barSpanData(sp) {
     out = {labels: months.map(function(m) { return BAR_ACC_MON[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4); }),
            aggList: months.map(function(m) { return barAggRows(function(r) { return inSpan(r) && barFlowYmd(r).slice(0, 7) === m; }); }),
            bucketRanges: months.map(function(m) { var f = m + '-01'; return clipRange(f, barAddMonth(f)); }),
+           // the whole month, for the now marker: the span's own end (now) clips December to 1–9 Dec, and
+           // 8 Dec read as nearly through it (8 Dec 2026)
+           nowRanges: months.map(function(m) { var f = m + '-01'; return {from: f, to: barAddMonth(f)}; }),
            keys: months};
   } else {
     var years = [...new Set(ymd.map(function(d) { return d.slice(0, 4); }))].sort();
     out = {labels: years.slice(),
            aggList: years.map(function(y) { return barAggRows(function(r) { return inSpan(r) && barFlowYmd(r).slice(0, 4) === y; }); }),
            bucketRanges: years.map(function(y) { return clipRange(y + '-01-01', (+y + 1) + '-01-01'); }),
+           nowRanges: years.map(function(y) { return {from: y + '-01-01', to: (+y + 1) + '-01-01'}; }),
            keys: years};
   }
   if (monthFirst) {
@@ -4226,7 +4239,7 @@ function barZoomRange(n, z) {
   return [i0, i1];
 }
 // The period's data with every per-bar list cut to the window. Pure.
-var BAR_ZOOM_LISTS = ['labels', 'aggList', 'bucketRanges', 'rawDates', 'keys', 'groups', 'majors', 'bucketYears'];
+var BAR_ZOOM_LISTS = ['labels', 'aggList', 'bucketRanges', 'nowRanges', 'rawDates', 'keys', 'groups', 'majors', 'bucketYears'];
 function barZoomSlice(pd, z) {
   if (!pd || !pd.labels || pd.isHH) return pd;
   var r = barZoomRange(pd.labels.length, z);
