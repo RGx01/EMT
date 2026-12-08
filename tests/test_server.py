@@ -605,6 +605,46 @@ class TestKrakenConfigLogin(unittest.TestCase):
         self._stub({"api_key": None, "account_number": None, "base_url": None}, refused=True)
         self.assertFalse(make_client().get("/api/kraken-config").get_json()["credentials_refused"])
 
+    # ── after a restore onto a fresh install: no credentials, the database names its supplier ──
+    def _restored(self, supplier):
+        store = _make_test_store()
+        if supplier:
+            store.set_meta("supplier", supplier)
+        self._stub({"api_key": None, "account_number": None, "base_url": None})
+        return make_client(store=store).get("/api/kraken-config").get_json()
+
+    def test_restored_edf_database_reconnects_to_edf_by_login(self):
+        """Regression (8 Dec 2026): a beta EDF backup restored onto 2026.12.3 holds no credentials,
+        and the reconnect form offered Octopus's API key. It names the database's supplier now."""
+        body = self._restored("edf")
+        self.assertFalse(body["configured"])
+        self.assertEqual(body["reconnect_supplier"], "edf")
+        self.assertEqual(body["reconnect_label"], "EDF")
+        self.assertTrue(body["reconnect_login"])
+
+    def test_restored_octopus_database_reconnects_by_key(self):
+        """GUARD: an Octopus database is offered the API key, as before."""
+        body = self._restored("octopus")
+        self.assertEqual(body["reconnect_supplier"], "octopus")
+        self.assertFalse(body["reconnect_login"])
+
+    def test_saved_credentials_name_the_reconnect(self):
+        """GUARD: saved credentials decide, whatever the database's stamp."""
+        store = _make_test_store()
+        store.set_meta("supplier", "octopus")
+        self._stub(self._login_env())
+        body = make_client(store=store).get("/api/kraken-config").get_json()
+        self.assertEqual(body["reconnect_supplier"], "edf")
+        self.assertTrue(body["reconnect_login"])
+
+    def test_reconnect_form_sends_the_supplier(self):
+        """The reconnect POST carries the supplier, so a login saved after a restore — with no
+        stored host to keep — is saved for EDF's host, not Octopus's."""
+        import pathlib
+        html = (pathlib.Path(server.__file__).parent / "templates" / "meter_config.html").read_text()
+        self.assertIn("supplier: RECONNECT_SUPPLIER", html)
+        self.assertIn("d.reconnect_login", html)
+
     def _post(self, env, payload):
         import server, engine
         self._stub(env)

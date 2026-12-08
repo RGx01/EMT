@@ -150,6 +150,10 @@ The bill wins over the prediction; where they disagree the detail panel notes it
   Intelligent, older than 6 hours, within Octopus's two years. Kinds: a bill, a split (an IOG-SMB
   breakdown, where the cached bill is cost-only and a completed dispatch drew — or the half-hour is an
   API import's, which has no dispatch to say), an imported half-hour's own (asked after everything else).
+  A half-hour with use is one with kWh on the meter **or a settled kWh**: a poll's settled kWh reaches
+  `imp_kwh` only at its PASS 2 re-run, seconds after the poll's own ask, so a half-hour the meter had
+  at 0 is asked in the same pass (`ask_candidate_facts`), and its answer is held against the settled
+  kWh (`get_imp_kwh`). The re-run then settles it from the cached bill.
 - Newest first, a page at a time (3 local days of costs, or 48 breakdown half-hours); it stops when
   under 25% of the API allowance is left. Runs with the hourly reconcile (on the 5-minute dispatch tick,
   at most once an hour), after an import, and at the end of every poll cycle — the 6-hourly one and the

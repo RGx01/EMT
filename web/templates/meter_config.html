@@ -986,10 +986,10 @@ function buildMainCards(meterId, meter) {
         ? '<div style="margin:-2px 0 12px;padding:10px 12px;border:1px solid #b45309;border-radius:6px;background:rgba(180,83,9,0.10);color:var(--fg);font-size:12px;line-height:1.5;">' +
             '⚠ <strong>API mode is set, but no API credentials are stored.</strong> ' +
             'This usually happens after restoring a backup onto a fresh install — your ' +
-            'stored key isn’t part of the backup. Import readings and settlement are ' +
-            '<strong>paused</strong> until you re-enter it.' +
+            'credentials aren’t part of the backup. Import readings and settlement are ' +
+            '<strong>paused</strong> until you enter them again.' +
             '<div style="margin-top:8px;">' +
-              '<button class="btn btn-primary btn-sm js-reconnect-octopus">Re-enter API key</button>' +
+              '<button class="btn btn-primary btn-sm js-reconnect-octopus">Reconnect to ' + esc(supLabel) + '</button>' +
             '</div>' +
           '</div>'
         : '') +
@@ -2200,7 +2200,8 @@ function openReconnectModal() {
       var prev = (d && (d.db_account || d.account_number)) || '';
       if (acct && !acct.value) acct.value = prev;
       if (note) note.style.display = prev ? 'block' : 'none';
-      reconnectShowLogin(!!(d && d.uses_login), d && d.supplier_label, d && d.email);
+      RECONNECT_SUPPLIER = (d && d.reconnect_supplier) || null;
+      reconnectShowLogin(!!(d && d.reconnect_login), d && d.reconnect_label, d && d.email);
     })
     .catch(function(){ /* leave account blank on failure */ });
   setTimeout(function(){ if (key) key.focus(); }, 60);
@@ -2208,6 +2209,7 @@ function openReconnectModal() {
 // EDF signs in with email and password, not an API key (EDF support design §3). The modal shows
 // the fields for how the stored credentials sign in.
 var RECONNECT_LOGIN = false;
+var RECONNECT_SUPPLIER = null;   // sent with the credentials, so they are saved for its host
 function reconnectShowLogin(login, label, email) {
   RECONNECT_LOGIN = !!login;
   document.getElementById('reconnect-key-group').style.display = login ? 'none' : '';
@@ -2239,8 +2241,8 @@ function executeReconnect() {
   fetch(apiUrl('/api/kraken-config'), {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(RECONNECT_LOGIN
-      ? { email: email, password: pass, account_number: acct || null }
-      : { api_key: key, account_number: acct || null })
+      ? { email: email, password: pass, account_number: acct || null, supplier: RECONNECT_SUPPLIER }
+      : { api_key: key, account_number: acct || null, supplier: RECONNECT_SUPPLIER })
   })
     .then(function(r){ return r.text().then(function(t){
       var j; try { j = t ? JSON.parse(t) : {}; } catch(e){ j = { error: 'Unexpected response (' + r.status + ')' }; }

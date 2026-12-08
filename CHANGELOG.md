@@ -5,6 +5,15 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2026.12.4] — 2026-12-08
+
+- **A restored EDF backup reconnects to EDF.** A backup holds no credentials, so after restoring one
+  onto a fresh install Settings asks for them again — but it offered Octopus's API key, even for an EDF
+  database. It now asks for your EDF email and password, and saves them for EDF.
+- **Half-hours your meter missed get their bills at once.** Where your meter read nothing for a
+  half-hour and your supplier's settled reading shows use, EMT waited for the next hourly pass to ask
+  what it cost, and the heatmap showed it red until then. It's asked in the same pass now.
+
 ## [2026.12.3] — 2026-12-08
 
 - **A long read of your supplier's half-hours misses none.** EDF's answer to a long read — the history
