@@ -39,14 +39,19 @@ def _js_fn(src, name):
 class TheBarsPosition(unittest.TestCase):
     """barNowX under node, on a stand-in category axis: bar i centred at 100 + 20 i, 20 px wide."""
 
-    def _x(self, pd, now_local=None, now_ms=None):
+    def _x(self, pd, now_local=None, now_ms=None, bar_w=None):
         src = "\n".join([
             "var EMT = {nowLocal: function () { return %s; }};" % json.dumps(now_local or {"ymd": "", "min": 0}),
             "var barBlockMinutes = 30;",
             "Date.now = function () { return %s; };" % json.dumps(now_ms or 0),
             _js_fn(CHARTS, "barDayNo"), _js_fn(CHARTS, "barNowX"),
-            "var chart = {scales: {x: {getPixelForValue: function (i) { return 100 + 20 * i; },"
-            " left: 90, right: 90 + 20 * %d}}};" % len(pd["labels"]),
+            "var chart = {data: {datasets: %s}, getDatasetMeta: function (k) { return this._meta[k]; }, _meta: %s,"
+            " scales: {x: {getPixelForValue: function (i) { return 100 + 20 * i; },"
+            " left: 90, right: 90 + 20 * %d}}};" % (json.dumps([{}] if bar_w else []),
+                                                   json.dumps([{"type": "bar", "data": [
+                                                       {"x": 100 + 20 * i, "width": bar_w}
+                                                       for i in range(len(pd["labels"]))]}] if bar_w else []),
+                                                   len(pd["labels"])),
             "console.log(JSON.stringify(barNowX(chart, %s)));" % json.dumps(pd)])
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
             f.write(src)
@@ -67,6 +72,32 @@ class TheBarsPosition(unittest.TestCase):
         # 8 Dec 18:00 in a 3 Dec – 3 Jan billing month: 5.75 of 31 days across the third bar (left edge 130)
         x = self._x(self.MONTHS, {"ymd": "2026-12-08", "min": 18 * 60})
         self.assertAlmostEqual(x, 130 + 20 * 5.75 / 31, places=6)
+
+    def test_a_spans_last_month_by_the_whole_month(self):
+        """Regression (8 Dec 2026, the user): Span clips its bars to the span, and a span to now ends December
+        on 9 Dec, so 8 Dec 18:00 read as 97% through it, past the bar. The whole month is the period."""
+        pd = {"labels": ["Nov", "Dec"], "aggList": [{}, {}],
+              "bucketRanges": [{"from": "2026-11-01", "to": "2026-12-01"},
+                               {"from": "2026-12-01", "to": "2026-12-09"}],
+              "nowRanges": [{"from": "2026-11-01", "to": "2026-12-01"},
+                            {"from": "2026-12-01", "to": "2027-01-01"}]}
+        x = self._x(pd, {"ymd": "2026-12-08", "min": 18 * 60})
+        self.assertAlmostEqual(x, 110 + 20 * 7.75 / 31, places=6)
+
+    def test_span_gives_its_months_and_years_whole(self):
+        f = _js_fn(CHARTS, "barSpanData")
+        self.assertIn("nowRanges: months.map(function(m) { var f = m + '-01'; return {from: f, to: barAddMonth(f)}; })", f)
+        self.assertIn("nowRanges: years.map(", f)
+        self.assertIn("'nowRanges'", CHARTS[CHARTS.index("var BAR_ZOOM_LISTS"):][:200])   # zoom slices it too
+
+    def test_across_the_bar_as_drawn(self):
+        """Regression (8 Dec 2026, the user): a bar is narrower than its slot — 10 px of 20 here — so the
+        fraction is of the bar: 8 Dec 18:00 in December sits 25% across the drawn bar, not on its left edge."""
+        pd = {"labels": ["Nov", "Dec"], "aggList": [{}, {}],
+              "bucketRanges": [{"from": "2026-11-01", "to": "2026-12-01"},
+                               {"from": "2026-12-01", "to": "2027-01-01"}]}
+        x = self._x(pd, {"ymd": "2026-12-08", "min": 18 * 60}, bar_w=10)
+        self.assertAlmostEqual(x, 120 - 5 + 10 * 7.75 / 31, places=6)
 
     def test_none_where_now_has_no_bar(self):
         self.assertIsNone(self._x(self.MONTHS, {"ymd": "2027-02-01", "min": 0}))
