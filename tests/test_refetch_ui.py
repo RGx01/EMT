@@ -111,6 +111,12 @@ class TheDialog(unittest.TestCase):
     def test_a_bill_not_re_settled_is_said(self):
         self.assertIn("stored but not re-settled", _fn("openRefetch"))
 
+    def test_a_bill_waiting_for_its_kwh_is_said_as_such(self):
+        """8 Dec 2026: such a bill was reported as not re-settled, and the tester applied again."""
+        body = _fn("openRefetch")
+        self.assertIn("settle in a few seconds", body)
+        self.assertIn("totals.after_kwh", body)
+
     def test_the_diff_shows_the_ev_share_only_where_it_moves(self):
         self.assertIn("var evMoved", _fn("diffTable"))
 
