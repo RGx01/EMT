@@ -156,6 +156,13 @@ last release's version.
    notes this repository's `[Unreleased]` section. A beta install's update notice reads EMT_beta's whole
    release list; a stable install asks this repository's `/latest`, never EMT_beta's.
 
+**EMT_beta always carries a beta version**, never a release's number, even when its code is exactly a
+release's (8 Dec 2026). To bring it in line after a release, merge this repository's `main` and make the
+next beta: after `2026.12.3`, `2026.12.4b1`, with a changelog heading of its own above the release's.
+A release number there reads as a release on the beta add-on. EMT_beta's clone also fetches this
+repository's tags, so a tag of the same name already exists locally and points at this repository's
+commit. Before tagging a beta, check `git tag -l` for its name.
+
 Its issues are off: beta reports come here, saying it is a beta.
 
 ## CodeQL
