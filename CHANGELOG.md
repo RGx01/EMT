@@ -5,6 +5,13 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **A re-fetch no longer reports a half-hour that's about to settle as a failure.** Where a re-fetch
+  brings both a half-hour's settled reading and its bill, the bill settles it a few seconds later, once
+  the reading is in. The re-fetch said the bill was stored but not re-settled, so it looked as if you
+  had to apply again. It now says they settle in a few seconds, and redraws them once they have.
+
 ## [2026.12.4] — 2026-12-08
 
 - **A restored EDF backup reconnects to EDF.** A backup holds no credentials, so after restoring one

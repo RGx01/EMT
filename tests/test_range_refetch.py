@@ -268,6 +268,22 @@ class TheApplyReportsHonestly(_Harness):
         done = self._apply(st["token"])["applied"]
         self.assertEqual((done["bill"], done["not_settled"]), (0, 1))
 
+    def test_a_bill_waiting_for_its_settled_kwh_is_not_a_refusal(self):
+        """Regression (8 Dec 2026): a half-hour on its meter's kWh, with no settled kWh, takes both
+        from the re-fetch. The bill is stored before the PASS 2 re-run carries the settled kWh in,
+        so the block refuses it for a few seconds — and the re-run settles it from that bill. The
+        apply counted it as not re-settled and warned, and a tester applied every day twice."""
+        self.st._conn.execute(
+            "INSERT INTO blocks (block_start, block_end, meter_id, config_period_id, imp_kwh, "
+            "imp_kwh_api, rate_source) VALUES (?,?,?,1,?,NULL,'schedule')",
+            (SLOT, "2026-09-01T02:30:00", "electricity_main", 1.0))
+        self.st._conn.commit()
+        st = self._preview(_Octopus(node=_node(KWH, 0.0)))
+        with self.assertLogs("engine", level="INFO") as cm:
+            done = self._apply(st["token"])["applied"]
+        self.assertEqual((done["kwh"], done["after_kwh"], done["not_settled"]), (1, 1, 0))
+        self.assertFalse([m for m in cm.output if m.startswith("WARNING") and "re-settle" in m])
+
     def test_the_route_checks_with_its_own_store(self):
         """The apply route's check must not touch the engine loop's connection."""
         self._block()

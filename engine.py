@@ -13137,7 +13137,8 @@ async def run_refetch_apply(token: str) -> dict:
     import job_coordinator as _jc
     global _refetch_preview
     st, p = _refetch_state, _refetch_preview
-    done = {"kwh": 0, "export": 0, "bill": 0, "held": 0, "not_settled": 0, "corrections": 0}
+    done = {"kwh": 0, "export": 0, "bill": 0, "held": 0, "not_settled": 0, "after_kwh": 0,
+            "corrections": 0}
     try:
         _jc.mark("range_refetch", status="running")
         st.update({"status": "running", "phase": "applying"})
@@ -13206,10 +13207,17 @@ def _refetch_write(p: dict, mpan: str, done: dict) -> None:
                 if corr:
                     done["corrections"] += 1
                     logger.info("range re-fetch: %s — the bill replaced the user's correction", s)
+            elif _APPLY_REFUSAL == _REFUSE_CAD_KWH and "kwh" in r and not r["kwh"].get("imported"):
+                # the settled kWh this apply wrote reaches the block at its PASS 2 re-run, seconds
+                # from now, and the re-run settles it from the bill just stored (8 Dec 2026: a
+                # tester read the old warning as a failure and applied every day twice)
+                done["after_kwh"] += 1
+                logger.info("range re-fetch: %s — the bill is stored; it settles when the settled "
+                            "kWh written with it is carried in, in a few seconds", s)
             else:
                 done["not_settled"] += 1
                 logger.warning("range re-fetch: %s — the bill is stored, the block did not "
-                               "re-settle from it", s)
+                               "re-settle from it: %s", s, _APPLY_REFUSAL or "refused")
     _save_changes(store, before[0], wait, lambda: _bill_split_wait(store), _bill_split_wait_save)
     _save_changes(store, before[1], bills, lambda: _bill_ask(store, mpan), _bill_ask_save)
     _save_changes(store, before[2], splits, lambda: _split_ask(store), _split_ask_save)

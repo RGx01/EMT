@@ -200,7 +200,11 @@ User-driven, on a selection (`run_refetch_preview`, then apply): fetches the spa
 memory (at most 31 days a time), lists only what differs, and on apply — after a `pre-refetch` backup —
 writes those half-hours through the asker's own path (`_store_bill` → `apply_measured_to_block`). A
 half-hour Octopus does not answer is left as it was: a re-fetch never clears a cost. It asks half-hours
-the asker has given up on, and on an Intelligent tariff replaces a correction.
+the asker has given up on, and on an Intelligent tariff replaces a correction. A half-hour whose
+settled kWh the apply writes takes its bill at its PASS 2 re-run, seconds later (the block refuses it
+until the kWh is carried in): the apply counts it apart (`after_kwh`), logs it at INFO, and the
+heatmap redraws the range 20 s on; only a bill the block refuses for any other reason is
+`not_settled`, warned with the reason.
 
 ## A CSV or PDF bill's cost
 

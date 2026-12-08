@@ -1268,7 +1268,7 @@ window.EMTHeatmap = (function () {
   function openRefetch(from, to, label) {
     state.dialogOpen = true; markSelection(from, to);
     var el = panelEl(), chunks = refetchChunks(from, to), i = 0,
-        totals = {kwh: 0, export: 0, bill: 0, held: 0, not_settled: 0, corrections: 0}, noBill = 0;
+        totals = {kwh: 0, export: 0, bill: 0, held: 0, not_settled: 0, after_kwh: 0, corrections: 0}, noBill = 0;
     function box(inner, buttons) {
       el.innerHTML = '<div class="hm-panel-box" role="dialog" aria-label="Re-fetch from ' + SUP + '">' +
         '<div class="hm-panel-head"><b>Re-fetch from ' + SUP + ' \u2014 ' + esc(label) +
@@ -1282,9 +1282,13 @@ window.EMTHeatmap = (function () {
       box('<p>' + msg + '</p><p class="hm-note2">Applied: ' + totals.kwh + ' kWh, ' + totals.export + ' export, ' +
           totals.bill + ' bill(s); held ' + totals.held + '.' +
           (totals.corrections ? ' ' + totals.corrections + ' of the bills replaced your correction.' : '') +
+          (totals.after_kwh ? ' ' + totals.after_kwh + ' more settle in a few seconds, once their settled kWh ' +
+           'is carried in \u2014 nothing to apply again.' : '') +
           (totals.not_settled ? ' <span class="hm-wait">' + totals.not_settled + ' bill(s) stored but not re-settled ' +
            '\u2014 see the log.</span>' : '') + '</p>', '<button class="hm-btn" data-close="1">Close</button>');
       if (totals.kwh || totals.export || totals.bill || totals.not_settled) reloadRange(from, to);
+      // the half-hours waiting for their kWh settle at their re-run: draw them again once it has run
+      if (totals.after_kwh) setTimeout(function () { reloadRange(from, to); }, 20000);
     }
     function next() {
       // "matches" only where Octopus answered for every half-hour asked (PR 5 on the Pi)
@@ -1329,7 +1333,7 @@ window.EMTHeatmap = (function () {
         return pollRefetch(function (ph) { var x = el.querySelector('.hm-phase'); if (x) x.textContent = ph; });
       }).then(function (s) {
         var a = s.applied || {};
-        ['kwh', 'export', 'bill', 'held', 'not_settled', 'corrections'].forEach(function (k) { totals[k] += a[k] || 0; });
+        ['kwh', 'export', 'bill', 'held', 'not_settled', 'after_kwh', 'corrections'].forEach(function (k) { totals[k] += a[k] || 0; });
         i++; next();
       }).catch(fail);
     }
