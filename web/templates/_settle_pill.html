@@ -166,7 +166,7 @@ function settleNoteWire(el) {
             // restore onto a fresh install; creds are not in the backup). NOT the
             // same as "no API" - this is a broken API config the user must fix.
             label = '⚠ API mode · credentials missing';
-            tip = 'This meter is in supplier-API/DCC mode, but no API credentials are stored — usually after restoring a backup onto a fresh install (credentials aren’t part of the backup). Import readings and settlement are paused. Re-enter your API key in Settings to resume.';
+            tip = 'This meter is in supplier-API/DCC mode, but no API credentials are stored — usually after restoring a backup onto a fresh install (credentials aren’t part of the backup). Import readings and settlement are paused. Reconnect in Settings to resume.';
             amber = true;
           } else if (!d.api_available) {
             // No supplier API — billing is on the local/CAD figure, never reconciled

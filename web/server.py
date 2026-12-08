@@ -214,6 +214,17 @@ def _api_supplier_key(env=None):
         return None
 
 
+def _db_supplier_key():
+    """The API supplier this database was connected to ('octopus', 'edf'), from its stamp; None
+    when it names none. Read through the thread's own read store."""
+    try:
+        import suppliers as _sup
+        k = _sup.normalize(store_access.store().get_meta("supplier"))
+        return k if k in _sup.API_CAPABLE else None
+    except Exception:
+        return None
+
+
 @app.context_processor
 def inject_globals():
     has_power_sensor = False
@@ -4581,10 +4592,17 @@ def api_kraken_config_get():
             "supplier": supplier,
             "supplier_label": _sup.label(supplier) if supplier else None,
             "uses_login": uses_login,
+            # The reconnect form's supplier: the credentials', else — none saved, as after a
+            # restore onto a fresh install (a backup holds none) — the one this database was
+            # connected to. Before, a restored EDF database was offered Octopus's key form.
+            "reconnect_supplier": supplier or _db_supplier_key(),
             "email": env.get("email") if uses_login else None,
             # The supplier refused the credentials (a login, or a key): the banner on every page.
             "credentials_refused": bool(configured and _refused is not None and _refused()),
         }
+        rs = out["reconnect_supplier"]
+        out["reconnect_label"] = _sup.label(rs) if rs else None
+        out["reconnect_login"] = uses_login or (not configured and _sup.auth(rs) == "login")
         # #357: if this DB is stamped to a different account than the credentials,
         # the API was NOT auto-activated — surface it so the UI can prompt an
         # explicit reconnect (credentials are kept, not dropped).
