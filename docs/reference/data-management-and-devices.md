@@ -334,7 +334,10 @@ are never in it: they live in their own files, which it does not read. A size es
   the live ones, `archived`, named "<name> (archived <day>)" — the page draws it only where the bars on show hold
   its yield above 0). The page draws an
   inverter's strings and its "rest of" — only in a period where it is above 0 — and tables each string, the rest
-  where shown, each inverter's total (with more than one inverter) and Total, the Site's; `day_fingerprints`, `history_token` and the change poll's token fold the table in,
+  where shown, each inverter's total (with more than one inverter) and Total, the Site's. A choice beside Export
+  (`bar-solar-by`, saved as `solarBy`, offered with strings or two inverters) draws it by strings (that), by
+  inverters (each inverter's total: its own sensor, else its strings) or as the Site total, one bar;
+  `day_fingerprints`, `history_token` and the change poll's token fold the table in,
   and `_config_token` the arrays and sensors (`solar_config_token`), so a reorder or a date redraws.
 - **Live Power** (`solar_yield.live_power_plan`, through `web/server.py` `_solar_plan`): an inverter's PV total
   is its own power sensor, else its strings' added up (`_build_soc_response` sums `pv_entities`). Linked to a

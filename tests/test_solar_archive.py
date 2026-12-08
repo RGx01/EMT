@@ -324,9 +324,10 @@ class TheChart(unittest.TestCase):
 
     def _segs(self, bars):
         src = "\n".join(["var BAR_SOLAR_SHADES = ['a','b','c','d']; var barSolarShown = %s;" % json.dumps(bars),
-                         "var barSolarArrays = %s;" % json.dumps(self.ARR)] +
-                        [_js_fn(CHARTS, n) for n in ("barSolarBy", "barSolarRestShown", "barSolarInverters",
-                                                     "barSolarSegments")])
+                         "var barSolarArrays = %s;" % json.dumps(self.ARR),
+                         "var document = {getElementById: function () { return null; }};"] +
+                        [_js_fn(CHARTS, n) for n in ("barSolarBy", "barSolarDetail", "barSolarRestShown",
+                                                     "barSolarInverters", "barSolarSegments")])
         src += "\nconsole.log(JSON.stringify(barSolarSegments().map(function(s) { return s.label; })));"
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
             f.write(src)

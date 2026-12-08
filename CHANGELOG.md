@@ -11,6 +11,10 @@ internal name for everything before the first public release and never appears i
   brings both a half-hour's settled reading and its bill, the bill settles it a few seconds later, once
   the reading is in. The re-fetch said the bill was stored but not re-settled, so it looked as if you
   had to apply again. It now says they settle in a few seconds, and redraws them once they have.
+- **Solar yield by strings, inverters or the whole Site.** Usage Stats' Solar yield view draws each
+  inverter's strings, and "rest of" it where they don't report. A new choice beside Export draws it by
+  **Inverters** instead — each inverter's total, from its own sensor or else its strings added up — or as
+  the **Site total**, one bar. It's offered where you have strings or more than one inverter, and kept.
 
 ## [2026.12.4] — 2026-12-08
 
