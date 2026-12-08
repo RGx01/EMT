@@ -2472,6 +2472,30 @@ function barEraMarks(chart, ranges, lanes) {
   });
   return out;
 }
+// The now marker's x on the bar chart (8 Dec 2026, the user): inside the bar now falls in, as far across it
+// as now is through its half-hour, day, month or year. HH: each row's own UTC start (`slot`), so a clock
+// change's day is right; the rest: the bar's local dates (`bucketRanges`), today's minutes as a fraction.
+function barNowX(chart, pd) {
+  var xs = chart.scales.x, rows = pd.aggList || [], n = (pd.labels || []).length;
+  if (!n || !xs) return null;
+  var w = n > 1 ? xs.getPixelForValue(1) - xs.getPixelForValue(0) : xs.right - xs.left;
+  function at(i, f) { return xs.getPixelForValue(i) - w / 2 + f * w; }
+  if (pd.isHH) {
+    var t = Date.now(), bm = (barBlockMinutes || 30) * 6e4;
+    for (var i = 0; i < rows.length; i++) {
+      var a = rows[i] && rows[i].slot ? Date.parse(rows[i].slot + 'Z') : NaN;
+      if (a <= t && t < a + bm) return at(i, (t - a) / bm);
+    }
+    return null;
+  }
+  var nl = EMT.nowLocal(), r = pd.bucketRanges || [], day = barDayNo(nl.ymd) + nl.min / 1440;
+  for (var j = 0; j < r.length; j++) {
+    if (!r[j] || !(r[j].from <= nl.ymd && nl.ymd < r[j].to)) continue;
+    return at(j, (day - barDayNo(r[j].from)) / (barDayNo(r[j].to) - barDayNo(r[j].from)));
+  }
+  return null;
+}
+
 function barErasPlugin(ranges, lanes) {
   return {
     id: 'emtEras',
@@ -4092,6 +4116,7 @@ function barRender() {
     // the eras first: a chip's hover wins over the tariff band's under it
     plugins: (showEras ? [barErasPlugin(pd.bucketRanges, tariffLanes)] : [])
                .concat(tariffLanes ? [barTariffPlugin(pd.bucketRanges, tariffLanes)] : [])
+               .concat([EMT.nowPlugin(function(ch) { return barNowX(ch, pd); })])
                .concat(pd.groups ? [barGroupSepPlugin(pd.groups, _majors)] : []),
     options: {
       responsive: true, maintainAspectRatio: false,
@@ -5041,7 +5066,13 @@ function barAccRender() {
     barAccCharts.push(new Chart(document.getElementById('bar-acc-c-' + i).getContext('2d'), {
       type: 'line',
       data: {datasets: datasets},
-      plugins: ov.tariffs || ov.eras.length || ov.dots.length ? [barAccOverlayPlugin(ov)] : [],
+      plugins: (ov.tariffs || ov.eras.length || ov.dots.length ? [barAccOverlayPlugin(ov)] : [])
+        .concat([EMT.nowPlugin(function(ch) {
+          var v = barAccNowValue(), xs = ch.scales.x;
+          // Lifetime's axis ends at now as it was drawn: a later half-hour's redraw holds it there, within a day
+          if (barAccMode === 'lifetime' && v > xs.max && v - xs.max < 864e5) v = xs.max;
+          return xs.getPixelForValue(v);
+        })]),
       options: {
         responsive: true, maintainAspectRatio: false, parsing: false, normalized: true,
         layout: {padding: {top: (ov.tariffs ? BAR_TARIFF_LANE + 4 : 0) + (barAccExportLane(ov) ? BAR_TARIFF_LANE + 2 : 0) +
@@ -5064,7 +5095,9 @@ function barAccRender() {
           x: barAccMode === 'lifetime'
             // the data's own span: Chart.js rounded it out (Apr 2022 to Jan 2027 for Jun 2023 to Oct 2026)
             ? {type: 'linear', grid: {display: false},
-               min: s.life.length ? s.life[0].x : undefined, max: s.life.length ? s.life[s.life.length - 1].x : undefined,
+               min: s.life.length ? s.life[0].x : undefined,
+               // to now where the data stops short of it (today's own row is still filling): the now marker
+               max: s.life.length ? Math.max(s.life[s.life.length - 1].x, barAccNowValue()) : undefined,
                ticks: {color: th.axisC, maxTicksLimit: 6, font: {size: 10},
                        callback: function(v) { var d = new Date(v); return BAR_ACC_MON[d.getUTCMonth()] + " '" + String(d.getUTCFullYear()).slice(2); }}}
             : {type: 'linear', min: 0, max: 365, grid: {display: false},
@@ -5080,6 +5113,20 @@ function barAccRender() {
   barAccBuildTable(kinds, all, yearsShown);
 }
 // A row a year: each measure's total, its change on the year before, and to the same day of the year
+// The now marker's x value on a running total (8 Dec 2026, the user): Lifetime, today's date (ms) and how far
+// through it; a year, the days since the current year's start (its anchor day), the same.
+function barAccNowValue() {
+  var nl = EMT.nowLocal(), y = +nl.ymd.slice(0, 4), m = +nl.ymd.slice(5, 7), d = +nl.ymd.slice(8, 10);
+  var ms = Date.UTC(y, m - 1, d) + nl.min * 6e4;
+  if (barAccMode === 'lifetime') return ms;
+  var yr = barAccYearOf({year: y, month: m, day: d});
+  return (ms - barAccStartMs(yr)) / 864e5;
+}
+// each half-hour, the now marker moves on: the charts draw again (their data waits for its own refresh)
+EMT.onHalfHour(function() {
+  if (barChartInstance) barChartInstance.draw();
+  (barAccCharts || []).forEach(function(c) { c.draw(); });
+});
 function barAccBuildTable(kinds, all, years) {
   var tbl = document.getElementById('bar-table');
   if (!tbl) return;

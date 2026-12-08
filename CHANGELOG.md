@@ -15,6 +15,9 @@ internal name for everything before the first public release and never appears i
   inverter's strings, and "rest of" it where they don't report. A new choice beside Export draws it by
   **Inverters** instead — each inverter's total, from its own sensor or else its strings added up — or as
   the **Site total**, one bar. It's offered where you have strings or more than one inverter, and kept.
+- **A "now" line on the charts over time.** Usage Stats' bars and running totals, the Billing tab's chart
+  for today and the Overview's today-against-yesterday lines mark where now falls: inside the current
+  half-hour, day, month or year bar, as far across it as now is through it. It moves on each half-hour.
 
 ## [2026.12.4] — 2026-12-08
 
