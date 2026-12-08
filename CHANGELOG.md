@@ -9,7 +9,8 @@ internal name for everything before the first public release and never appears i
 
 - **A long read of your supplier's half-hours misses none.** EDF's answer to a long read — the history
   read from your first EDF agreement — came back in two pages, and the second repeated some half-hours
-  and left others out, so a few stayed unsettled. EMT now asks four weeks at a time, each on one page.
+  and left others out, so a few stayed unsettled. EMT now asks four weeks at a time, each on one page,
+  and an answer that still repeats a half-hour is asked again a day at a time, with a warning in the log.
 - **A move to EDF reads EDF's own history.** Where your history came from v4 on Octopus and you've since
   moved to EDF, EMT reads EDF's half-hourly figures once, from your first EDF agreement, and settles the
   half-hours v4 could only estimate — they stayed red on Data Management, as EMT re-reads the last 30 days

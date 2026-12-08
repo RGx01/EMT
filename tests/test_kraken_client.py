@@ -311,6 +311,54 @@ class TestClientRequests(unittest.TestCase):
         self.assertEqual(starts, sorted(starts, reverse=True))
         self.assertEqual(len(starts), len(set(starts)))
 
+    # ── a supplier paging smaller than asked: the repeat guard (8 Dec 2026) ──
+    def _small_page_supplier(self, real_page=500):
+        """Pages at `real_page` whatever page_size says; every page after the first swaps every
+        10th row for a repeat of the page before's."""
+        route0, _, half_hours = self._paging_supplier()
+        asked, pending = [], []
+
+        def route(url, params):
+            if "pageN" in url:
+                return FakeResp(200, pending.pop(0))
+            asked.append((params["period_from"], params["period_to"]))
+            rows = half_hours(params["period_from"], params["period_to"])
+            pages = [rows[i:i + real_page] for i in range(0, len(rows), real_page)]
+            for n in range(1, len(pages)):
+                prev = pages[n - 1]
+                pages[n] = [prev[i] if i % 10 == 0 else r for i, r in enumerate(pages[n])]
+            for n, pg in enumerate(pages[1:], 1):
+                pending.append({"results": pg, "next": "https://api.edfgb-kraken.energy/pageN"
+                                if n < len(pages) - 1 else None})
+            return FakeResp(200, {"results": pages[0], "next": "https://api.edfgb-kraken.energy/pageN"
+                                  if len(pages) > 1 else None})
+        return route, asked, half_hours
+
+    def test_repeats_asked_again_by_day(self):
+        """Regression (8 Dec 2026): a supplier paging at 500 rows, not the 1,500 asked, loses
+        half-hours even inside a 28-day piece. The answer repeats half-hours, so the piece is asked
+        again a day at a time, and every half-hour comes back once."""
+        route, asked, half_hours = self._small_page_supplier()
+        c = self._client({"/v1/electricity-meter-points/": route, "pageN": route})
+        lo, hi = "2026-10-01T00:00:00Z", "2026-10-29T00:00:00Z"
+        with self.assertLogs("kraken_api_client", level="WARNING") as cm:
+            rows = run(c.get_consumption("2600000000001", "11111111",
+                                         period_from=lo, period_to=hi))
+        want = [r["interval_start"] for r in half_hours(lo, hi)]
+        self.assertEqual([r["interval_start"] for r in rows], want)
+        self.assertEqual(len(asked), 1 + 28)            # the piece, then its 28 days
+        self.assertTrue(any("a day at a time" in m for m in cm.output))
+
+    def test_sound_answer_no_extra_ask(self):
+        """GUARD: an answer with no repeated half-hour is not asked again."""
+        route, asked, half_hours = self._small_page_supplier(real_page=5000)
+        c = self._client({"/v1/electricity-meter-points/": route, "pageN": route})
+        lo, hi = "2026-10-01T00:00:00Z", "2026-10-29T00:00:00Z"
+        rows = run(c.get_consumption("2600000000001", "11111111",
+                                     period_from=lo, period_to=hi))
+        self.assertEqual(asked, [(lo, hi)])
+        self.assertEqual(len(rows), len(half_hours(lo, hi)))
+
     def test_get_unit_rates(self):
         payload = {"results": [{"value_inc_vat": 24.5,
                                 "valid_from": "2026-05-01T00:00:00Z",
