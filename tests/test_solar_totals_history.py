@@ -170,9 +170,11 @@ def _js_fn(src, name):
 class TheUsageStatsView(unittest.TestCase):
     """charts.html's segments and columns, run under node."""
 
-    def _run(self, arrays, bars):
+    def _run(self, arrays, bars, detail="strings"):
+        # the page's Strings / Inverters / Site total choice (8 Dec 2026), as the select would give it
         src = "\n".join(["var BAR_SOLAR_SHADES = ['a','b','c','d','e','f','g','h']; var barSolarShown = [];",
-                         "var barSolarArrays = %s;" % json.dumps(arrays)] +
+                         "var barSolarArrays = %s;" % json.dumps(arrays),
+                         "function barSolarDetail() { return %s; }" % json.dumps(detail)] +
                         [_js_fn(CHARTS, n) for n in ("barSolarBy", "barSolarRestShown", "barSolarInverters",
                                                      "barSolarSegments", "barSolarSegValue", "barSolarColumns")])
         src += """
@@ -216,7 +218,43 @@ console.log(JSON.stringify({segs: barSolarSegments().map(function(s) { return [s
         self.assertEqual(out["cols"], [["East", "2"], ["West", "3"], ["Inverter total", "1"], ["Garage", "4"]])
 
 
+    # ── the Strings / Inverters / Site total choice (8 Dec 2026, the user) ──
+    TWO = ONE + [{"id": 4, "name": "Garage", "parent": None, "combined": False, "measured": True}]
+    BAR = [{"solar_kwh": 9.0, "solar_by": {"1": 8.0, "2": 2.3, "3": 1.6, "u1": 4.1, "4": 1.0}}]
+
+    def test_inverters_draws_each_inverters_total(self):
+        """Each inverter's total (its own sensor, else its strings) — no strings, no "rest of"."""
+        out = self._run(self.TWO, self.BAR, "inverters")
+        self.assertEqual(out["segs"], [["Inverter", "1"], ["Garage", "4"]])
+        self.assertEqual(out["vals"], [[8.0, 1.0]])
+        self.assertEqual(out["cols"], [["Inverter", "1"], ["Garage", "4"]])
+
+    def test_site_total_draws_one_bar(self):
+        out = self._run(self.TWO, self.BAR, "total")
+        self.assertEqual(out["segs"], [["Solar yield", None]])
+        self.assertEqual(out["vals"], [[9.0]])
+        self.assertEqual(out["cols"], [])                    # the table's Total is the whole of it
+
+    def test_inverters_with_one_inverter_is_its_total(self):
+        out = self._run(self.ONE, [{"solar_kwh": 9.0, "solar_by": {"1": 9.0, "2": 2.0, "3": 1.5, "u1": 5.5}}],
+                        "inverters")
+        self.assertEqual(out["segs"], [["Solar yield", "1"]])
+        self.assertEqual(out["vals"], [[9.0]])
+        self.assertEqual(out["cols"], [])
+
+    def test_GUARD_strings_is_as_before(self):
+        out = self._run(self.TWO, self.BAR, "strings")
+        self.assertEqual(out["segs"], [["rest of Inverter", "u1"], ["East", "2"], ["West", "3"], ["Garage", "4"]])
+
+
 class ThePages(unittest.TestCase):
+
+    def test_the_choice_is_offered_and_kept(self):
+        """The select sits with the Solar yield view's toggles, is saved with the view, and is
+        offered only where it changes something (strings, or two inverters)."""
+        self.assertIn('id="bar-solar-by"', CHARTS)
+        self.assertIn("solarBy:     barSolarDetail()", CHARTS)
+        self.assertIn("vis('bar-solar-by', so && barSolarByOffered()", CHARTS)
 
     def test_the_table_ends_with_total(self):
         build = _js_fn(CHARTS, "barSolarBuildTable")

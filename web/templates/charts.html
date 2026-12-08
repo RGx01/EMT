@@ -721,6 +721,13 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
     </div>
     <div id="bar-sub-bar" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1 1 auto; min-width:0;"></div>
     <div id="bar-toggles" class="bar-toggles">
+      <select id="bar-solar-by" onchange="barSaveState(); barRender();" aria-label="Solar yield by" class="bar-solar-by"
+              title="Strings: each inverter's strings, and what they don't cover. Inverters: each inverter's total. Site total: all of it in one bar."
+              style="display:none; width:auto; flex:0 0 auto; font-size:12px; padding:2px 4px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:4px;">
+        <option value="strings">Strings</option>
+        <option value="inverters">Inverters</option>
+        <option value="total">Site total</option>
+      </select>
       <label id="bar-solar-exp-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"
              title="The grid export below the axis, beside what the panels made">
         <input type="checkbox" id="bar-solar-exp" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
@@ -1313,6 +1320,8 @@ function barPdfSettings() {
   var lbl = document.querySelector('#bar-sub-bar .bar-period-label');
   add(lbl ? 'Range' : 'Years', lbl ? lbl.textContent.trim()
       : Array.from(barActiveYears).sort().join(', '));
+  var _sby = document.getElementById('bar-solar-by');
+  if (shown(_sby) && _sby.selectedIndex >= 0) add('Solar', _sby.options[_sby.selectedIndex].text);
   var opts = [['bar-solar-exp-wrap', 'bar-solar-exp', 'Export'],
               ['bar-standing-wrap', 'bar-standing-cb', 'Standing charge'],
               ['bar-net-wrap', 'bar-net-cb', null], ['bar-run-wrap', 'bar-run-cb', 'Running total'],
@@ -1683,6 +1692,17 @@ var barSolarArrays = [];          // [{id, name, parent, combined, measured}] (t
 var BAR_SOLAR_COLOR = '#f5b301';
 function barSolar() { return barShow === 'solar'; }
 function barSolarExport() { var cb = document.getElementById('bar-solar-exp'); return !!(cb && cb.checked); }
+// How the Solar yield bars are broken down (8 Dec 2026, the user): 'strings' (each inverter's strings and its
+// "rest of", as before), 'inverters' (each inverter's total: its own sensor, else its strings added up), or
+// 'total' (the Site's, one bar). Offered only where it changes something: strings, or two inverters.
+function barSolarDetail() {
+  var el = document.getElementById('bar-solar-by'), v = el ? el.value : 'strings';
+  return v === 'inverters' || v === 'total' ? v : 'strings';
+}
+function barSolarByOffered() {
+  var arr = (barSolarArrays || []).filter(function(a) { return !a.archived; });
+  return arr.some(function(a) { return a.parent != null; }) || arr.filter(function(a) { return a.parent == null; }).length > 1;
+}
 
 var MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -1739,6 +1759,7 @@ function barSaveState() {
       accStanding: barAccIncStanding,
       span:        barSpanId,
       solarExp:    barSolarExport(),
+      solarBy:     barSolarDetail(),
     }));
   } catch(e) {}
 }
@@ -1799,6 +1820,8 @@ function barLoadState(availableYears) {
     if (st.show === 'solar' && barHasSolar) { barShow = 'solar'; barSolarPrevMetric = barMetric; barMetric = 'kwh'; }
     var _se = document.getElementById('bar-solar-exp');
     if (_se) _se.checked = st.solarExp === true;
+    var _sb = document.getElementById('bar-solar-by');
+    if (_sb) _sb.value = (st.solarBy === 'inverters' || st.solarBy === 'total') ? st.solarBy : 'strings';
     if (typeof st.accSeries === 'string') barAccSeries = st.accSeries;
     if (st.accMode === 'lifetime' || st.accMode === 'year') barAccMode = st.accMode;
     if (st.accView === 'line' || st.accView === 'spiral') barAccView = st.accView;
@@ -3407,6 +3430,7 @@ function barBrSyncUI() {
   var so = barSolar();
   vis('bar-net-wrap', !on && !fl && !so, 'flex');
   vis('bar-solar-exp-wrap', so, 'flex');
+  vis('bar-solar-by', so && barSolarByOffered(), '');
   vis('bar-metric-seg', !so, '');           // kWh only
   vis('bar-car-seg', !so && !!EMT.hasEvMeter, 'inline-flex');   // no car in the panels' yield
   vis('bar-sort-btn', !on && !fl);
@@ -3549,10 +3573,16 @@ function barSolarRestShown(id) {
   return (barSolarShown || []).some(function(a) { return (barSolarBy(a)['u' + id] || 0) > 0.0005; });
 }
 function barSolarSegments() {
-  var invs = barSolarInverters();
-  if (!invs.length || (invs.length === 1 && !invs[0].strings.length))
-    return [{key: invs.length ? String(invs[0].inv.id) : null, label: 'Solar yield', color: BAR_SOLAR_SHADES[0], site: true}];
+  var invs = barSolarInverters(), by = barSolarDetail();
+  if (!invs.length || (invs.length === 1 && (by !== 'strings' || !invs[0].strings.length)) || by === 'total')
+    return [{key: invs.length === 1 ? String(invs[0].inv.id) : null, label: 'Solar yield', color: BAR_SOLAR_SHADES[0], site: true}];
   var out = [], n = 0;
+  if (by === 'inverters') {
+    invs.forEach(function(g) {
+      out.push({key: String(g.inv.id), label: g.inv.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length]});
+    });
+    return out;
+  }
   invs.forEach(function(g) {
     var t = g.inv;
     if (!g.strings.length) { out.push({key: String(t.id), label: t.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length]}); return; }
@@ -3616,7 +3646,14 @@ function barSolarLegend(el, dot) {
 // (its own sensor where it holds the half-hour, else its strings added up); then Total, the Site's. With one
 // inverter its total is the Total, so it has no column of its own.
 function barSolarColumns() {
-  var invs = barSolarInverters(), cols = [], n = 0;
+  var invs = barSolarInverters(), cols = [], n = 0, by = barSolarDetail();
+  if (by === 'total') return cols;
+  if (by === 'inverters') {
+    if (invs.length > 1) invs.forEach(function(g) {
+      cols.push({key: String(g.inv.id), label: g.inv.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length]});
+    });
+    return cols;
+  }
   if (!(invs.length === 1 && !invs[0].strings.length)) invs.forEach(function(g) {
     g.strings.forEach(function(k) { cols.push({key: String(k.id), label: k.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length]}); });
     if (g.strings.length && g.inv.measured && barSolarRestShown(g.inv.id))
