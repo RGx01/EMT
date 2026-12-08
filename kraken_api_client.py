@@ -1548,8 +1548,10 @@ class KrakenAPIClient:
         midnight is not in the meter's kWh (20 and 22 Apr, charging across midnight, cost by the
         day) — perhaps a dispatch in force; the padded day's 23:30 start (above) may be the same
         fault. Noon is away from the night, and one night a window keeps a night Octopus cannot
-        price at all (1 Apr 2026, a charge across the 1 Apr rate change: no window costs it) from
-        taking its neighbours with it."""
+        price from taking its neighbours with it. 1 Apr 2026, a charge across the 1 Apr rate change,
+        was one such night until Octopus costed it: no window priced it through November; on 4 Dec
+        prod's daily ask got local 00:00-08:30, and on 7 Dec a re-fetch got all 23 half-hours by
+        the local day, at the same off-peak and standard rates."""
         from datetime import datetime as _dt, timedelta as _td
         try:
             from zoneinfo import ZoneInfo
