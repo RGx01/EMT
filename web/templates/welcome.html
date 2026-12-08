@@ -145,7 +145,7 @@ async function onRestoreFile(files) {
 function showFacts() {
   var f = _facts, n = Number(f.blocks || 0).toLocaleString();
   var from = f.kind === 'v4' ? 'the v4 add-on' : 'Energy Meter Tracker';
-  var who  = f.supplier === 'octopus' ? 'Octopus' :
+  var who  = f.supplier_label ? f.supplier_label :
              f.supplier === 'not-listed' ? 'local meter readings only' :
              f.supplier ? f.supplier : 'no supplier recorded';
   document.getElementById('restore-facts').innerHTML =

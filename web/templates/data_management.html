@@ -15,7 +15,7 @@
               aria-haspopup="menu" aria-expanded="false">🗂️ History ▾</button>
       <div id="dm-whole-menu" class="dm-menu" role="menu" style="display:none;">
         <div class="dm-menu-note">For a range, select it on the heatmap.</div>
-        {% if uses_api %}<button role="menuitem" onclick="dmWhole('api:whole_history', 'Import history from Octopus')">📥 Import history from Octopus</button>{% endif %}
+        {% if uses_api %}<button role="menuitem" onclick="dmWhole('api:whole_history', 'Import history from {{ supplier_short }}')">📥 Import history from {{ supplier_short }}</button>{% endif %}
         <button role="menuitem" onclick="dmWhole('csv:range', 'Import a CSV')">📄 Import a CSV</button>
         <button role="menuitem" onclick="dmWhole('csv:bills', 'Import PDF bills')">🧾 Import PDF bills</button>
         {% if uses_api %}<button role="menuitem" onclick="dmWhole('api:gaps', 'Recover every gap')">🩹 Recover every gap</button>{% endif %}
@@ -114,9 +114,9 @@
       </div>
       <div style="font-size:13px;margin:12px 0;line-height:1.6;">
         <input type="checkbox" id="ss-redact" checked> <span><b>Hide my meter and account details</b> —
-        your MPANs, meter serials, Octopus account number, postcode and site name become placeholders
-        (<code>MPAN-1</code>, <code>SITE-1</code> …), the same wherever they appear. Your Octopus API key
-        is never in the file. Your usage and costs for the span, device names and the log are, so anything
+        your MPANs, meter serials, supplier account number, postcode and site name become placeholders
+        (<code>MPAN-1</code>, <code>SITE-1</code> …), the same wherever they appear. Your API key, email and
+        password are never in the file. Your usage and costs for the span, device names and the log are, so anything
         attached to a GitHub issue can be downloaded by anyone.</span>
       </div>
       <div id="ss-estimate" style="font-size:12px;color:var(--muted);margin-bottom:14px;">Working out the size…</div>
@@ -1034,7 +1034,7 @@ document.addEventListener('DOMContentLoaded', function () {
   if (o === 'backups') openBackups();
   else if (o === 'support') openSupport();
   // Settings' offer of a new account's history (4 Nov 2026): the import, where there is an API
-  else if (o === 'import' && {{ uses_api|tojson }}) dmWhole('api:whole_history', 'Import history from Octopus');
+  else if (o === 'import' && {{ uses_api|tojson }}) dmWhole('api:whole_history', 'Import history from ' + EMT.supplierShort);
 });
 
 // A backup dropped anywhere on the page opens the restore — the drop row is in a modal now.

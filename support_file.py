@@ -17,6 +17,8 @@ they still match each other. Read from where the database keeps them (traced 21 
 staging copy): `measured_cost.mpan`; `meter_channels.mpan`, which holds `serial-MPAN`;
 `kraken_state.kraken_account_number`; `meters.postcode_prefix` and `carbon_intensity.postcode`
 (the outward code only). The Octopus API key is not in the database (`kraken_credentials.json`).
+Added by the caller and found in the summary's and log's entity ids (7 Dec 2026): discovery's
+serials and MPANs, and those a supplier integration's sensor names carry — a serial in either case.
 
 **Site names** (10 Nov 2026, the user: people often name the site after the house) become `SITE-1`,
 … — every billing period's `config_periods.site_name`, each home era's `site`, and the names the caller
@@ -41,9 +43,29 @@ ZIP_RATIO = 0.15
 LOG_RATIO = 0.12
 
 
-def identifiers(conn) -> dict:
-    """{identifier: placeholder} for what the database holds (see the module docstring), longest
-    first, so a serial-MPAN pair is replaced in its parts."""
+# A meter's serial and MPAN inside a supplier integration's entity id —
+# `sensor.<brand>_electricity_<serial>_<mpan>_current_rate` — lower-cased by Home Assistant. An install
+# whose database holds no serial still names it there (7 Dec 2026, an EDF tester's support file).
+_ENTITY_METER = re.compile(r"electricity_([0-9a-z]{5,14})_(\d{13})(?!\d)", re.I)
+
+
+def meters_in_text(*texts) -> dict:
+    """{"SERIAL": [...], "MPAN": [...]} named in entity ids in `texts`, each once, in order."""
+    out = {"SERIAL": [], "MPAN": []}
+    for t in texts:
+        for serial, mpan in _ENTITY_METER.findall(t or ""):
+            if serial.upper() not in (v.upper() for v in out["SERIAL"]):
+                out["SERIAL"].append(serial)
+            if mpan not in out["MPAN"]:
+                out["MPAN"].append(mpan)
+    return out
+
+
+def identifiers(conn, extra: dict = None) -> dict:
+    """{identifier: placeholder} for what the database holds (see the module docstring) and `extra`
+    ({"MPAN" | "SERIAL" | "ACCOUNT" | "POSTCODE": [values]}: discovery's meters, those named in entity
+    ids), longest first, so a serial-MPAN pair is replaced in its parts. `build` replaces a serial in
+    either case (`_with_cases`)."""
     found = {"MPAN": [], "SERIAL": [], "ACCOUNT": [], "POSTCODE": []}
 
     def add(kind, v):
@@ -80,10 +102,26 @@ def identifiers(conn) -> dict:
         add("POSTCODE", v)
     for (v,) in rows("SELECT DISTINCT postcode FROM carbon_intensity WHERE postcode IS NOT NULL"):
         add("POSTCODE", v)
+    for kind, vals in (extra or {}).items():
+        for v in vals or ():
+            if kind in found and isinstance(v, str) and not (
+                    kind == "SERIAL" and v.strip().upper() in (x.upper() for x in found[kind])):
+                add(kind, v)
     out = {}
     for kind, vals in found.items():
         for i, v in enumerate(vals, 1):
             out[v] = "%s-%d" % (kind, i)
+    return dict(sorted(out.items(), key=lambda kv: -len(kv[0])))
+
+
+def _with_cases(mapping: dict) -> dict:
+    """`mapping` with each serial's lower- and upper-case forms too (Home Assistant lower-cases one
+    in an entity id), longest first."""
+    out = dict(mapping or {})
+    for v, ph in (mapping or {}).items():
+        if ph.startswith("SERIAL-"):
+            for f in (v.lower(), v.upper()):
+                out.setdefault(f, ph)
     return dict(sorted(out.items(), key=lambda kv: -len(kv[0])))
 
 
@@ -229,13 +267,21 @@ def cut(src_path: str, dst_path: str, lo=None, hi=None, mapping=None, sites=None
 
 
 def build(src_db: str, out_zip: str, *, lo=None, hi=None, redact: bool = True,
-          log_text: str = "", summary: dict = None, work_dir: str = None, site_extra=()) -> dict:
+          log_text: str = "", summary: dict = None, work_dir: str = None, site_extra=(),
+          identifier_extra: dict = None) -> dict:
     """The support zip at `out_zip`. {bytes, kept, redacted} — `redacted` counts the
     identifiers and site names replaced, never names them. `site_extra`: site names the database
-    may not hold (the live config's, the Instance name)."""
+    may not hold (the live config's, the Instance name). `identifier_extra`: identifiers it may not
+    hold ({"SERIAL": [...], "MPAN": [...]}, discovery's meters); those named in the summary's and the
+    log's entity ids are added here."""
+    extra = {k: list(v or ()) for k, v in (identifier_extra or {}).items()}
+    named = meters_in_text(json.dumps(summary or {}, default=str), log_text or "") if redact else {}
+    for k, v in named.items():
+        extra.setdefault(k, []).extend(v)
     src = sqlite3.connect("file:%s?mode=ro" % os.path.abspath(src_db), uri=True)
     try:
-        mapping = identifiers(src) if redact else {}
+        found = identifiers(src, extra) if redact else {}
+        mapping = _with_cases(found)
         sites = site_names(src, site_extra) if redact else {}
     finally:
         src.close()
@@ -254,7 +300,7 @@ def build(src_db: str, out_zip: str, *, lo=None, hi=None, redact: bool = True,
     finally:
         if os.path.exists(tmp_db):
             os.remove(tmp_db)
-    return {"bytes": os.path.getsize(out_zip), "kept": kept, "redacted": len(mapping) + len(sites)}
+    return {"bytes": os.path.getsize(out_zip), "kept": kept, "redacted": len(found) + len(sites)}
 
 
 def _read(path, default=None):

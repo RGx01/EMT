@@ -39,6 +39,8 @@ from datetime import date, datetime, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+logger = logging.getLogger(__name__)
+
 # Octopus PDFs trip pypdf's "Ignoring wrong pointing object N 0 (offset 0)" warning
 # on nearly every object — benign (pypdf recovers and text extracts fine), but it
 # floods the add-on log. Quiet it to ERROR; a genuine read failure still surfaces.
@@ -319,7 +321,8 @@ def _tariff_name(summary: str, kind: str) -> Optional[str]:
     """Best-effort tariff name for import/export from the 'About Your Tariff' block."""
     if kind == "export":
         # The product line, e.g. "Outgoing Octopus 12M Fixed" — strip the trailing
-        # "(date - date)" period and any "export" header word.
+        # "(date - date)" period and any "export" header word. Another supplier's product line
+        # (EDF's) is found by the brand-free "Outgoing" below.
         m = re.search(r"Outgoing Octopus[^(\n]*", summary)
         if m:
             return m.group(0).strip()
@@ -439,7 +442,29 @@ def parse_bill(src, *, source_name: str = "") -> Bill:
     bill.reconciliation["days"] = day_recon
     bill.reconciliation["ok"] = (bill.reconciliation.get("ok", True)
                                  and all(x["ok"] for x in day_recon))
+    _log_read_report(pages, summary, bill)
     return bill
+
+
+def _log_read_report(pages: list, summary: str, bill: "Bill") -> None:
+    """One log line saying what the reader found on a bill, by part — counts and yes/no only, never a
+    figure, an MPAN, a name or an address (EDF support design §5.7). A tester whose bills cannot be
+    shared sends this line, and it says which part of the layout did not match."""
+    day_like = [i + 1 for i, t in enumerate(pages)
+                if _DATE_RE.search(t) and len(_ROW_RE.findall(t)) < 40
+                and _ROW_RE.findall(t)]
+    logger.info(
+        "bill reader: %d page(s); import MPAN %s, export MPAN %s, VAT rate %s, import tariff name %s, "
+        "export tariff name %s; %d import period(s), %d export period(s), %d half-hourly day page(s)%s",
+        len(pages),
+        "found" if bill.mpan_import else "NOT found",
+        "found" if bill.mpan_export else "none",
+        "found" if _VAT_RE.search(summary) else "NOT found",
+        "found" if bill.tariff_import else "NOT found",
+        "found" if bill.tariff_export else "none",
+        len(bill.import_periods), len(bill.export_periods), len(bill.hh_days),
+        ("; pages %s have a date and some half-hour rows but too few to read as a day"
+         % ",".join(str(n) for n in day_like)) if day_like else "")
 
 
 # ── CSV generation (Bill → per-channel CSV rows) ─────────────────────────────

@@ -119,7 +119,7 @@ class TheFace(unittest.TestCase):
             i = PAGE.index("function " + n + "(")
             return PAGE[i:PAGE.index("\n}\n", i) + 2]
         js = ("var _chargeCurrency = '£', _chargeCapDays = %s, _PEAK_WHY = {bump:'a bump charge', over_cap:'over the 6 hours'};\n"
-              "function _cesc(s){return String(s);}\n" % json.dumps(caps)) + "\n".join(fn(n) for n in names) + \
+              "function _cesc(s){return String(s);}\nvar EMT = {supplierShort: 'Octopus'};\n" % json.dumps(caps)) + "\n".join(fn(n) for n in names) + \
              "\nconsole.log(JSON.stringify(" + expr + "));"
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
             fh.write(js)

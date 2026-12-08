@@ -51,7 +51,7 @@
          (whole-history is an API-only capability) -->
     <button class="btn btn-secondary bf-scope-btn bf-task-csv" data-scope="gaps" style="display:none;" onclick="bfPickScope(this)">Fill gaps</button>
     <button class="btn btn-secondary bf-scope-btn bf-task-csv" data-scope="range" style="display:none;" onclick="bfPickScope(this)">Date range</button>
-    <button class="btn btn-secondary bf-scope-btn bf-task-csv" data-scope="bills" style="display:none;" onclick="bfPickScope(this)">🧾 From Octopus bills</button>
+    <button class="btn btn-secondary bf-scope-btn bf-task-csv" data-scope="bills" style="display:none;" onclick="bfPickScope(this)">🧾 From {{ 'EDF' if supplier_key == 'edf' else 'Octopus' }} bills</button>
   </div>
 
   <div id="bf-range-row" style="display:none;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;margin-bottom:12px;">
@@ -104,7 +104,7 @@
       <div id="site-plan-block" style="display:none;margin-bottom:12px;padding:10px;border:1px solid var(--border);border-radius:8px;">
         <div style="font-weight:600;margin-bottom:4px;">Confirm your sites</div>
         <div style="font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:8px;">
-          Your Octopus account shows more than one address across this history. Name each
+          Your account shows more than one address across this history. Name each
           <strong>past</strong> address so its data is filed under the right site and DNO region
           before the import runs. Your current site keeps its name (it's this instance's identity).
         </div>
@@ -160,9 +160,9 @@
 
 <!-- Step 2b — build a CSV from Octopus PDF bills (feeds the same review→apply flow) -->
 <div class="card" id="step-bills" style="display:none;">
-  <div style="font-weight:600;margin-bottom:4px;">Build a CSV from your Octopus bills</div>
+  <div style="font-weight:600;margin-bottom:4px;">Build a CSV from your {{ 'EDF' if supplier_key == 'edf' else 'Octopus' }} bills</div>
   <div style="font-size:13px;color:var(--muted);line-height:1.7;margin-bottom:12px;">
-    For history older than the API can reach, EMT can reconstruct it from your Octopus
+    For history older than the API can reach, EMT can reconstruct it from your {{ 'EDF' if supplier_key == 'edf' else 'Octopus' }}
     <strong>PDF bills</strong>. Select the bill PDFs on <em>your</em> computer — EMT reads them,
     builds an Import and Export CSV, and imports them. Intelligent Octopus half-hour pages are
     transcribed exactly; flat/older tariffs and export are reconstructed from the bill totals
@@ -706,13 +706,13 @@ document.addEventListener('DOMContentLoaded', bfOpenGapFromUrl);
 // 2026): ?task=api:whole_history | api:gaps | csv:range | csv:bills — the source, then the task,
 // as a click on each would. An unknown or unavailable one leaves the page as it opens.
 var _BF_TASK_INTRO = {
-  'api:whole_history': 'Fetches your history from Octopus, back as far as it holds, before your first ' +
+  'api:whole_history': 'Fetches your history from ' + EMT.supplierShort + ', back as far as it holds, before your first ' +
     'half-hour. You see the plan before anything is written. Imported half-hours have no per-device breakdown.',
-  'api:gaps': 'Every gap in your history, each filled from Octopus. Filling a gap also brings back ' +
+  'api:gaps': 'Every gap in your history, each filled from ' + EMT.supplierShort + '. Filling a gap also brings back ' +
     'half-hours you deleted.',
   'csv:range': 'Extends your history back from a CSV, from any supplier: choose how far back, download ' +
     'the pre-filled template, fill it in and upload it. Imported half-hours have no per-device breakdown.',
-  'csv:bills': 'Builds your history from Octopus PDF bills: choose the bills, check what they give, ' +
+  'csv:bills': 'Builds your history from {{ 'EDF' if supplier_key == 'edf' else 'Octopus' }} PDF bills: choose the bills, check what they give, ' +
     'then apply. Half-hours you already have are kept.'
 };
 function bfOpenTaskFromUrl() {
@@ -761,7 +761,7 @@ function _fmtWhen(iso){
 // then map the known codes, and only fall back to the raw value for something
 // genuinely unforeseen.
 var _BF_REASONS = {
-  no_api:      'Not connected to Octopus — add your API key in Settings first.',
+  no_api:      'Not connected to your supplier — connect in Settings first.',
   no_store:    'The data store is not ready yet — try again in a moment.',
   no_ha:       'Not connected to Home Assistant.',
   no_loop:     'The engine is still starting — try again in a moment.',
@@ -775,7 +775,7 @@ var _BF_REASONS = {
   migrating:   'A migration is running — try again once it completes.',
   unconfirmed: 'Tick the confirmation box first.',
   already_done: 'Already imported — nothing left to do.',
-  account_failed: 'Could not read your Octopus account.'
+  account_failed: 'Could not read your ' + EMT.supplierShort + ' account.'
 };
 function _bfReason(d){
   d = d || {};
@@ -802,7 +802,7 @@ function _readFile(id){
 // A channel's note from the plan, as a sentence: the server's `empty_window — …` key read aloud.
 function _planNote(note){
   var n = String(note || 'not available');
-  if(/^empty[_ ]window/i.test(n)) return 'nothing to fetch \u2014 already in EMT, or older than Octopus keeps';
+  if(/^empty[_ ]window/i.test(n)) return 'nothing to fetch \u2014 already in EMT, or older than ' + EMT.supplierShort + ' keeps';
   return n.charAt(0).toUpperCase() + n.slice(1);
 }
 function planApi(){
@@ -842,7 +842,7 @@ function planApi(){
       if(!fetchable){
         html += '<div style="margin-top:10px;padding:8px 10px;border-radius:6px;background:rgba(46,158,91,0.08);'
           + 'color:var(--success, #2e9e5b);font-size:13px;line-height:1.6;">\u2713 Nothing to import \u2014 your history '
-          + 'already covers everything Octopus holds' + (d.retention_floor ? ' (back to ' + _esc(d.retention_floor.substr(0,10)) + ')' : '')
+          + 'already covers everything ' + EMT.supplierShort + ' holds' + (d.retention_floor ? ' (back to ' + _esc(d.retention_floor.substr(0,10)) + ')' : '')
           + '. Anything older can only come from your bills, with Import a CSV.</div>';
         out.innerHTML = html;
         document.getElementById('api-apply-row').style.display = 'none';
@@ -1018,8 +1018,8 @@ function _renderApiStatus(d){
   // Half-hours Octopus gave no cost or band for (decided 23 Oct 2026, step 2 design §5 (c)): one
   // line, not a card — EMT asks Octopus for them, as it does for live history.
   if(d.no_band) html += '<div style="color:var(--muted);margin-top:4px;">' + d.no_band
-    + ' half-hour' + (d.no_band === 1 ? '' : 's') + ' came back from Octopus without a band '
-    + '\u2014 EMT is asking Octopus for ' + (d.no_band === 1 ? 'it' : 'them') + '.</div>';
+    + ' half-hour' + (d.no_band === 1 ? '' : 's') + ' came back from ' + EMT.supplierShort + ' without a band '
+    + '\u2014 EMT is asking ' + EMT.supplierShort + ' for ' + (d.no_band === 1 ? 'it' : 'them') + '.</div>';
   out.innerHTML = html;
   _apiButtons(status);
 }
@@ -1409,7 +1409,7 @@ function csvCostsNote(d){
   if(b) parts.push(b+' whose cost is neither of the day\u2019s rates');
   if(c) parts.push(c+' you corrected');
   return '<div style="color:var(--muted);margin-top:6px;">'
-    + (t ? t+' settled half-hour(s) Octopus had not costed took the CSV\u2019s cost; their kWh is unchanged.' : '')
+    + (t ? t+' settled half-hour(s) ' + EMT.supplierShort + ' had not costed took the CSV\u2019s cost; their kWh is unchanged.' : '')
     + (parts.length ? (t ? ' ' : '') + 'Not taken: ' + parts.join(', ') + '.' : '') + '</div>';
 }
 

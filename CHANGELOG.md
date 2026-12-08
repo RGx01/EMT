@@ -5,6 +5,64 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2026.12.3] — 2026-12-08
+
+- **A long read of your supplier's half-hours misses none.** EDF's answer to a long read — the history
+  read from your first EDF agreement — came back in two pages, and the second repeated some half-hours
+  and left others out, so a few stayed unsettled. EMT now asks four weeks at a time, each on one page,
+  and an answer that still repeats a half-hour is asked again a day at a time, with a warning in the log.
+- **A move to EDF reads EDF's own history.** Where your history came from v4 on Octopus and you've since
+  moved to EDF, EMT reads EDF's half-hourly figures once, from your first EDF agreement, and settles the
+  half-hours v4 could only estimate — they stayed red on Data Management, as EMT re-reads the last 30 days
+  only. The settings periods before that agreement are labelled Octopus, not EDF, so the daily warning that
+  thousands of EDF half-hours were on no EDF agreement stops.
+- **A charge's last half-hour keeps the car when Octopus's first answer drops it.** Octopus sometimes
+  first puts a dispatched half-hour wholly on the house, and corrects it days later. EMT waits for the
+  correction where it knows the car drew — but at the tail of a charge the dispatch's own figure could be
+  too small to count, and the first answer was kept. Now any half-hour Octopus records a completed dispatch
+  in waits for the car, with or without a charger meter.
+- **A support file hides your meter's serial number everywhere.** A supplier integration's sensors carry the
+  serial in their names, which EMT copies into the support file's settings. Where EMT's database didn't
+  hold the serial, it was left in full beside a hidden MPAN. It's hidden now, as are the meters EMT's
+  supplier connection knows.
+- **EDF's unpublished export rate no longer warns at every refresh.** EMT reads it from your account and
+  says so once. It warns only if your account gives no export rate either.
+
+- **EMT names your supplier.** Where a page means "your supplier" — the settlement pill, the banners, the
+  heatmap and its Re-fetch, Data Management, Settings' Disconnect and history offer, the EV Split switch — it
+  now says EDF on an EDF account, where it said Octopus. Octopus's own features (the Home Mini, the 6-hour
+  cap, Agile's rounding) keep Octopus's name. With no supplier API, the EV Split switch no longer promises
+  a supplier's split.
+- **Octopus Agile in your region, on any supplier.** Octopus publishes Agile's prices to anyone, so an EDF
+  account's Overview now shows them, as **Octopus Agile**, fetched from Octopus without your details. Before,
+  the card stayed empty and EMT asked EDF for Octopus's products several times a day.
+- **The Home Mini is looked for on Octopus accounts only.**
+- **EDF's bills are asked for.** EMT read every half-hour of an EDF account as another supplier's, so it
+  never asked EDF what a GoElectric half-hour cost, and the heatmap showed each one as not on an agreement.
+  It now reads them as your supplier's: the bills are asked for, back over your GoElectric agreement, and the
+  heatmap shows each half-hour waiting for or settled by its bill.
+
+- **EDF GoElectric is priced as an Intelligent tariff.** A smart-charge slot outside the overnight hours is
+  priced at the off-peak rate when your charger had one, as on Octopus's Intelligent Go, and EMT asks EDF
+  for what each half-hour cost so its bill settles it. Before, GoElectric was priced by the clock alone, so
+  a daytime slot stayed at the peak rate. Usage Stats names the tariff "EDF GoElectric".
+- **EDF's export is priced.** EDF doesn't publish its export tariff's rates as Octopus does, so EMT had no
+  export rate and said so at every refresh. It now reads the rate your EDF account states for your export
+  meter, and says once in the log that it did.
+- **A failed rate fetch keeps the last rates.** When Octopus answered the import's rates but not the
+  export's, EMT dropped the export rates it had while its log said it was keeping them. It keeps them now.
+- **EDF, in a limited way while it is tested.** EDF runs on the same platform as Octopus. Choose **EDF** in
+  the setup and sign in with the email and password you use on EDF's website: EDF changes its API keys
+  without warning and the new one can't be read back, so EMT doesn't use one, and never creates one (a new
+  key would cancel any other app's). The password is kept in a private file, never in EMT's backups or a
+  support file, and never shown again. EDF's IOG goes through the same rules as Octopus's; how EDF bills a
+  daytime dispatch is still to be confirmed. EDF's PDF bills are read as Octopus's, and where one doesn't
+  read, the log says which part of the layout didn't match, with no figures.
+- **A refused login or key says so on every page.** If your supplier refuses EMT's credentials — EDF after
+  a password change, or an Octopus key that was revoked — a banner says so and links to the form to enter
+  them again. A refused EDF login is never tried again until you do, so EMT can't lock your account. Your
+  meter keeps recording meanwhile, and settlement catches up once you're back in.
+
 ## [2026.12.2] — 2026-12-03
 
 - **Solar inverters and their strings.** Settings → Site → **Solar** now holds your panels as inverters: each

@@ -3,6 +3,48 @@
 *Reference — describes the code on `dev`. When this page and the code disagree, the code is right and
 this page is fixed.*
 
+## Signing in to the supplier
+
+Octopus and EDF both run Kraken, each on its own host (`suppliers.py`). Octopus signs in with an API
+key: REST takes it as the Basic username, GraphQL's token comes from `obtainKrakenToken {APIKey}`. EDF
+signs in with email and password, because it regenerates its API key and the new one cannot be read
+back: `obtainKrakenToken {email, password}` gives a token sent as `Authorization: JWT <token>` on REST
+and GraphQL alike, kept across restarts (`kraken_login_token.json`, for that login only).
+
+- The token is renewed before a call when it has under 2 minutes left, so it does not run out partway
+  through a reconcile. A token with no expiry in it is reused for 50 minutes.
+- A token refused before its expiry — a 401 on REST, `KT-CT-1124`/`KT-CT-1139` on GraphQL — is dropped;
+  EDF signs in once more and retries once. If the fresh login is refused, that is a refused login (below).
+  If it is accepted and the request is still refused, that call fails alone. Such unplanned sign-ins
+  happen at most once in 10 minutes.
+- **A refused login is never retried** — not by the hourly discovery retry, not by a restart: the
+  credentials file records it (`login_refused`) and the client makes no call. Retrying could lock the
+  customer's EDF account. Saving credentials again clears it.
+- A rate limit, the GraphQL cooldown, the edge block or a network failure on the login is not a refusal.
+- Either supplier's refused credentials show a banner on every page, with no Dismiss, linking to
+  Settings' reconnect form (`credentials_refused` on `GET /api/kraken-config`).
+- The credentials file (0600, `kraken_credentials.json`) holds the key, or the email and password. It is
+  not in EMT's backups or a support file; Home Assistant's own add-on backup copies the data folder,
+  so it is in those.
+
+EDF's settled data uses Octopus's older band labels (`OFF_PEAK`, `STANDARD_RATE`), which EMT already
+reads. EDF's GoElectric (`…GOELEC…`) is its Intelligent tariff and goes through the same rules as
+Octopus's IOG before the cap: `engine._is_intelligent_code` matches `IOG`, `INTELLI` or `GOELEC`, so a
+dispatch re-bands a half-hour and EDF's own cost is asked for and settles it. It is not IOG-SMB, so no
+6-hour cap. How EDF bills a daytime dispatch is still to be confirmed on the tester's account.
+
+EDF does not publish every product: its export (`EDF_EXPORT_SEG_12M_V2`) answers 404 on the products
+API. A 404 on a rate fetch (`kraken_rates.rate_not_published`) reads the rate the account states for that
+meter's agreements instead (`build_account_rate_schedule`, one GraphQL call: `electricityAgreements` →
+`tariff` → `StandardTariff.unitRate`), and logs once that it did, with no figure. Any other failed fetch
+keeps the last-known schedule.
+
+**Agile in your region** (the Overview's card, `agile_public.py`) is Octopus's public prices, for an account
+with any supplier: an Octopus account fetches them with its own client, another supplier's with a
+credential-free one on Octopus's host (`engine._agile_client`), and its card reads "Octopus Agile". The Home
+Mini is looked for on Octopus accounts only. Pages name the supplier where they mean "your supplier"
+(`supplier_short` in templates, `EMT.supplierShort` in scripts; "your supplier" with no API).
+
 ## One rule prices every half-hour
 
 `settle.settle(Facts)` prices a main-meter half-hour from its facts and reads no stored rate or cost.
@@ -14,7 +56,19 @@ half-hour you corrected is skipped.
   imported half-hour's own.
 - **The tariff kind** comes from the half-hour's own agreement (`tariff_kind_at`): *intelligent*,
   *published* or *none*. Published is one leg at the schedule's rate; none is `no_agreement`, priced at
-  the configured rate. Rates come from the stitched schedule of each agreement. The current tariff's own schedule
+  the configured rate. A config period labelled with a supplier other than the one EMT signs in to
+  (`settlement_state.other_supplier`; Octopus where there is no API) is `no_agreement` too, and never
+  asked: on an EDF account an EDF-labelled period is the account's own. Where the history was
+  recorded with another supplier (a v4 import's, Octopus), a period labelled with the account's
+  supplier before its first agreement takes that supplier's label, split at the agreement's start on a
+  local midnight (`_close_label_at_first_agreement`; a zero-length agreement is not the first), and
+  the account's own half-hourly kWh is read once from its first agreement to where the poll reaches,
+  that span re-settled (`_maybe_reread_since_agreement`, marked in `kraken_state`
+  `agreement_history_read`). A half-hourly kWh window longer than 28 days is asked in pieces that each
+  fit on one page (`get_consumption`, `_CONSUMPTION_CHUNK`), each half-hour kept once: EDF's second page
+  repeated half-hours and left others out. A piece whose answer still repeats a half-hour is asked
+  again a day at a time (`_CONSUMPTION_RETRY_CHUNK`), with a warning: a supplier paging smaller than
+  asked would lose rows inside a piece too. Rates come from the stitched schedule of each agreement. The current tariff's own schedule
   (an account with one agreement, the standing charge, export) is fetched from a day before the earlier
   of the channel's first agreement and the first half-hour stored (`_rate_history_from`) — not from the
   product's launch, which on Agile is years of half-hours.
@@ -107,8 +161,11 @@ The bill wins over the prediction; where they disagree the detail panel notes it
   starts at noon. Breakdowns are asked in runs of under 12 half-hours (`recover_device_breakdown`).
 - **Unanswered**: hourly for 2 days, then daily; given up 30 days after the first unanswered ask
   (`abandoned`, red hatched).
-- **Hold-back**: a breakdown with no EV where EMT's split has the car is held and asked again on the
-  same backoff; after 28 days EMT's split is kept.
+- **Hold-back**: a breakdown with no EV where the car is known to have drawn is held and asked again on the
+  same backoff; after 28 days EMT's split is kept. Known where a completed dispatch covers the half-hour,
+  whatever its figure (Octopus's own record; at a charge's tail it can be a few Wh), or where the largest of
+  EMT's split, a bill already cached and an EV meter's grid kWh under a completed dispatch (`emt_ev_at`) is
+  over 0.05 kWh — the minimum that keeps a charger register's tick from counting (#277).
 
 ## The Import bill's states (Data Management's heatmap)
 

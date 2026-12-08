@@ -86,7 +86,7 @@ class TheWiring(unittest.TestCase):
         self.assertIn("window.location.href = apiUrl('/data-management?open=import');", _fn("_historyOfferImport"))
         self.assertIn('id="history-offer-overlay"', CFG)
         self.assertIn("else if (o === 'import' && {{ uses_api|tojson }}) "
-                      "dmWhole('api:whole_history', 'Import history from Octopus');", DM)
+                      "dmWhole('api:whole_history', 'Import history from ' + EMT.supplierShort);", DM)
 
     def test_not_now_keeps_the_devices_rebuild_offer(self):
         self.assertIn("if (_historyOffer.reload) window.location.reload();", _fn("_historyOfferNotNow"))

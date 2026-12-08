@@ -728,8 +728,11 @@ async def build_rate_schedule(
                 two_rate = True          # a two-rate tariff whose code did not say so
             else:
                 _msg = str(e) or type(e).__name__   # timeouts can stringify empty
-                logger.warning("build_rate_schedule: fetch failed for %s/%s: %s",
-                               product_code, tariff_code, _msg)
+                # Raised, the caller logs it: the refresh reads an unpublished product's rate from
+                # the account and says so once, and warns on a real failure (7 Dec 2026, an EDF
+                # tester: EDF's export 404 warned at every refresh while its rate was found).
+                (logger.debug if raise_on_error else logger.warning)(
+                    "build_rate_schedule: fetch failed for %s/%s: %s", product_code, tariff_code, _msg)
                 if raise_on_error:
                     raise RateFetchError(
                         f"unit-rate fetch failed for {product_code}/{tariff_code}: {_msg}"
@@ -747,8 +750,9 @@ async def build_rate_schedule(
                 period_from=period_from, period_to=period_to)
         except Exception as e:
             _msg = str(e) or type(e).__name__
-            logger.warning("build_rate_schedule: day/night fetch failed for %s/%s: %s",
-                           product_code, tariff_code, _msg)
+            (logger.debug if raise_on_error else logger.warning)(
+                "build_rate_schedule: day/night fetch failed for %s/%s: %s",
+                product_code, tariff_code, _msg)
             if raise_on_error:
                 raise RateFetchError(
                     f"day/night rate fetch failed for {product_code}/{tariff_code}: {_msg}"
@@ -810,6 +814,39 @@ async def build_rate_schedule(
         None, _build_schedule_and_diag, records, product_code, tariff_code, vat)
     _flag_unreadable("unit rates", product_code, tariff_code, records, sched)
     return sched
+
+
+def rate_not_published(e) -> bool:
+    """A RateFetchError that is the supplier saying it does not publish the product (HTTP 404),
+    not a failed fetch: EDF's export product (EDF support design §8)."""
+    cause = getattr(e, "__cause__", None)
+    return getattr(cause, "status", None) == 404
+
+
+async def build_account_rate_schedule(client, mpan: str, tariff_code: str, *, vat,
+                                      product_code: str = "") -> RateSchedule:
+    """A schedule from the unit rates the account states for this meter's agreements, for a
+    product the supplier does not publish (EDF's export, 4 Dec 2026). One GraphQL call. Each
+    agreement with a rate gives one period, clipped to the agreement's window; an empty schedule
+    when the account gives none. Raises what the client raises."""
+    rows = await client.get_agreement_unit_rates()
+    records = []
+    for r in rows:
+        if mpan and r.get("mpan") and r["mpan"] != mpan:
+            continue
+        if r.get("unit_rate") is None or not r.get("valid_from"):
+            continue
+        if r.get("valid_to") and r["valid_to"] == r["valid_from"]:
+            continue                          # an empty window (#53)
+        rec = {"value_inc_vat": r["unit_rate"], "valid_from": r["valid_from"],
+               "valid_to": r.get("valid_to")}
+        if r.get("pre_vat_unit_rate") is not None:
+            rec["value_exc_vat"] = r["pre_vat_unit_rate"]
+        records.append(rec)
+    records.sort(key=lambda x: x["valid_from"])
+    if not records:
+        return RateSchedule([])
+    return _build_schedule_and_diag(records, product_code or "account", tariff_code, vat)
 
 
 async def build_ev_device_schedules(

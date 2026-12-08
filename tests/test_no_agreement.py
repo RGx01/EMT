@@ -116,13 +116,13 @@ class TheLabelCheck(D._Base):
         self.st._conn.execute("UPDATE config_periods SET supplier = 'Octopus Energy'")
         self._blk(PRE)
         self._blk(ON)
-        r = self.st.octopus_labelled_outside([("2025-01-01T00:00:00", None)])
+        r = self.st.own_labelled_outside([("2025-01-01T00:00:00", None)])
         self.assertEqual((r["n"], r["first"]), (1, PRE))
 
     def test_another_suppliers_label_is_not_a_mismatch(self):
         self.st._conn.execute("UPDATE config_periods SET supplier = 'British Gas'")
         self._blk(PRE)
-        self.assertEqual(self.st.octopus_labelled_outside([("2025-01-01T00:00:00", None)])["n"], 0)
+        self.assertEqual(self.st.own_labelled_outside([("2025-01-01T00:00:00", None)])["n"], 0)
 
 
 class TheHeatmap(unittest.TestCase):
@@ -132,7 +132,7 @@ class TheHeatmap(unittest.TestCase):
                                "web", "templates", "heatmap_module.html"), encoding="utf-8") as f:
             hm = f.read()
         self.assertIn("bill:  {none: 0, imported: 0, no_agreement: 0,", hm)
-        self.assertIn("no_agreement: 'not on an Octopus agreement", hm)
+        self.assertIn("no_agreement: 'not on an ' + SUP + ' agreement", hm)
         self.assertIn("corrected: C.blue, imported: C.grey, no_agreement: C.grey, none: C.grey};", hm)
 
 

@@ -68,7 +68,7 @@ function settleSay(el, text, ms) {
 function settleRetry(el) {
   if (settleNoteBusy) return;
   settleNoteBusy = true;
-  el.textContent = '\u23f3 Asking Octopus\u2026';
+  el.textContent = '\u23f3 Asking ' + EMT.supplierShort + '\u2026';
   fetch(apiUrl('/api/settlement/poll-now'), {method: 'POST'}).then(function(r) {
     return r.json().then(function(j) { return {ok: r.ok && j.ok, j: j}; });
   }).then(function(res) {
@@ -77,7 +77,7 @@ function settleRetry(el) {
     (function wait() {
       fetch(apiUrl('/api/settlement/poll-now')).then(function(r) { return r.json(); }).then(function(s) {
         if ((s.started === since || s.running) && Date.now() - t0 < 10 * 60000) { setTimeout(wait, 3000); return; }
-        settleSay(el, '\u2713 Octopus asked', 2500);
+        settleSay(el, '\u2713 ' + EMT.supplierShort + ' asked', 2500);
         if (typeof _refreshIfChanged === 'function') _refreshIfChanged(false);
       }).catch(function() { settleSay(el, '\u26a0 Retry status unavailable', 5000); });
     })();
@@ -133,11 +133,11 @@ function settleNoteWire(el) {
       var a = d.awaiting || {kwh: d.unsettled || 0, bill: 0, split: 0};
       return [
         {n: a.kwh || 0, what: 'kWh',
-         why: 'Octopus has not yet sent the settled meter reading for these half-hours.'},
+         why: EMT.supplierShort + ' has not yet sent the settled meter reading for these half-hours.'},
         {n: a.bill || 0, what: 'bill',
-         why: 'the settled reading is in; Octopus\u2019s cost for the half-hour is not yet.'},
+         why: 'the settled reading is in; ' + EMT.supplierShort + '\u2019s cost for the half-hour is not yet.'},
         {n: a.split || 0, what: 'split',
-         why: 'Octopus\u2019s bill has no EV share where EMT saw your car charge, so EMT keeps its own split and asks again (up to 28 days).'}
+         why: EMT.supplierShort + '\u2019s bill has no EV share where EMT saw your car charge, so EMT keeps its own split and asks again (up to 28 days).'}
       ].filter(function(x){ return x.n > 0; });
     }
     function loadSettleNote(){

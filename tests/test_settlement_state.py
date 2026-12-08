@@ -384,7 +384,8 @@ class TheSurfaces(unittest.TestCase):
              unittest.mock.patch.object(eng, "tariff_kind_at", create=True,
                                         return_value="intelligent"), \
              unittest.mock.patch.object(eng, "_import_is_smb_capped", create=True,
-                                        return_value=True):
+                                        return_value=True), \
+             unittest.mock.patch.object(eng, "_api_supplier", create=True, return_value=None):
             r = client.get("/api/energy?resolution=block&kind=month&year=2026&month=10"
                            "&include=settle")
         self.assertEqual(r.status_code, 200, r.get_data(as_text=True)[:200])

@@ -44,6 +44,7 @@ CONFIG_PATH        = f"{DATA_DIR}/meters_config.json"
 # API credentials are stored in their OWN file (not the DB, not config.yaml) so
 # they are never swept into the DB backups. Entered in-app, read at startup.
 KRAKEN_CREDS_PATH  = f"{DATA_DIR}/kraken_credentials.json"
+KRAKEN_TOKEN_PATH  = f"{DATA_DIR}/kraken_login_token.json"   # a login's token, kept across restarts
 # current_block.json removed in 2.1.0 — state stored in DB current_block table
 BLOCKS_PATH        = f"{DATA_DIR}/blocks.json"    # legacy pre-SQLite store; detected only to warn (no longer auto-migrated)
 BLOCKS_DB_PATH     = f"{DATA_DIR}/blocks.db"
@@ -377,16 +378,10 @@ from suppliers import API_CAPABLE as _API_CAPABLE_SUPPLIERS
 def normalize_supplier(supplier: str) -> str:
     """Normalise a stored/submitted supplier (possibly legacy free-text like
     'Octopus Energy', or empty for a v2 user) to a registry key. Empty → ''.
-    Any non-Octopus free-text collapses to 'not-listed' (the local-only
-    migration default), so legacy configs map cleanly onto the gating model."""
-    v = (supplier or "").strip().lower()
-    if not v:
-        return ""
-    if "octopus" in v:
-        return "octopus"
-    if v in _API_CAPABLE_SUPPLIERS or v == "not-listed":
-        return v
-    return "not-listed"
+    Free text naming no listed supplier collapses to 'not-listed' (the local-only
+    migration default). The rules are suppliers.normalize's."""
+    import suppliers as _sup
+    return _sup.normalize(supplier)
 
 
 def supplier_is_api_capable(supplier: str) -> bool:
@@ -6337,62 +6332,164 @@ def _read_kraken_creds_file() -> dict:
         return {}
 
 
-def save_kraken_credentials(api_key, account_number, base_url=None) -> None:
+def save_kraken_credentials(api_key, account_number, base_url=None, email=None,
+                            password=None) -> None:
     """Persist API credentials to their own file (0600), outside the DB so they
-    are never included in backups. Passing None/'' for api_key clears the file
-    (disconnect). Account/base_url are stored alongside."""
+    are never in EMT's backups. An API key (Octopus) or an email and password
+    (EDF — its key is regenerated and cannot be read back; EDF support design,
+    3 Dec 2026) — the two written only together. With neither, the file is
+    removed (disconnect). Account/base_url are stored alongside. Saving clears a
+    refused login: these are the new credentials it waits for."""
     import json as _json
     ensure_dir(DATA_DIR)
     key = (api_key or "").strip()
-    if not key:
-        # Disconnect: remove the file entirely.
-        try:
-            os.remove(KRAKEN_CREDS_PATH)
-        except FileNotFoundError:
-            pass
+    em = (email or "").strip()
+    pw = password or ""
+    login = bool(em and pw)
+    if not key and not login:
+        # Disconnect: remove the file entirely, and any kept login token.
+        for path in (KRAKEN_CREDS_PATH, KRAKEN_TOKEN_PATH):
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
         return
-    payload = {"api_key": key,
+    payload = {"api_key": None if login else key,
                "account_number": (account_number or "").strip() or None,
                "base_url": (base_url or "").strip() or None}
-    tmp = KRAKEN_CREDS_PATH + ".tmp"
-    with open(tmp, "w") as f:
+    if login:
+        payload["email"] = em
+        payload["password"] = pw
+    _write_private_json(KRAKEN_CREDS_PATH, payload)
+    try:
+        os.remove(KRAKEN_TOKEN_PATH)       # a token from other credentials is not theirs
+    except FileNotFoundError:
+        pass
+
+
+def _write_private_json(path, payload) -> None:
+    """Write `payload` as JSON to `path` through a temporary file, readable by the owner only."""
+    import json as _json
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
         _json.dump(payload, f)
     try:
         os.chmod(tmp, 0o600)
     except OSError:
         pass
-    os.replace(tmp, KRAKEN_CREDS_PATH)
+    os.replace(tmp, path)
+
+
+def mark_kraken_login_refused() -> None:
+    """The supplier refused the stored login: say so in the credentials file, so neither the hourly
+    discovery retry nor a restart signs in again (EDF support design §4 — a refused login retried
+    could lock the customer's account). Saving credentials clears it."""
+    creds = _read_kraken_creds_file()
+    if not creds or creds.get("login_refused"):
+        return
+    creds["login_refused"] = True
+    _write_private_json(KRAKEN_CREDS_PATH, creds)
+
+
+def kraken_login_refused() -> bool:
+    """True when the supplier refused the stored login, or the live client's credentials (either
+    kind) were refused — for the banner on every page."""
+    try:
+        if _read_kraken_creds_file().get("login_refused"):
+            return True
+        c = _kraken_client
+        return bool(c is not None and getattr(c, "auth_rejected", False))
+    except Exception:
+        return False
+
+
+class _KrakenTokenFile:
+    """The login token kept across restarts (KRAKEN_TOKEN_PATH, 0600), for the login it was issued
+    to: a token kept for another email or host is not used."""
+
+    def __init__(self, email, base_url):
+        self._who = "%s|%s" % ((email or "").lower(), (base_url or "").rstrip("/").lower())
+
+    def load(self):
+        try:
+            import json as _json
+            with open(KRAKEN_TOKEN_PATH) as f:
+                d = _json.load(f)
+        except (FileNotFoundError, ValueError, OSError):
+            return None
+        if not isinstance(d, dict) or d.get("for") != self._who:
+            return None
+        return d.get("token") or None
+
+    def save(self, token):
+        if not token:
+            try:
+                os.remove(KRAKEN_TOKEN_PATH)
+            except FileNotFoundError:
+                pass
+            return
+        ensure_dir(DATA_DIR)
+        _write_private_json(KRAKEN_TOKEN_PATH, {"for": self._who, "token": token})
+
+    def refused(self):
+        """The supplier refused this login: recorded, so nothing signs in again until it is saved
+        anew."""
+        mark_kraken_login_refused()
 
 
 def _kraken_env() -> dict:
     """Resolve Kraken credentials. Prefers the in-app credentials file
     (KRAKEN_CREDS_PATH); falls back to environment variables for backward
     compatibility (the 2.x add-on-config path). Normalises empties to None.
-    Returns {api_key, account_number, base_url}."""
+    Returns {api_key, account_number, base_url, email, password, login_refused}."""
     def _clean(v):
         v = (v or "").strip()
         return None if v in ("", "null", "None") else v
     creds = _read_kraken_creds_file()
-    if creds.get("api_key"):
+    if creds.get("api_key") or (creds.get("email") and creds.get("password")):
         return {
             "api_key": _clean(creds.get("api_key")),
             "account_number": _clean(creds.get("account_number")),
             "base_url": _clean(creds.get("base_url")),
+            "email": _clean(creds.get("email")),
+            "password": creds.get("password") or None,     # never stripped: it is the password
+            "login_refused": bool(creds.get("login_refused")),
         }
     return {
         "api_key": _clean(os.environ.get("KRAKEN_API_KEY")),
         "account_number": _clean(os.environ.get("KRAKEN_ACCOUNT_NUMBER")),
         "base_url": _clean(os.environ.get("KRAKEN_BASE_URL")),
+        "email": None, "password": None, "login_refused": False,
     }
 
 
+def _have_kraken_login(env) -> bool:
+    """Credentials to connect with: an API key, or an email and password."""
+    return bool(env.get("api_key") or (env.get("email") and env.get("password")))
+
+
 def has_kraken_credentials() -> bool:
-    """True if a Kraken API key is configured (creds file or env). Used to guard
-    against activating an API mode with no credentials (Change Setup cad→api)."""
+    """True if Kraken credentials are configured (creds file or env): an API key,
+    or an email and password. Used to guard against activating an API mode with
+    no credentials (Change Setup cad→api)."""
     try:
-        return bool(_kraken_env().get("api_key"))
+        return _have_kraken_login(_kraken_env())
     except Exception:
         return False
+
+
+def _kraken_host(env) -> str | None:
+    """The host to connect to: the one stored with the credentials, else the stamped supplier's.
+    None = the client's default (Octopus)."""
+    if env.get("base_url"):
+        return env["base_url"]
+    try:
+        import suppliers as _sup
+        sup = _store.get_meta("supplier") if _store is not None else None
+        return _sup.host(sup) if sup else None
+    except Exception:
+        return None
 
 
 async def connect_kraken_now() -> dict:
@@ -6402,7 +6499,7 @@ async def connect_kraken_now() -> dict:
       {ok, connected, account_number?, import_mpan?, export_mpan?, mini?, detail?}
     Never raises."""
     env = _kraken_env()
-    if not env["api_key"]:
+    if not _have_kraken_login(env):
         return {"ok": False, "connected": False, "detail": "no_api_key"}
     try:
         await _kraken_startup_discovery(force=True)
@@ -6594,8 +6691,14 @@ async def _kraken_startup_discovery(force: bool = False) -> None:
     """
     global _kraken_client, _kraken_discovery, _kraken_account_number, _kraken_discovered_at
     env = _kraken_env()
-    if not env["api_key"]:
+    if not _have_kraken_login(env):
         logger.info("kraken_discovery: no API key configured — API integration off")
+        return
+    if env.get("login_refused"):
+        # Design §4: a refused login is never tried again — not by this, the hourly retry or a
+        # restart — until the password is entered again (saving credentials clears it).
+        logger.info("kraken_discovery: the supplier refused the stored login — not signing in "
+                    "again until the password is entered again in Settings")
         return
     # API-activation gate: only auto-activate the supplier API when a mode has
     # been EXPLICITLY chosen (by the survey) AND that mode uses the API. A flat/
@@ -6615,8 +6718,13 @@ async def _kraken_startup_discovery(force: bool = False) -> None:
         return
     try:
         kwargs = {"account_number": env["account_number"]}
-        if env["base_url"]:
-            kwargs["base_url"] = env["base_url"]
+        host = _kraken_host(env)
+        if host:
+            kwargs["base_url"] = host
+        if env.get("email") and env.get("password"):
+            kwargs["email"] = env["email"]
+            kwargs["password"] = env["password"]
+            kwargs["token_store"] = _KrakenTokenFile(env["email"], host)
         # Close any previous client first — connect_kraken_now() re-runs this on
         # every in-app credential save, and leaking the old aiohttp session
         # ("Unclosed client session") accumulates connections.
@@ -6630,8 +6738,10 @@ async def _kraken_startup_discovery(force: bool = False) -> None:
         # test_connection first — clean credential check, never raises.
         conn = await _kraken_client.test_connection()
         if not conn.get("ok"):
-            logger.warning("kraken_discovery: connection check failed: %s",
-                           conn.get("detail"))
+            if getattr(_kraken_client, "login_refused", False):
+                mark_kraken_login_refused()
+            logger.warning("kraken_discovery: connection check failed: %s [host %s]",
+                           conn.get("detail"), _kraken_client.base_url)
             return
         acct = env["account_number"] or conn.get("account_number")
         # DB↔account stamp guard (#357). A DB is stamped with its Octopus account on
@@ -6846,8 +6956,9 @@ async def _maybe_retry_discovery(now: "float | None" = None) -> bool:
     global _discovery_retry_at
     t = time.monotonic() if now is None else now
     try:
+        _env = _kraken_env()
         if (_kraken_discovery or _kraken_account_mismatch or not mode_uses_api()
-                or not _kraken_env().get("api_key")):
+                or not _have_kraken_login(_env) or _env.get("login_refused")):
             return False
     except Exception:
         return False
@@ -6960,6 +7071,27 @@ def _start_agile_public_fetch() -> None:
     loop.create_task(_go())
 
 
+def _api_supplier():
+    """The registry key of the supplier the API client signs in to ('octopus', 'edf'), from its
+    host; None with no client."""
+    if _kraken_client is None:
+        return None
+    import suppliers as _sup
+    return _sup.supplier_for_host(getattr(_kraken_client, "base_url", None))
+
+
+def _agile_client():
+    """(client, owned) for Octopus's public Agile prices. An Octopus account's own client; for any
+    other supplier a credential-free client on Octopus's host, closed after the fetch (`owned`):
+    Octopus publishes Agile to anyone, and the account's client signs in to its own supplier's
+    host, which has no Agile (4 Dec 2026: an EDF account asked EDF for Octopus's products)."""
+    if _api_supplier() in ("octopus", None):     # None: a host not in the registry, as before
+        return _kraken_client, False
+    import suppliers as _sup
+    from kraken_api_client import KrakenAPIClient
+    return KrakenAPIClient(public=True, base_url=_sup.OCTOPUS_HOST), True
+
+
 async def _fetch_agile_public() -> dict:
     """BL-103: ask Octopus for Agile's prices in the account's region — the product list once a week,
     the prices from where the record ends (30 days back the first time) to the end of tomorrow — and
@@ -6968,7 +7100,9 @@ async def _fetch_agile_public() -> dict:
     import agile_public as _ap
     from zoneinfo import ZoneInfo
     rec = None
+    client, owned = None, False
     try:
+        client, owned = _agile_client()
         rec = dict(_reader().get_meta(_ap.META_KEY) or {})
         tz = ZoneInfo(_store.site_timezone() or "Europe/London")
         now = datetime.now(timezone.utc)
@@ -6980,7 +7114,7 @@ async def _fetch_agile_public() -> dict:
         rec["tries"] = {key: int((rec.get("tries") or {}).get(key, 0)) + 1}
         rec["region"] = region
         if _ap.products_due(rec, now_utc) or not all((rec.get(ch) or {}).get("product") for ch in _agile_public_channels()):
-            products = await _kraken_client.get_products()
+            products = await client.get_products()
             for ch in ("import", "export"):
                 p = _ap.pick_product(products, ch)
                 if p:
@@ -6999,7 +7133,7 @@ async def _fetch_agile_public() -> dict:
             frm = have or (now_utc - timedelta(days=_ap.COMPARE_DAYS + 1)).replace(minute=0, second=0, microsecond=0)
             if frm >= want:
                 continue
-            recs = await _kraken_client.get_unit_rates(
+            recs = await client.get_unit_rates(
                 c["product"], tc, period_from=frm.isoformat() + "Z", period_to=want.isoformat() + "Z")
             c["prices"] = _ap.merge(c.get("prices") or [], recs, now_utc)
             c["fetched"] = now_utc.isoformat()
@@ -7017,6 +7151,12 @@ async def _fetch_agile_public() -> dict:
         except Exception:
             pass
         return {}
+    finally:
+        if owned and client is not None:
+            try:
+                await client.close()
+            except Exception:
+                pass
 
 
 def _teardown_mini_if_no_api() -> bool:
@@ -7062,6 +7202,10 @@ async def _maybe_setup_mini() -> None:
     if not mode_uses_api():
         logger.info("mini_setup: mode is %s (no API) — Mini layer off",
                     get_data_source_mode())
+        return
+    if _api_supplier() not in ("octopus", None):
+        # The Home Mini is Octopus's device; another supplier's account is not asked for one.
+        logger.info("mini_setup: the supplier is not Octopus — Mini layer off")
         return
     try:
         device_id = await _kraken_client.get_device_id(_kraken_account_number)
@@ -8347,6 +8491,7 @@ def _store_agreements(acct: str, rows: list) -> "dict | None":
         logger.info("tariff agreements: stored — %d added, %d superseded, %d kept",
                     len(diff["added"]), len(diff["superseded"]), len(diff["kept"]))
     _load_stored_agreements()
+    _close_label_at_first_agreement()
     _log_label_mismatch()
     _forget_refused()
     if diff["added"] or diff["superseded"]:
@@ -8511,19 +8656,135 @@ async def _settle_spans_pass(max_days: int = 100000) -> int:
     return written
 
 
+def _first_agreement_start(channel: str = "import"):
+    """The start of the account's first agreement on `channel` (naive-UTC ISO), or None. A
+    zero-length agreement is not one: EDF lists sign-up blips that start and end at once (an EDF
+    tester's account, 7 Dec 2026: a Standard Variable on 1 July, months before the first real one)."""
+    starts = [vf for _c, vf, vt in _agreement_windows(channel) if vf and (vt is None or vt > vf)]
+    return min(starts) if starts else None
+
+
+def _history_supplier(own):
+    """The supplier the history was recorded with, where EMT knows it and it is not `own`: the v4
+    import's (v4 signed in to Octopus alone, so a v4 database is an Octopus one unless stamped
+    otherwise). None where it is not known, or is the account's own."""
+    try:
+        import suppliers as _sup
+        audit = _reader().get_meta("import_audit") or {}
+        s = _sup.normalize(((audit.get("source") or {}) if isinstance(audit, dict) else {}).get("supplier"))
+    except Exception:
+        return None
+    return s if s and s != own else None
+
+
+def _local_midnight(iso: str, tz_name: str) -> bool:
+    """True where naive-UTC `iso` is midnight in `tz_name`: where a config period may be split."""
+    try:
+        from zoneinfo import ZoneInfo
+        t = datetime.fromisoformat(iso).replace(tzinfo=timezone.utc).astimezone(ZoneInfo(tz_name or "UTC"))
+        return (t.hour, t.minute, t.second) == (0, 0, 0)
+    except Exception:
+        return False
+
+
+def _close_label_at_first_agreement() -> int:
+    """A history recorded with another supplier keeps that supplier's label before the account's
+    first agreement (the user, 8 Dec 2026: an EDF tester, on Octopus until 22 Sep 2026, had every
+    period labelled EDF back to 2024, and the label check warned daily). A period labelled with the
+    account's supplier that starts before the first agreement is relabelled with the history's
+    supplier — split at the agreement's start where it runs past it. Only where the history's
+    supplier is known (_history_supplier) and the split falls on a local midnight; otherwise the
+    label check still warns. Agreements already decide every half-hour's state, so no figure moves.
+    Returns the periods relabelled. Never raises."""
+    try:
+        import suppliers as _sup
+        acct = _api_supplier()
+        first = _first_agreement_start("import")
+        prev = _history_supplier(acct)
+        if not acct or not first or not prev:
+            return 0
+        done = 0
+        for p in _reader().config_period_labels():
+            if _sup.normalize(p["supplier"]) != acct or p["effective_from"] >= first:
+                continue
+            if p["effective_to"] is None or p["effective_to"] > first:
+                if not _local_midnight(first, p["timezone"]):
+                    continue
+                _store.split_config_period_at(p["id"], first, change_reason="Supplier changed")
+            _store.set_config_period_supplier(p["id"], prev)
+            done += 1
+            logger.info("tariff agreements: the period from %s labelled %s before the first %s "
+                        "agreement (%s)", p["effective_from"], _sup.label(prev) or prev,
+                        _sup.label(acct) or acct, first)
+        return done
+    except Exception as e:
+        logger.warning("tariff agreements: the label before the first agreement not set (%s)", e)
+        return 0
+
+
+# kraken_state: "<supplier>|<first agreement start>" once the history inside that account's
+# agreements has been read from it (_maybe_reread_since_agreement)
+_AGREEMENT_REREAD_KEY = "agreement_history_read"
+
+
+async def _maybe_reread_since_agreement(ingester) -> "dict | None":
+    """Once per account: read the supplier's own half-hourly kWh from its first agreement to where
+    the poll reaches (the user, 8 Dec 2026). A history recorded with another supplier (a v4
+    import, v4 signed in to Octopus) holds that supplier's figures, or none: an EDF tester's v4,
+    signed in to Octopus after the switch, settled 132 half-hours from 2 Oct to 4 Nov 2026 from
+    the meter's own reading, and the daily sweep reaches back 30 days only, so they stayed red.
+    The window is re-read through the poll (cursor untouched), its devices rebuilt, and the span
+    queued to re-settle; the bills for what settles are then asked as any other. Only where the
+    history's supplier is known and is not the account's. The summary, or None."""
+    try:
+        acct = _api_supplier()
+        first = _first_agreement_start("import")
+        if not acct or not first or not _history_supplier(acct):
+            return None
+        mark = "%s|%s" % (acct, first)
+        if _reader().get_kraken_state(_AGREEMENT_REREAD_KEY) == mark:
+            return None
+        oldest, _last = _reader().block_span("electricity_main")
+        reach = (datetime.utcnow() - timedelta(days=max(1, int(ingester.backfill_days or 0)))
+                 ).replace(microsecond=0).isoformat()
+        lo = max(first, oldest) if oldest else None
+        if lo is None or lo >= reach:
+            _store.set_kraken_state(_AGREEMENT_REREAD_KEY, mark)
+            return None
+        summary = await ingester.poll(window=(lo + "Z", reach + "Z"), advance_cursor=False)
+        if summary.get("errors"):
+            logger.warning("tariff agreements: reading %s's history from %s failed (asked again "
+                           "next cycle): %s", acct, lo, summary["errors"][0])
+            return summary
+        await rebuild_devices_after_backfill(summary)
+        _queue_settle_spans([[lo, reach]], why="tariff agreements: %s's own history read" % acct)
+        _store.set_kraken_state(_AGREEMENT_REREAD_KEY, mark)
+        logger.info("tariff agreements: %s's history read from its first agreement — %s to %s, "
+                    "%d import and %d export half-hour(s)", acct, lo, reach,
+                    summary.get("stored", 0), summary.get("export_stored", 0))
+        return summary
+    except Exception as e:
+        logger.warning("tariff agreements: reading the history since the first agreement "
+                       "skipped (%s)", e)
+        return None
+
+
 def _log_label_mismatch() -> None:
-    """A config period labelled Octopus with half-hours no Octopus agreement covers (G1 design §6):
-    the agreement wins — they read `no_agreement` — and it is logged, at most daily (each discovery
-    answer stored). Never raises."""
+    """A config period labelled with the account's supplier with half-hours none of its agreements
+    covers (G1 design §6): the agreement wins — they read `no_agreement` — and it is logged, at most
+    daily (each discovery answer stored). Never raises."""
     try:
         wins = [(vf, vt) for _c, vf, vt in _agreement_windows("import") if vf]
         if not wins:
             return
-        r = _reader().octopus_labelled_outside(wins)
+        import suppliers as _sup
+        acct = _api_supplier() or "octopus"
+        r = _reader().own_labelled_outside(wins, acct)
         if r["n"]:
-            logger.warning("tariff agreements: %d half-hour(s) of a period labelled Octopus are on no "
-                           "Octopus agreement (%s to %s) — read as not on an agreement; check the "
-                           "period's supplier", r["n"], r["first"], r["last"])
+            name = "Octopus" if acct == "octopus" else _sup.label(acct)
+            logger.warning("tariff agreements: %d half-hour(s) of a period labelled %s are on no "
+                           "%s agreement (%s to %s) — read as not on an agreement; check the "
+                           "period's supplier", r["n"], name, name, r["first"], r["last"])
     except Exception as e:
         logger.debug("tariff agreements: label check skipped (%s)", e)
 
@@ -8588,9 +8849,20 @@ def _agreement_era(channel: str, start: str):
     return None
 
 
+# Tariffs whose product the supplier does not publish, logged once each (_refresh_kraken_rate_schedules).
+_UNPUBLISHED_LOGGED: set = set()
+
+
+# EDF's GoElectric is its Intelligent tariff: smart-charge slots re-band a half-hour, as on Octopus's
+# IOG before the 6-hour cap (the user, 4 Dec 2026, from an EDF tester's account:
+# `E-1R-EDF_EV_FIX_GOELEC_18M_HH-N`). Not IOG-SMB, so no cap.
+_INTELLIGENT_MARKS = ("IOG", "INTELLI", "GOELEC")
+
+
 def _is_intelligent_code(code) -> bool:
+    """An Intelligent tariff: a dispatch can re-band a half-hour, so only the supplier's cost is final."""
     _tu = (code or "").upper()
-    return "IOG" in _tu or "INTELLI" in _tu
+    return any(m in _tu for m in _INTELLIGENT_MARKS)
 
 
 def export_agreement_at(start: str):
@@ -10030,8 +10302,9 @@ async def _refresh_kraken_rate_schedules() -> None:
     if _kraken_client is None or not _kraken_discovery:
         return
     try:
-        from kraken_rates import (build_rate_schedule,
-                                  build_standing_charge_schedule, RateFetchError)
+        from kraken_rates import (build_rate_schedule, build_account_rate_schedule,
+                                  build_standing_charge_schedule, RateFetchError,
+                                  rate_not_published)
     except Exception as e:
         logger.warning("_refresh_kraken_rate_schedules: import failed: %s", e)
         return
@@ -10047,9 +10320,26 @@ async def _refresh_kraken_rate_schedules() -> None:
         if not product or not tariff:
             continue
         try:
-            sched = await build_rate_schedule(
-                _kraken_client, product, tariff, vat=_vat_context(ch),
-                period_from=_rate_history_from(ch), raise_on_error=True)
+            try:
+                sched = await build_rate_schedule(
+                    _kraken_client, product, tariff, vat=_vat_context(ch),
+                    period_from=_rate_history_from(ch), raise_on_error=True)
+            except RateFetchError as e:
+                if not rate_not_published(e):
+                    raise
+                # The supplier does not publish this product (EDF's export, 4 Dec 2026): the
+                # rate as the account states it.
+                sched = await build_account_rate_schedule(
+                    _kraken_client, info.get("mpan"), tariff, vat=_vat_context(ch),
+                    product_code=product)
+                if tariff not in _UNPUBLISHED_LOGGED:
+                    _UNPUBLISHED_LOGGED.add(tariff)
+                    # once; a warning where the account gives no rate either, for that leaves the
+                    # channel unpriced (the fetch's own line is a debug one now)
+                    (logger.info if not sched.is_empty() else logger.warning)(
+                        "_refresh_kraken_rate_schedules: %s product %s is not published "
+                        "by the supplier; rate read from the account: %s", ch, product,
+                        "found" if not sched.is_empty() else "none given")
         except RateFetchError as e:
             # The fetch FAILED (transport / HTTP / edge 403) — this is NOT an
             # unsupported tariff. Keep the last-known schedule and the previous
@@ -10057,6 +10347,10 @@ async def _refresh_kraken_rate_schedules() -> None:
             # "tariff unsupported" banner (or a stale banner can't clear wrongly).
             logger.warning("_refresh_kraken_rate_schedules: %s rate fetch failed "
                            "transiently (%s); keeping last-known schedule", ch, e)
+            # Carried into the new cache: it replaces the whole of _kraken_rate_schedules, so a
+            # channel left out of it was dropped, not kept, whenever another channel answered.
+            if (_kraken_rate_schedules or {}).get(ch) is not None:
+                new_cache[ch] = _kraken_rate_schedules[ch]
             continue
         except Exception as e:
             logger.warning("_refresh_kraken_rate_schedules: %s build failed: %s",
@@ -11455,36 +11749,49 @@ _BILL_SPLIT_WAIT_DAYS = 28
 _BILL_SPLIT_EMT_MIN_KWH = 0.05              # EMT's EV split below this is no evidence of a charge
 
 
-def _bill_drops_ev(emt_ev_kwh, bill_ev_kwh) -> bool:
-    """The bill's breakdown has no EV where EMT's own split has the car drawing."""
+def _bill_drops_ev(emt_ev_kwh, bill_ev_kwh, dispatched: bool = False) -> bool:
+    """The bill's breakdown has no EV where the car is known to have drawn: EMT's evidence over the
+    minimum, or a completed dispatch covers the half-hour (`dispatched`), whatever its figure.
+
+    The minimum keeps a charger register's tick (a Zappi's 0.01 kWh step, #277) from counting; a
+    completed dispatch is Octopus's own record, and its figure can be tiny at a charge's tail (7 Dec
+    2026: across both test installs, every settled breakdown for a half-hour with a completed
+    dispatch had the car — the 20 with a figure of 0.05 kWh or less averaged 0.17 kWh on the bill —
+    save the one provisional answer, 2 Dec 00:30's 0.03 kWh, that Octopus later corrected)."""
     try:
         emt = float(emt_ev_kwh or 0.0)
         bill = float(bill_ev_kwh or 0.0)
     except (TypeError, ValueError):
         return False
-    return emt > _BILL_SPLIT_EMT_MIN_KWH and bill <= 1e-9
+    return bill <= 1e-9 and (dispatched or emt > _BILL_SPLIT_EMT_MIN_KWH)
 
 
-def emt_ev_reference(segment_ev, cached_bill_ev) -> float:
+def emt_ev_reference(segment_ev, cached_bill_ev, meter_ev=None) -> float:
     """What a new answer is judged against by the 4.5.23 hold-back (`_bill_drops_ev`): the car is
     known to have charged in a half-hour if EMT's split (its EV segments) OR a bill already cached
     has it — the larger of the two. Bill and split paths design §2 (16 Oct 2026): the four paths
     read it three ways (segments; the cached bill; the larger). Where nothing is cached (the live
     pass, the drain) this is the segments; where a bill is (the re-fetch), a later
-    answer that drops the car is the 10 Oct 2026 provisional answer the other way round."""
+    answer that drops the car is the 10 Oct 2026 provisional answer the other way round.
+    `meter_ev`: an EV meter's grid kWh in a half-hour a completed dispatch covers
+    (`get_ev_meter_dispatched_kwh`) — evidence too (7 Dec 2026, the beta: 2 Dec 00:30's dispatch
+    said 0.03 kWh, under the minimum, the charger read 0.13, and an answer with no car was cached
+    that a later one corrected to 0.2269)."""
     def _f(x):
         try:
             return float(x or 0.0)
         except (TypeError, ValueError):
             return 0.0
-    return max(_f(segment_ev), _f(cached_bill_ev))
+    return max(_f(segment_ev), _f(cached_bill_ev), _f(meter_ev))
 
 
 def emt_ev_at(store, starts) -> dict:
-    """{start: emt_ev_reference} for `starts` — one read of the segments and the cached bills."""
+    """{start: emt_ev_reference} for `starts` — one read of the segments, the cached bills and the
+    EV meter."""
     seg = store.get_ev_split_kwh(starts)
     bill = store.get_bill_ev_kwh(starts)
-    return {s: emt_ev_reference(seg.get(s), bill.get(s)) for s in starts}
+    meter = store.get_ev_meter_dispatched_kwh(starts)
+    return {s: emt_ev_reference(seg.get(s), bill.get(s), meter.get(s)) for s in starts}
 
 
 def _bill_split_wait(store) -> dict:
@@ -11553,8 +11860,7 @@ def bill_stage() -> dict:
     §4; all Intelligent agreements since 20 Oct 2026, not only IOG-SMB).
     `floor`: the measured pass's floor. One rule for the pill and the settlement views."""
     imp = (_kraken_discovery or {}).get("import") or {}
-    _tu = (imp.get("tariff_code") or "").upper()
-    fetched = "IOG" in _tu or "INTELLI" in _tu
+    fetched = _is_intelligent_code(imp.get("tariff_code"))
     return {"fetched": fetched, "every_half_hour": bool(fetched and _import_is_smb_capped()),
             # every Intelligent agreement's window: the drain asks for every half-hour in them
             "windows": [(vf, vt) for vf, vt, _s in _intelligent_windows()],
@@ -12101,9 +12407,10 @@ def ask_dry_run_status() -> dict:
     return dict(_ask_dry_run_state)
 
 def _ss_other_supplier(supplier) -> bool:
-    """settlement_state.other_supplier: a config period labelled with another supplier (G1 design §6)."""
+    """settlement_state.other_supplier: a config period labelled with a supplier other than the
+    account's (G1 design §6)."""
     import settlement_state as _ss
-    return _ss.other_supplier(supplier)
+    return _ss.other_supplier(supplier, _api_supplier())
 
 
 def _ask_queue(facts: list, store, mpan: str, now, considered: "dict | None" = None) -> dict:
@@ -12716,7 +13023,8 @@ def _refetch_diff(facts: dict, octo: dict) -> list:
             arrives = (ev_new is not None and not ev_is_bill and have is not None
                        and (bool(f.get("completed")) or ev_new > _REFETCH_KWH_EPS))
             held = bool(bd and _bill_drops_ev(
-                emt_ev_reference(f.get("ev_kwh"), f.get("bill_ev_kwh")), ev_new))
+                emt_ev_reference(f.get("ev_kwh"), f.get("bill_ev_kwh"), f.get("ev_meter_kwh")),
+                ev_new, bool(f.get("completed"))))
             if held and not cost_diff:
                 ev_diff = False                          # held, and the £ agrees: nothing changes
             if held and not cost_diff:
@@ -12769,6 +13077,8 @@ async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) 
         if _store is None or _kraken_client is None:
             raise RuntimeError("no supplier API connected")
         facts = {f["block_start"]: f for f in _store.get_settlement_facts(utc_from, utc_to)}
+        for s, v in _store.get_ev_meter_dispatched_kwh(list(facts)).items():
+            facts[s] = {**facts[s], "ev_meter_kwh": v}      # the hold-back's evidence (`emt_ev_at`)
         fp = _refetch_fp(_store, utc_from, utc_to)
         octo = await _refetch_octopus(_store, utc_from, utc_to, parts, facts)
         no_bill = (octo.pop("_meta", None) or {}).get("no_bill") or []
@@ -12972,6 +13282,7 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
             bills_before, splits_before = _snapshot(bills), _snapshot(splits)
             page = [s for s in page if s not in kept]
             emt_ev = emt_ev_at(store, page)
+            dispatched = store.get_completed_dispatch_slots(page)
             try:
                 nodes = await _fetch_bill_nodes(mpan, page)
             except Exception as e:
@@ -12985,7 +13296,8 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
             # 2026, the support file). No await inside the batch.
             with store.batch():
                 _ask_write_page(store, mpan, page, sel, nodes, kwh, emt_ev, failed, st,
-                                (wait, wait_before), (bills, bills_before), (splits, splits_before))
+                                (wait, wait_before), (bills, bills_before), (splits, splits_before),
+                                dispatched=dispatched)
             st["done"] += len(page)
             await _apply_bills_paced()
             if failed:
@@ -13005,7 +13317,8 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
 
 
 def _ask_write_page(store, mpan: str, page: list, sel: dict, nodes: dict, kwh: dict, emt_ev: dict,
-                    failed: int, st: dict, wait_pair, bills_pair, splits_pair) -> None:
+                    failed: int, st: dict, wait_pair, bills_pair, splits_pair,
+                    dispatched=frozenset()) -> None:
     """One page's answers written, and the records' changes saved — synchronous, for one batch.
     Each `*_pair` is (the record as this page changed it, as it was read)."""
     wait, wait_before = wait_pair
@@ -13026,7 +13339,7 @@ def _ask_write_page(store, mpan: str, page: list, sel: dict, nodes: dict, kwh: d
                                        label="ZERO", kwh=0.0)
             continue
         bd = row.get("breakdown")
-        if bd and _bill_drops_ev(emt_ev.get(slot), bd[2]):
+        if bd and _bill_drops_ev(emt_ev.get(slot), bd[2], slot in dispatched):
             _bill_split_hold(wait, slot)
             st["held"] += 1
             continue
@@ -13650,6 +13963,8 @@ async def kraken_poll_task(ha: HAClient):
             _maybe_settle_history()
             # G2b: a closed agreement's prices not kept yet, a few a cycle, once ever
             await _fetch_closed_agreement_prices()
+            # a history recorded with another supplier, read from this one once (8 Dec 2026)
+            await _maybe_reread_since_agreement(ingester)
             summary = await ingester.poll()
             await rebuild_devices_after_backfill(summary)
             logger.info(

@@ -42,7 +42,7 @@ class TheOctopusImport(unittest.TestCase):
         self.assertIn("getElementById('api-apply-row').style.display = 'none'", nothing)
 
     def test_the_plans_note_reads_as_a_sentence(self):
-        self.assertIn("nothing to fetch \\u2014 already in EMT, or older than Octopus keeps", self.hi)
+        self.assertIn("nothing to fetch \\u2014 already in EMT, or older than ' + EMT.supplierShort + ' keeps", self.hi)
         fn = _fn(self.hi, "function planApi(){")
         self.assertNotIn("""'<div style="text-transform:capitalize;">'+chn+': '+_esc(c.note""", fn)
 

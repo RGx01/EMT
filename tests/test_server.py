@@ -553,6 +553,100 @@ class TestKrakenConfigCredentialSafety(unittest.TestCase):
             del engine.kraken_account_mismatch
 
 
+
+class TestKrakenConfigLogin(unittest.TestCase):
+    """EDF signs in with email and password (EDF support design §5.4): the config GET names the
+    email only, never the password or a key; a save with `supplier` takes that supplier's host and
+    sign-in; a reconnect without one keeps the stored host; a blank password keeps the stored one."""
+
+    PASSWORD = "Pa55-w0rd-NEVER-SHOWN"
+    EDF = "https://api.edfgb-kraken.energy"
+
+    def _stub(self, env, refused=False):
+        import engine
+        engine._kraken_env = lambda: dict(env)
+        engine.kraken_available = lambda: False
+        engine._kraken_mini_reader = None
+        engine.get_db_account = lambda: "A-0000ABC7"
+        engine.kraken_account_mismatch = lambda: None
+        engine.kraken_login_refused = lambda: refused
+        self.addCleanup(self._unstub)
+
+    def _unstub(self):
+        import engine
+        for n in ("_kraken_env", "kraken_available", "_kraken_mini_reader", "get_db_account",
+                  "kraken_account_mismatch", "kraken_login_refused", "save_kraken_credentials",
+                  "connect_kraken_now"):
+            if hasattr(engine, n):
+                delattr(engine, n)
+
+    def _login_env(self):
+        return {"api_key": None, "account_number": "A-0000ABC7", "base_url": self.EDF,
+                "email": "someone@example.com", "password": self.PASSWORD,
+                "login_refused": False}
+
+    def test_get_names_the_email_never_the_password(self):
+        self._stub(self._login_env())
+        r = make_client().get("/api/kraken-config")
+        body = r.get_json()
+        self.assertTrue(body["configured"])
+        self.assertTrue(body["uses_login"])
+        self.assertEqual(body["supplier"], "edf")
+        self.assertEqual(body["supplier_label"], "EDF")
+        self.assertEqual(body["email"], "someone@example.com")
+        self.assertNotIn(self.PASSWORD, r.get_data(as_text=True))
+        self.assertNotIn("password", body)
+
+    def test_get_reports_a_refusal_for_the_banner(self):
+        self._stub(self._login_env(), refused=True)
+        self.assertTrue(make_client().get("/api/kraken-config").get_json()["credentials_refused"])
+
+    def test_get_never_reports_a_refusal_without_credentials(self):
+        self._stub({"api_key": None, "account_number": None, "base_url": None}, refused=True)
+        self.assertFalse(make_client().get("/api/kraken-config").get_json()["credentials_refused"])
+
+    def _post(self, env, payload):
+        import server, engine
+        self._stub(env)
+        saved = []
+        engine.save_kraken_credentials = lambda *a: saved.append(a)
+        engine.connect_kraken_now = lambda: None
+        real = server._run_on_engine_loop
+        server._run_on_engine_loop = lambda coro, timeout=None: {"ok": True, "connected": True}
+        self.addCleanup(setattr, server, "_run_on_engine_loop", real)
+        r = make_client().post("/api/kraken-config", json=payload)
+        return r, saved
+
+    def test_wizard_save_takes_the_suppliers_host_and_login(self):
+        r, saved = self._post({"api_key": None, "account_number": None, "base_url": None},
+                              {"supplier": "edf", "email": "someone@example.com",
+                               "password": self.PASSWORD, "account_number": "A-0000ABC7"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(saved, [(None, "A-0000ABC7", self.EDF, "someone@example.com",
+                                  self.PASSWORD)])
+        self.assertNotIn(self.PASSWORD, r.get_data(as_text=True))
+
+    def test_reconnect_keeps_the_host_and_a_blank_password_keeps_the_stored_one(self):
+        r, saved = self._post(self._login_env(),
+                              {"email": "someone@example.com", "password": "",
+                               "account_number": "A-0000ABC7"})
+        self.assertEqual(saved, [(None, "A-0000ABC7", self.EDF, "someone@example.com",
+                                  self.PASSWORD)])
+
+    def test_a_new_email_needs_its_password(self):
+        r, saved = self._post(self._login_env(),
+                              {"email": "new@example.com", "password": "",
+                               "account_number": "A-0000ABC7"})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(saved, [])
+
+    def test_octopus_key_save_unchanged(self):
+        """GUARD: an Octopus key saves as before. It fails on the parent tree only because the save
+        now carries two more arguments (email, password), both None here."""
+        r, saved = self._post({"api_key": None, "account_number": None, "base_url": None},
+                              {"api_key": "sk_test", "account_number": "A-0000ABC7"})
+        self.assertEqual(saved, [("sk_test", "A-0000ABC7", None, None, None)])
+
 class TestApiLastPage(unittest.TestCase):
 
     def setUp(self):

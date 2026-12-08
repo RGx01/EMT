@@ -442,7 +442,7 @@ window.EMTBilling = (function () {
                 'recalculate the cost (kWh \u00d7 the new rate)</span></div>' : '') +
         '<div class="emt-corr-prev"></div>' +
         // BL-75 (e): no automatic pass touches a corrected half-hour, so say what replaces it.
-        '<div class="emt-corr-keep">Your correction stays until Octopus\u2019s bill replaces it: nothing ' +
+        '<div class="emt-corr-keep">Your correction stays until ' + EMT.supplierShort + '\u2019s bill replaces it: nothing ' +
           'replaces it automatically. With the supplier API, <em>Re-fetch</em> on the data heatmap does.</div>' +
         '<div class="emt-corr-foot"><span class="emt-corr-note">A pre-correction backup is taken before anything is written.</span>' +
           '<button type="button" class="emt-corr-btn emt-corr-pv">Preview</button>' +

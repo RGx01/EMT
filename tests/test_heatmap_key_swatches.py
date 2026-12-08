@@ -38,7 +38,7 @@ def _var(name):
 class TheKey(unittest.TestCase):
 
     def _run(self, expr):
-        js = "function dark() { return false; }\n" + _var("SETTLE_METRICS") + "\n" + \
+        js = "function dark() { return false; }\nvar SUP = 'Octopus';\n" + _var("SETTLE_METRICS") + "\n" + \
              "var PRESENCE_METRIC = {sub: 'x', key: [['present', 'recorded']]};\n" + \
              "var METRICS = {kwh: {sub: 'Energy <in> & out'}, bill: SETTLE_METRICS.bill, export: SETTLE_METRICS.export," \
              " presence: PRESENCE_METRIC};\n" + \

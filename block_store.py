@@ -4344,19 +4344,42 @@ class BlockStore:
             "FROM tariff_agreements WHERE account = ? AND superseded_at IS NULL "
             "ORDER BY direction DESC, valid_from", (account,))]
 
-    def octopus_labelled_outside(self, windows, meter_id: str = "electricity_main") -> dict:
-        """Main-meter half-hours with kWh in a config period labelled Octopus (or unlabelled) that no
-        window in `windows` [(from, to | None)] covers (G1 design §6: the label and the agreements
-        disagree). {n, first, last}."""
+    def own_labelled_outside(self, windows, account: str = "octopus",
+                             meter_id: str = "electricity_main") -> dict:
+        """Main-meter half-hours with kWh in a config period labelled with the account's supplier
+        (or unlabelled) that no window in `windows` [(from, to | None)] covers (G1 design §6: the
+        label and the agreements disagree). `account`: the registry key EMT signs in to (it was
+        Octopus alone until 7 Dec 2026, so an EDF account's periods were never checked). {n, first, last}."""
+        import suppliers as _sup
+        own = _sup.normalize(account) or "octopus"
+        ids = [r["id"] for r in self._conn.execute("SELECT id, supplier FROM config_periods")
+               if _sup.normalize(r["supplier"]) in ("", own)]
+        if not ids:
+            return {"n": 0, "first": None, "last": None}
         cond = " OR ".join("(b.block_start >= ? AND (? IS NULL OR b.block_start < ?))" for _ in windows)
         args = [x for vf, vt in windows for x in (vf, vt, vt)]
         r = self._conn.execute(
             "SELECT COUNT(*) AS n, MIN(b.block_start) AS first, MAX(b.block_start) AS last "
-            "FROM blocks b JOIN config_periods p ON p.id = b.config_period_id "
-            "WHERE b.meter_id = ? AND b.imp_kwh > 0 "
-            "  AND (p.supplier IS NULL OR p.supplier = '' OR lower(p.supplier) LIKE '%octopus%')"
-            + (" AND NOT (" + cond + ")" if windows else ""), [meter_id] + args).fetchone()
+            "FROM blocks b WHERE b.meter_id = ? AND b.imp_kwh > 0 "
+            "  AND b.config_period_id IN (" + ",".join("?" * len(ids)) + ")"
+            + (" AND NOT (" + cond + ")" if windows else ""), [meter_id] + ids + args).fetchone()
         return {"n": int(r["n"] or 0), "first": r["first"], "last": r["last"]}
+
+    def config_period_labels(self) -> list:
+        """[{id, effective_from, effective_to, timezone, supplier}] of every config period, oldest
+        first: what the supplier label check and its relabel read."""
+        return [dict(r) for r in self._conn.execute(
+            "SELECT id, effective_from, effective_to, timezone, supplier FROM config_periods "
+            "ORDER BY effective_from")]
+
+    def set_config_period_supplier(self, period_id: int, supplier: str,
+                                   change_reason: Optional[str] = None) -> None:
+        """Label one config period with `supplier` (a registry key), and its change reason where
+        given; nothing else on the period moves."""
+        with self._conn:
+            self._conn.execute(
+                "UPDATE config_periods SET supplier = ?, change_reason = COALESCE(?, change_reason) "
+                "WHERE id = ?", (supplier, change_reason, period_id))
 
     def replace_tariff_agreements(self, account: str, rows, fetched_at: str) -> dict:
         """Discovery's answer replaces the account's current agreements wholesale, in one
@@ -8449,6 +8472,39 @@ class BlockStore:
                     "AND channel = 'import' AND attribution = 'ev' AND block_start IN (%s) "
                     "GROUP BY block_start" % ",".join("?" * len(chunk)), [meter_id] + chunk):
                 out[r[0]] = r[1]
+        return out
+
+    def get_completed_dispatch_slots(self, starts) -> set:
+        """The half-hours of `starts` that a completed dispatch with energy covers — Octopus's own
+        record that the car drew under its control, whatever the figure."""
+        starts = [s for s in dict.fromkeys(starts or []) if s]
+        out = set()
+        for i in range(0, len(starts), 500):
+            chunk = starts[i:i + 500]
+            out.update(r[0] for r in self._conn.execute(
+                "SELECT DISTINCT slot_start FROM dispatch_history WHERE kind = 'completed' "
+                "AND energy_kwh IS NOT NULL AND ABS(energy_kwh) > 0 AND slot_start IN (%s)"
+                % ",".join("?" * len(chunk)), chunk))
+        return out
+
+    def get_ev_meter_dispatched_kwh(self, starts) -> dict:
+        """{block_start: grid kWh} an EV meter (a sub-meter of type 'ev') read in each of `starts`
+        that a completed dispatch covers — evidence the car drew under Octopus's control, beside
+        the dispatch's own energy figure. The grid share, as device cost (COALESCE(imp_kwh_grid,
+        imp_kwh)). A half-hour with no EV meter block, no completed dispatch or no kWh is absent."""
+        starts = [s for s in dict.fromkeys(starts or []) if s]
+        out = {}
+        for i in range(0, len(starts), 500):
+            chunk = starts[i:i + 500]
+            for r in self._conn.execute(
+                    "SELECT b.block_start, SUM(COALESCE(b.imp_kwh_grid, b.imp_kwh)) FROM blocks b "
+                    "WHERE b.meter_id IN (SELECT meter_id FROM meters WHERE is_sub_meter = 1 "
+                    "AND meter_type = 'ev') AND b.block_start IN (%s) "
+                    "AND EXISTS (SELECT 1 FROM dispatch_history d WHERE d.kind = 'completed' "
+                    "AND d.slot_start = b.block_start AND d.energy_kwh IS NOT NULL) "
+                    "GROUP BY b.block_start" % ",".join("?" * len(chunk)), chunk):
+                if r[1]:
+                    out[r[0]] = r[1]
         return out
 
     def get_measured_costs_to_apply(self, mpan: str, floor: str,

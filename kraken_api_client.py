@@ -29,7 +29,7 @@ import base64
 import logging
 import random
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import aiohttp
@@ -44,6 +44,13 @@ DEFAULT_BASE_URL = "https://api.oegb-kraken.energy"
 DEFAULT_GRAPHQL_URL = "https://api.oegb-kraken.energy/v1/graphql/"
 _DEFAULT_TIMEOUT = 30  # seconds per request
 _PAGE_SIZE = 1500      # consumption rows per page (API max is large; keep sane)
+# The longest consumption window asked at once: 28 days is 1,344 half-hours (1,346 across a clock
+# change, plus the period_to half-hour), inside one page. A longer window goes in pieces
+# (get_consumption): a second page is not to be trusted (EDF, 8 Dec 2026).
+_CONSUMPTION_CHUNK = timedelta(days=28)
+# An answer that still repeats a half-hour — a supplier paging smaller than _PAGE_SIZE, out of
+# order — is asked again in pieces of this, which fit on any page (get_consumption).
+_CONSUMPTION_RETRY_CHUNK = timedelta(days=1)
 
 # GraphQL rate-limit error code (Kraken). Surfaced in the errors[] array of an
 # otherwise-200 response. Verified against Octopus GraphQL guides.
@@ -74,6 +81,16 @@ _GQL_BREAKER_CAP = 900.0    # max cooldown — 15 min
 # Refresh the JWT this many seconds before its exp claim, to avoid using a
 # token that expires mid-flight.
 _TOKEN_REFRESH_SKEW = 120
+# A login token whose payload carries no exp claim is taken to last this long (login mode), so it
+# is reused rather than replaced before every call. Whether EDF's tokens carry exp is still open
+# (EDF support design §6); Octopus's do.
+_TOKEN_ASSUMED_LIFETIME = 50 * 60
+# Login mode: at most one unplanned sign-in (a token refused before its expiry) in this long, so a
+# request the supplier refuses for another reason cannot sign in again on every poll.
+_FORCED_LOGIN_FLOOR = 10 * 60
+# GraphQL errors that say the token itself was refused: expired (KT-CT-1124) or failed
+# authentication (KT-CT-1139). Kraken answers these with HTTP 200 and an `errors` entry.
+_GQL_TOKEN_ERROR_CODES = frozenset({"KT-CT-1124", "KT-CT-1139"})
 
 
 def _mask(value: Optional[str]) -> str:
@@ -100,6 +117,45 @@ def _iso_naive_utc(s) -> Optional[str]:
     if dt.tzinfo is not None:
         dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
     return dt.replace(microsecond=0).isoformat()
+
+
+def _consumption_windows(period_from, period_to, chunk=_CONSUMPTION_CHUNK) -> list:
+    """get_consumption's asks: [(from, to)] as given, or — a bounded window longer than `chunk`
+    — consecutive pieces of at most that, each starting where the last ended. An open or
+    unreadable bound is asked as given."""
+    lo, hi = _iso_naive_utc(period_from), _iso_naive_utc(period_to)
+    if not (lo and hi):
+        return [(period_from, period_to)]
+    a, b = datetime.fromisoformat(lo), datetime.fromisoformat(hi)
+    if b - a <= chunk:
+        return [(period_from, period_to)]
+    out = []
+    while a < b:
+        nxt = min(a + chunk, b)
+        out.append((a.isoformat() + "Z", nxt.isoformat() + "Z"))
+        a = nxt
+    return out
+
+
+def _repeats_a_half_hour(rows) -> int:
+    """How many rows repeat a half-hour already in `rows` — none in a sound answer to one ask."""
+    keys = [k for k in (_iso_naive_utc(r.get("interval_start")) for r in rows) if k]
+    return len(keys) - len(set(keys))
+
+
+def _one_row_a_half_hour(rows, newest_first=False) -> list:
+    """Consumption rows with each half-hour once (the first row for it), in period order. A row
+    without a readable interval_start is kept, after the rest."""
+    seen, keyed, other = set(), [], []
+    for r in rows:
+        k = _iso_naive_utc(r.get("interval_start"))
+        if k is None:
+            other.append(r)
+        elif k not in seen:
+            seen.add(k)
+            keyed.append((k, r))
+    keyed.sort(key=lambda kr: kr[0], reverse=newest_first)
+    return [r for _, r in keyed] + other
 
 
 # SmartFlex device classification — the IOG-controllable charging devices whose
@@ -175,6 +231,9 @@ _EMT_GRAPHQL_FIELDS = {
     # rate-limit pacing (import back-off watches the points allowance) + IOG state
     "pointsAllowanceRateLimit", "usedPoints", "remainingPoints", "isBlocked",
     "currentState",
+    # an agreement's rate read from the account, where the supplier does not publish its product
+    # (get_agreement_unit_rates: EDF's export, 4 Dec 2026)
+    "tariffCode", "unitRate", "preVatUnitRate",
 }
 # Fields too GENERIC to match by bare name (e.g. `id` exists on nearly every
 # type and is deprecated on many EMT never touches — ledgers, payments, …). We
@@ -188,6 +247,11 @@ _EMT_GRAPHQL_TYPED_FIELDS = {
     # Money.amount's successor, amountAsMinorUnits, is a whole number — a unit rate
     # read through it would lose its fraction of a penny.
     ("PricePerUnit", "amount"),
+    # get_agreement_unit_rates: generic names, read from these types only
+    ("ElectricityAgreementType", "validFrom"),
+    ("ElectricityAgreementType", "validTo"),
+    ("ElectricityAgreementType", "tariff"),
+    ("ElectricityMeterPointType", "mpan"),
 }
 # Enum VALUES EMT passes or compares literally — a rename/removal silently
 # breaks logic (telemetry grouping, onboarded-device test, charging-device match, and
@@ -396,6 +460,17 @@ class KrakenAuthError(KrakenAPIError):
     """401/403 — bad or unauthorised API key."""
 
 
+class KrakenLoginRefusedError(KrakenAuthError):
+    """The supplier refused the email and password (login mode), or refused a fresh login's token.
+    The client makes no further call until it is given new credentials: retrying a refused login
+    could lock the customer's account (EDF support design §4)."""
+
+
+class KrakenTokenRejectedError(KrakenAuthError):
+    """A GraphQL request's token was refused (expired, or cancelled before its expiry). Login mode
+    signs in once more and retries once (_graphql); key mode raises it as an auth error."""
+
+
 class KrakenRateLimitError(KrakenAPIError):
     """429 — REST rate limit hit. Caller should back off."""
 
@@ -579,20 +654,42 @@ class KrakenAPIClient:
 
     def __init__(
         self,
-        api_key: str,
+        api_key: Optional[str] = None,
         account_number: Optional[str] = None,
         *,
+        email: Optional[str] = None,
+        password: Optional[str] = None,
         base_url: str = DEFAULT_BASE_URL,
-        graphql_url: str = DEFAULT_GRAPHQL_URL,
+        graphql_url: Optional[str] = None,
         session: Optional[aiohttp.ClientSession] = None,
         timeout: int = _DEFAULT_TIMEOUT,
+        token_store=None,
+        public: bool = False,
     ):
-        if not api_key:
+        # Two ways in (EDF support design, 3 Dec 2026): an API key (Octopus), or an email and
+        # password (EDF, whose key is regenerated and cannot be read back). Given both, the login
+        # wins: it survives a key reset.
+        self._login = (email, password) if (email and password) else None
+        # `public`: no credentials at all, for what Octopus publishes to anyone (Agile's prices for
+        # an account with another supplier). REST only; GraphQL needs a sign-in and refuses.
+        self.public = bool(public) and not api_key and not self._login
+        if not api_key and not self._login and not self.public:
             raise ValueError("api_key is required")
-        self._api_key = api_key
+        self._api_key = None if self._login else api_key
         self.account_number = account_number
         self.base_url = base_url.rstrip("/")
-        self.graphql_url = graphql_url
+        # GraphQL lives on the same host as REST; for Octopus's default host this is exactly
+        # DEFAULT_GRAPHQL_URL.
+        self.graphql_url = graphql_url or f"{self.base_url}/v1/graphql/"
+        # Set when the supplier refuses the credentials: a 401 that a fresh login (login mode) did
+        # not cure, or the login itself. Cleared by any success. The page's banner reads it.
+        self.auth_rejected = False
+        # Login mode only: the login was refused, so no further call is made — never a retry.
+        self.login_refused = False
+        self._login_refused_logged = False
+        # Login mode: where the token is kept across restarts ({load() -> str|None, save(str)}),
+        # so a restart does not sign in again while the last token is good.
+        self._token_store = token_store if self._login else None
         self._timeout = aiohttp.ClientTimeout(total=timeout)
         self._session = session
         self._owns_session = session is None
@@ -600,6 +697,9 @@ class KrakenAPIClient:
         # GraphQL token cache (obtained lazily, refreshed before exp).
         self._gql_token: Optional[str] = None
         self._gql_token_exp: Optional[float] = None
+        # Login mode: when the last unplanned sign-in happened (time.time()), for _FORCED_LOGIN_FLOOR.
+        self._forced_login_at: Optional[float] = None
+        self._no_exp_logged = False
         # One-shot: deprecation introspection runs once per process (first
         # get_dispatches). See check_field_deprecations. last_deprecations is
         # None until the first successful check, then a (possibly empty) list of
@@ -675,47 +775,100 @@ class KrakenAPIClient:
         return self._session
 
     @property
+    def uses_login(self) -> bool:
+        """True when this client signs in with email and password (EDF), not an API key."""
+        return self._login is not None
+
+    @property
     def _rest_auth(self) -> "aiohttp.BasicAuth":
         """Basic auth for the REST surface — API key as username, empty
         password. Applied PER-REQUEST so it never leaks onto GraphQL calls."""
         return aiohttp.BasicAuth(self._api_key, "")
 
+    async def _rest_request_kwargs(self, *, force: bool = False) -> dict:
+        """The REST request's credentials. Key mode: Basic auth, as it always was. Login mode: the
+        login's token as `Authorization: JWT <token>` (an EDF account accepts it on REST)."""
+        if self._login:
+            token = await self._get_gql_token(force=force)
+            return {"headers": {"Authorization": f"JWT {token}"}}
+        if self.public:
+            return {}
+        return {"auth": self._rest_auth}
+
+    def _forced_login_allowed(self) -> bool:
+        """Login mode: may a refused token be answered by signing in again now? Once per
+        _FORCED_LOGIN_FLOOR, so a request refused for some other reason cannot sign in on every
+        poll (design §4: few sign-ins)."""
+        now = time.time()
+        if self._forced_login_at is not None and now - self._forced_login_at < _FORCED_LOGIN_FLOOR:
+            return False
+        self._forced_login_at = now
+        return True
+
+    def _refuse_if_login_refused(self) -> None:
+        """No network once a login was refused (design §4): every call raises at once."""
+        if self.login_refused:
+            raise KrakenLoginRefusedError(
+                "the supplier refused the login — enter the password again in Settings",
+                status=401)
+
     # ── low-level GET with paging ────────────────────────────────────────
-    async def _get(self, path: str, params: Optional[dict] = None) -> dict:
-        """GET a single JSON object from an absolute path or full URL."""
+    async def _get(self, path: str, params: Optional[dict] = None,
+                   *, _retried: bool = False) -> dict:
+        """GET a single JSON object from an absolute path or full URL.
+
+        Login mode: a 401 drops the token and signs in once more, then retries once; a second 401
+        is a refusal (auth_rejected)."""
         url = path if path.startswith("http") else f"{self.base_url}{path}"
+        self._refuse_if_login_refused()
         session = self._ensure_session()
+        req = await self._rest_request_kwargs(force=_retried)
         try:
-            async with session.get(url, params=params,
-                                   auth=self._rest_auth) as resp:
+            async with session.get(url, params=params, **req) as resp:
                 if resp.status == 401:
-                    raise KrakenAuthError(
-                        "authentication failed (401) — check API key", status=401)
-                if resp.status == 403:
-                    text = await resp.text()
-                    if _looks_like_edge_block(text):
-                        # HTML 403 = an edge/WAF is blocking us; the request never
-                        # reached Kraken. NOT a key problem — say so, so the user
-                        # doesn't rotate a working key.
-                        raise KrakenEdgeBlockError(
-                            "REST blocked by supplier edge/WAF (HTTP 403) — the "
-                            "endpoint is refusing requests; this is NOT an API key "
-                            "problem", status=403)
-                    raise KrakenAuthError(
-                        "authentication failed (403) — check API key / permissions",
-                        status=403)
-                if resp.status == 429:
-                    raise KrakenRateLimitError(
-                        "REST rate limit hit (429)", status=resp.status)
-                if resp.status >= 400:
-                    text = await resp.text()
-                    raise KrakenAPIError(
-                        f"HTTP {resp.status} for {url}: {text[:200]}",
-                        status=resp.status)
-                return await resp.json()
+                    if self._login and not _retried and self._forced_login_allowed():
+                        relogin = True
+                    else:
+                        self.auth_rejected = True
+                        raise KrakenAuthError(
+                            "authentication failed (401) — check %s"
+                            % ("email and password" if self._login else "API key"), status=401)
+                else:
+                    relogin = False
+                    if resp.status == 403:
+                        text = await resp.text()
+                        if _looks_like_edge_block(text):
+                            # HTML 403 = an edge/WAF is blocking us; the request never
+                            # reached Kraken. NOT a key problem — say so, so the user
+                            # doesn't rotate a working key.
+                            raise KrakenEdgeBlockError(
+                                "REST blocked by supplier edge/WAF (HTTP 403) — the "
+                                "endpoint is refusing requests; this is NOT an API key "
+                                "problem", status=403)
+                        raise KrakenAuthError(
+                            "authentication failed (403) — check API key / permissions",
+                            status=403)
+                    if resp.status == 429:
+                        raise KrakenRateLimitError(
+                            "REST rate limit hit (429)", status=resp.status)
+                    if resp.status >= 400:
+                        text = await resp.text()
+                        raise KrakenAPIError(
+                            f"HTTP {resp.status} for {url}: {text[:200]}",
+                            status=resp.status)
+                    out = await resp.json()
+                    self.auth_rejected = False
+                    return out
         except aiohttp.ClientError as e:
             # Network-level failure — distinct from an HTTP error response.
             raise KrakenAPIError(f"network error for {url}: {e}") from e
+        # Login mode, first 401: the token may have been revoked before its expiry. Drop it, sign
+        # in once more (forced), and retry once.
+        if relogin:
+            self._gql_token = None
+            self._gql_token_exp = None
+            return await self._get(path, params, _retried=True)
+        raise KrakenAPIError(f"no response for {url}")   # unreachable
 
     async def _get_paginated(self, path: str,
                              params: Optional[dict] = None) -> list[dict]:
@@ -756,17 +909,49 @@ class KrakenAPIClient:
 
         order_by='period' returns earliest-first (what the ingester wants for
         sequential block writes).
+
+        A bounded window longer than _CONSUMPTION_CHUNK is asked in pieces that each fit on one
+        page, and the rows joined: one half-hour once, in order. EDF's second page of a 53-day
+        window repeated some half-hours and left out others, scattered across it (8 Dec 2026:
+        2,516 rows, 145 half-hours missing, each returned by a one-day ask), so no answer here
+        rests on a second page. REST includes the period_to half-hour, so the pieces' shared
+        boundary comes back twice and is kept once. A piece whose answer still repeats a
+        half-hour (a supplier paging smaller than it says, out of order) is asked again a day at a
+        time, with a warning; a sound answer costs no extra ask.
         """
         path = (f"/v1/electricity-meter-points/{mpan}"
                 f"/meters/{serial}/consumption/")
-        params: dict[str, Any] = {"order_by": order_by}
-        if period_from:
-            params["period_from"] = period_from
-        if period_to:
-            params["period_to"] = period_to
-        rows = await self._get_paginated(path, params)
-        logger.info("get_consumption: mpan=%s serial=%s → %d rows",
-                    _mask(mpan), _mask(serial), len(rows))
+        windows = _consumption_windows(period_from, period_to)
+        rows: list[dict] = []
+        extra = 0
+        for lo, hi in windows:
+            params: dict[str, Any] = {"order_by": order_by}
+            if lo:
+                params["period_from"] = lo
+            if hi:
+                params["period_to"] = hi
+            got = await self._get_paginated(path, params)
+            dup = _repeats_a_half_hour(got)
+            days = _consumption_windows(lo, hi, _CONSUMPTION_RETRY_CHUNK) if dup else []
+            if len(days) > 1:
+                # the answer repeats half-hours, so it is missing others: a page the supplier
+                # did not keep in order. Each day fits on any page — ask them one at a time.
+                logger.warning("get_consumption: mpan=%s %s..%s repeated %d half-hour(s) — "
+                               "asking it again a day at a time (%d asks)",
+                               _mask(mpan), lo, hi, dup, len(days))
+                got = []
+                for dlo, dhi in days:
+                    got.extend(await self._get_paginated(
+                        path, {"order_by": order_by, "period_from": dlo, "period_to": dhi}))
+                extra += len(days)
+            elif dup:
+                logger.warning("get_consumption: mpan=%s %s..%s repeated %d half-hour(s)",
+                               _mask(mpan), lo, hi, dup)
+            rows.extend(got)
+        rows = _one_row_a_half_hour(rows, newest_first=order_by.startswith("-"))
+        logger.info("get_consumption: mpan=%s serial=%s → %d rows%s",
+                    _mask(mpan), _mask(serial), len(rows),
+                    " (%d asks)" % (len(windows) + extra) if len(windows) + extra > 1 else "")
         return rows
 
     async def get_unit_rates(
@@ -974,7 +1159,9 @@ class KrakenAPIClient:
                               "not an API key problem; try again shortly",
                     "account_number": None}
         except KrakenAuthError as e:
-            return {"ok": False, "detail": "auth failed — check API key",
+            return {"ok": False,
+                    "detail": "auth failed — check %s"
+                              % ("email and password" if self._login else "API key"),
                     "account_number": None}
         except KrakenRateLimitError:
             return {"ok": False, "detail": "rate limited — try again shortly",
@@ -1007,7 +1194,7 @@ class KrakenAPIClient:
         last_exc: Optional[Exception] = None
         for attempt in range(_GQL_MAX_RETRIES + 1):
             try:
-                data = await self._graphql_once(
+                data = await self._graphql_attempt(
                     query, variables, authenticated=authenticated)
                 self._reset_gql_cooldown()
                 return data
@@ -1028,6 +1215,26 @@ class KrakenAPIClient:
             raise last_exc
         raise KrakenAPIError(
             f"GraphQL network error after retries: {last_exc}") from last_exc
+
+    async def _graphql_attempt(self, query: str, variables: Optional[dict] = None,
+                               *, authenticated: bool = True) -> dict:
+        """One GraphQL attempt; in login mode a refused token signs in once more and retries once,
+        as REST's 401 does (_get).
+
+        The fresh login is _get_gql_token's: if the supplier refuses *it*, that is a refused login
+        (banner, no further calls). If the login is accepted and the request is still refused, the
+        credentials are good and the request is the problem: it raises for this call alone."""
+        try:
+            return await self._graphql_once(query, variables, authenticated=authenticated)
+        except KrakenTokenRejectedError:
+            if not (authenticated and self._login and self._forced_login_allowed()):
+                raise
+        logger.warning("kraken: %s refused the login token before its expiry; signing in again "
+                       "once", self.base_url)
+        self._gql_token = None
+        self._gql_token_exp = None
+        await self._get_gql_token(force=True)
+        return await self._graphql_once(query, variables, authenticated=authenticated)
 
     async def _graphql_once(self, query: str, variables: Optional[dict] = None,
                             *, authenticated: bool = True) -> dict:
@@ -1101,6 +1308,8 @@ class KrakenAPIClient:
                     _operation_name(query),
                     [d.get("message") for d in drift])
             msg = "; ".join(str(e.get("message", e)) for e in errors)
+            if authenticated and any(c in _GQL_TOKEN_ERROR_CODES for c in codes):
+                raise KrakenTokenRejectedError(f"GraphQL token refused: {msg}", status=401)
             raise KrakenAPIError(f"GraphQL error: {msg}")
         return payload.get("data", {}) or {}
 
@@ -1119,12 +1328,30 @@ class KrakenAPIClient:
 
         Cached and reused until within _TOKEN_REFRESH_SKEW seconds of its exp
         claim. Network-cheap: one mutation per ~hour of token lifetime.
+
+        Login mode (EDF): the mutation takes {email, password}; a token kept by the token store is
+        used first, so a restart does not sign in again while it is good. A refused login sets
+        login_refused and is never retried (design §4); rate limits, the cooldown, the edge block
+        and transport errors keep their own handling and are never read as a refusal.
         """
         import time
+        self._refuse_if_login_refused()
+        if self.public:
+            raise KrakenAuthError("a public client has no sign-in", status=401)
         if (not force and self._gql_token
                 and self._gql_token_exp
                 and time.time() < self._gql_token_exp - _TOKEN_REFRESH_SKEW):
             return self._gql_token
+        if not force and self._token_store is not None and not self._gql_token:
+            try:
+                kept = self._token_store.load()
+            except Exception:
+                kept = None
+            exp = jwt_expires_at(kept) if kept else None
+            if kept and exp and time.time() < exp - _TOKEN_REFRESH_SKEW:
+                self._gql_token, self._gql_token_exp = kept, exp
+                logger.info("_get_gql_token: using the kept login token (exp=%s)", exp)
+                return kept
 
         # Use the typed-variable mutation form that Octopus's own example repo
         # (octoenergy/oejp-api-example) and working community integrations use:
@@ -1135,17 +1362,98 @@ class KrakenAPIClient:
             "mutation getToken($input: ObtainJSONWebTokenInput!) {"
             "  obtainKrakenToken(input: $input) { token } }"
         )
-        data = await self._graphql(
-            mutation, {"input": {"APIKey": self._api_key}},
-            authenticated=False)
+        if self._login:
+            email, password = self._login
+            creds = {"email": email, "password": password}
+        else:
+            creds = {"APIKey": self._api_key}
+        try:
+            data = await self._graphql(mutation, {"input": creds}, authenticated=False)
+        except (KrakenRateLimitError, KrakenQueryTooLargeError, KrakenCooldownError):
+            raise
+        except KrakenAPIError as e:
+            # A GraphQL error on the login (no HTTP status: Kraken answers 200 with `errors`) is
+            # the supplier refusing it. An HTTP error or a network failure is not.
+            if self._login and e.status is None and not str(e).startswith("GraphQL network"):
+                self._refuse_login()
+            raise
         token = (data.get("obtainKrakenToken") or {}).get("token")
         if not token:
+            if self._login:
+                self._refuse_login()
             raise KrakenAuthError("obtainKrakenToken returned no token")
         self._gql_token = token
         self._gql_token_exp = jwt_expires_at(token)
+        if self._gql_token_exp is None and self._login:
+            # No exp claim: assume a lifetime rather than sign in again before every call.
+            self._gql_token_exp = time.time() + _TOKEN_ASSUMED_LIFETIME
+            if not self._no_exp_logged:
+                logger.info("_get_gql_token: the login token carries no expiry; reusing it for "
+                            "%d minutes", _TOKEN_ASSUMED_LIFETIME // 60)
+                self._no_exp_logged = True
+        if self._token_store is not None:
+            try:
+                self._token_store.save(token)
+            except Exception as e:  # noqa: BLE001 — keeping it is a saving, not a need
+                logger.warning("_get_gql_token: could not keep the login token: %s",
+                               type(e).__name__)
         logger.info("_get_gql_token: obtained token (exp=%s)",
                     self._gql_token_exp)
         return token
+
+    def _refuse_login(self) -> None:
+        """The supplier refused the login: stop every call until new credentials arrive, and say
+        so once. Never names the email or the password."""
+        self.login_refused = True
+        self.auth_rejected = True
+        self._gql_token = None
+        self._gql_token_exp = None
+        if self._token_store is not None:
+            # The store forgets the token and records the refusal where a new client (the hourly
+            # discovery retry, a restart) will see it.
+            for step in (lambda: self._token_store.save(None),
+                         getattr(self._token_store, "refused", None)):
+                if step is None:
+                    continue
+                try:
+                    step()
+                except Exception:
+                    pass
+        if not self._login_refused_logged:
+            logger.warning("kraken login refused by %s — EMT makes no further calls until the "
+                           "password is entered again in Settings", self.base_url)
+            self._login_refused_logged = True
+        raise KrakenLoginRefusedError(
+            "the supplier refused the login — check the email and password", status=401)
+
+    async def get_agreement_unit_rates(self, account_number: Optional[str] = None) -> list[dict]:
+        """Each electricity agreement's unit rate as the account states it, for a product the
+        supplier does not publish (EDF's export, whose `standard-unit-rates` answers 404; EDF support
+        design §8). One GraphQL call. Single-rate (StandardTariff) agreements only: a multi-rate one
+        is published on every account seen. Returns [{mpan, tariff_code, valid_from, valid_to,
+        unit_rate, pre_vat_unit_rate}] in pence; a rate the account leaves empty is None."""
+        acct = account_number or self.account_number
+        if not acct:
+            raise ValueError("account_number required for get_agreement_unit_rates")
+        query = (
+            "query agreementRates($acc: String!) {"
+            "  account(accountNumber: $acc) {"
+            "    electricityAgreements {"
+            "      validFrom validTo meterPoint { mpan }"
+            "      tariff { ... on StandardTariff { tariffCode unitRate preVatUnitRate } } } } }"
+        )
+        data = await self._graphql(query, {"acc": acct})
+        out = []
+        for agr in ((data.get("account") or {}).get("electricityAgreements") or []):
+            tariff = agr.get("tariff") or {}
+            if not tariff.get("tariffCode"):
+                continue                      # not a single-rate tariff
+            out.append({"mpan": (agr.get("meterPoint") or {}).get("mpan"),
+                        "tariff_code": tariff.get("tariffCode"),
+                        "valid_from": agr.get("validFrom"), "valid_to": agr.get("validTo"),
+                        "unit_rate": tariff.get("unitRate"),
+                        "pre_vat_unit_rate": tariff.get("preVatUnitRate")})
+        return out
 
     async def get_device_id(self, account_number: Optional[str] = None
                             ) -> Optional[str]:
@@ -1318,8 +1626,10 @@ class KrakenAPIClient:
         midnight is not in the meter's kWh (20 and 22 Apr, charging across midnight, cost by the
         day) — perhaps a dispatch in force; the padded day's 23:30 start (above) may be the same
         fault. Noon is away from the night, and one night a window keeps a night Octopus cannot
-        price at all (1 Apr 2026, a charge across the 1 Apr rate change: no window costs it) from
-        taking its neighbours with it."""
+        price from taking its neighbours with it. 1 Apr 2026, a charge across the 1 Apr rate change,
+        was one such night until Octopus costed it: no window priced it through November; on 4 Dec
+        prod's daily ask got local 00:00-08:30, and on 7 Dec a re-fetch got all 23 half-hours by
+        the local day, at the same off-peak and standard rates."""
         from datetime import datetime as _dt, timedelta as _td
         try:
             from zoneinfo import ZoneInfo

@@ -21,7 +21,7 @@ __all__ = ["ReadStore"]
 
 
 class ReadStore:
-    """147 read-only methods of BlockStore, and nothing else.
+    """150 read-only methods of BlockStore, and nothing else.
 
     No `__getattr__`: a catch-all would restore every attribute this type exists
     to remove. No fallback to a writable store either — see the generator's
@@ -117,6 +117,7 @@ class ReadStore:
     completed_dispatch_kwh = _BS.completed_dispatch_kwh
     compute_period_net = _BS.compute_period_net
     config_from_db = _BS.config_from_db
+    config_period_labels = _BS.config_period_labels
     count_awaiting_bill = _BS.count_awaiting_bill
     count_backfilled_blocks = _BS.count_backfilled_blocks
     count_blocks = _BS.count_blocks
@@ -157,6 +158,7 @@ class ReadStore:
     get_blocks_lightweight = _BS.get_blocks_lightweight
     get_blocks_needing_pass2_rerun = _BS.get_blocks_needing_pass2_rerun
     get_blocks_off_dispatch_split = _BS.get_blocks_off_dispatch_split
+    get_completed_dispatch_slots = _BS.get_completed_dispatch_slots
     get_config_period = _BS.get_config_period
     get_config_period_for_date = _BS.get_config_period_for_date
     get_config_periods = _BS.get_config_periods
@@ -171,6 +173,7 @@ class ReadStore:
     get_dispatch_slot = _BS.get_dispatch_slot
     get_energy_blocks = _BS.get_energy_blocks
     get_energy_segments = _BS.get_energy_segments
+    get_ev_meter_dispatched_kwh = _BS.get_ev_meter_dispatched_kwh
     get_ev_split_kwh = _BS.get_ev_split_kwh
     get_generation_mix = _BS.get_generation_mix
     get_generation_mix_for_range = _BS.get_generation_mix_for_range
@@ -219,7 +222,7 @@ class ReadStore:
     list_historical_derivations = _BS.list_historical_derivations
     load_current_block = _BS.load_current_block
     measured_slots_missing = _BS.measured_slots_missing
-    octopus_labelled_outside = _BS.octopus_labelled_outside
+    own_labelled_outside = _BS.own_labelled_outside
     plan_csv_reconciliation = _BS.plan_csv_reconciliation
     plan_pre_import_sites = _BS.plan_pre_import_sites
     plan_region_reconciliation = _BS.plan_region_reconciliation
