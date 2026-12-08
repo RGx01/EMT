@@ -515,6 +515,48 @@
       if (b >= 1024)    return (b / 1024).toFixed(1) + ' KB';
       return b + ' B';
     };
+    // ── The now marker (8 Dec 2026, the user): on a chart whose x axis is time, a dashed line where now
+    // falls — inside the current half-hour, day, month or year bar, in proportion to how far through it we
+    // are. Drawn when the chart draws: a refresh, and each half-hour (EMT.onHalfHour), not with the clock.
+    EMT.nowLocal = function () {
+      // {ymd, min}: today's local date and the minutes into it, as the pages' own dates are local
+      var n = new Date();
+      return {ymd: n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' +
+                   String(n.getDate()).padStart(2, '0'),
+              min: n.getHours() * 60 + n.getMinutes()};
+    };
+    EMT.drawNow = function (ctx, x, top, bottom, noLabel) {
+      var c = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#00d4aa';
+      ctx.save();
+      ctx.strokeStyle = c; ctx.fillStyle = c; ctx.globalAlpha = 0.9; ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, top + (noLabel ? 0 : 11)); ctx.lineTo(Math.round(x) + 0.5, bottom);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (!noLabel) {                       // a small chart has no room above its plot for the word
+        ctx.font = '10px ' + (getComputedStyle(document.body).fontFamily || 'sans-serif');
+        ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        ctx.fillText('now', x, top);
+      }
+      ctx.restore();
+    };
+    // A Chart.js plugin for it: `at(chart)` gives now's x in pixels, or null where now is not on the chart
+    EMT.nowPlugin = function (at) {
+      return {id: 'emtNow', afterDatasetsDraw: function (chart) {
+        var ca = chart.chartArea, x;
+        try { x = at(chart); } catch (e) { x = null; }
+        if (x == null || !isFinite(x) || x < ca.left - 0.5 || x > ca.right + 0.5) return;
+        EMT.drawNow(chart.ctx, x, ca.top, ca.bottom);
+      }};
+    };
+    // Each half-hour (checked every 20 s): `fn` runs once the clock crosses into a new one
+    EMT.onHalfHour = function (fn) {
+      var hh = Math.floor(Date.now() / 18e5);
+      setInterval(function () {
+        var now = Math.floor(Date.now() / 18e5);
+        if (now !== hh) { hh = now; try { fn(); } catch (e) {} }
+      }, 20000);
+    };
   </script>
   <style>
     /* before a configuration is in place these pages go to the welcome screen (first-run guard) */
