@@ -66,7 +66,9 @@ half-hour you corrected is skipped.
   that span re-settled (`_maybe_reread_since_agreement`, marked in `kraken_state`
   `agreement_history_read`). A half-hourly kWh window longer than 28 days is asked in pieces that each
   fit on one page (`get_consumption`, `_CONSUMPTION_CHUNK`), each half-hour kept once: EDF's second page
-  repeated half-hours and left others out. Rates come from the stitched schedule of each agreement. The current tariff's own schedule
+  repeated half-hours and left others out. A piece whose answer still repeats a half-hour is asked
+  again a day at a time (`_CONSUMPTION_RETRY_CHUNK`), with a warning: a supplier paging smaller than
+  asked would lose rows inside a piece too. Rates come from the stitched schedule of each agreement. The current tariff's own schedule
   (an account with one agreement, the standing charge, export) is fetched from a day before the earlier
   of the channel's first agreement and the first half-hour stored (`_rate_history_from`) — not from the
   product's launch, which on Agile is years of half-hours.

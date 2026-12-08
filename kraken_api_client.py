@@ -48,6 +48,9 @@ _PAGE_SIZE = 1500      # consumption rows per page (API max is large; keep sane)
 # change, plus the period_to half-hour), inside one page. A longer window goes in pieces
 # (get_consumption): a second page is not to be trusted (EDF, 8 Dec 2026).
 _CONSUMPTION_CHUNK = timedelta(days=28)
+# An answer that still repeats a half-hour — a supplier paging smaller than _PAGE_SIZE, out of
+# order — is asked again in pieces of this, which fit on any page (get_consumption).
+_CONSUMPTION_RETRY_CHUNK = timedelta(days=1)
 
 # GraphQL rate-limit error code (Kraken). Surfaced in the errors[] array of an
 # otherwise-200 response. Verified against Octopus GraphQL guides.
@@ -116,22 +119,28 @@ def _iso_naive_utc(s) -> Optional[str]:
     return dt.replace(microsecond=0).isoformat()
 
 
-def _consumption_windows(period_from, period_to) -> list:
-    """get_consumption's asks: [(from, to)] as given, or — a bounded window longer than
-    _CONSUMPTION_CHUNK — consecutive pieces of at most that, each starting where the last ended.
-    An open or unreadable bound is asked as given."""
+def _consumption_windows(period_from, period_to, chunk=_CONSUMPTION_CHUNK) -> list:
+    """get_consumption's asks: [(from, to)] as given, or — a bounded window longer than `chunk`
+    — consecutive pieces of at most that, each starting where the last ended. An open or
+    unreadable bound is asked as given."""
     lo, hi = _iso_naive_utc(period_from), _iso_naive_utc(period_to)
     if not (lo and hi):
         return [(period_from, period_to)]
     a, b = datetime.fromisoformat(lo), datetime.fromisoformat(hi)
-    if b - a <= _CONSUMPTION_CHUNK:
+    if b - a <= chunk:
         return [(period_from, period_to)]
     out = []
     while a < b:
-        nxt = min(a + _CONSUMPTION_CHUNK, b)
+        nxt = min(a + chunk, b)
         out.append((a.isoformat() + "Z", nxt.isoformat() + "Z"))
         a = nxt
     return out
+
+
+def _repeats_a_half_hour(rows) -> int:
+    """How many rows repeat a half-hour already in `rows` — none in a sound answer to one ask."""
+    keys = [k for k in (_iso_naive_utc(r.get("interval_start")) for r in rows) if k]
+    return len(keys) - len(set(keys))
 
 
 def _one_row_a_half_hour(rows, newest_first=False) -> list:
@@ -906,23 +915,43 @@ class KrakenAPIClient:
         window repeated some half-hours and left out others, scattered across it (8 Dec 2026:
         2,516 rows, 145 half-hours missing, each returned by a one-day ask), so no answer here
         rests on a second page. REST includes the period_to half-hour, so the pieces' shared
-        boundary comes back twice and is kept once.
+        boundary comes back twice and is kept once. A piece whose answer still repeats a
+        half-hour (a supplier paging smaller than it says, out of order) is asked again a day at a
+        time, with a warning; a sound answer costs no extra ask.
         """
         path = (f"/v1/electricity-meter-points/{mpan}"
                 f"/meters/{serial}/consumption/")
         windows = _consumption_windows(period_from, period_to)
         rows: list[dict] = []
+        extra = 0
         for lo, hi in windows:
             params: dict[str, Any] = {"order_by": order_by}
             if lo:
                 params["period_from"] = lo
             if hi:
                 params["period_to"] = hi
-            rows.extend(await self._get_paginated(path, params))
+            got = await self._get_paginated(path, params)
+            dup = _repeats_a_half_hour(got)
+            days = _consumption_windows(lo, hi, _CONSUMPTION_RETRY_CHUNK) if dup else []
+            if len(days) > 1:
+                # the answer repeats half-hours, so it is missing others: a page the supplier
+                # did not keep in order. Each day fits on any page — ask them one at a time.
+                logger.warning("get_consumption: mpan=%s %s..%s repeated %d half-hour(s) — "
+                               "asking it again a day at a time (%d asks)",
+                               _mask(mpan), lo, hi, dup, len(days))
+                got = []
+                for dlo, dhi in days:
+                    got.extend(await self._get_paginated(
+                        path, {"order_by": order_by, "period_from": dlo, "period_to": dhi}))
+                extra += len(days)
+            elif dup:
+                logger.warning("get_consumption: mpan=%s %s..%s repeated %d half-hour(s)",
+                               _mask(mpan), lo, hi, dup)
+            rows.extend(got)
         rows = _one_row_a_half_hour(rows, newest_first=order_by.startswith("-"))
         logger.info("get_consumption: mpan=%s serial=%s → %d rows%s",
                     _mask(mpan), _mask(serial), len(rows),
-                    " (%d asks)" % len(windows) if len(windows) > 1 else "")
+                    " (%d asks)" % (len(windows) + extra) if len(windows) + extra > 1 else "")
         return rows
 
     async def get_unit_rates(
