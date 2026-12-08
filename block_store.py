@@ -8389,7 +8389,10 @@ class BlockStore:
 
     def ask_candidate_facts(self, floor: str, before: str, mpan: str = "",
                             meter_id: str = "electricity_main") -> list:
-        """Engine step 3a (24 Oct 2026): for each main-meter half-hour with kWh in [floor, before),
+        """Engine step 3a (24 Oct 2026): for each main-meter half-hour with kWh in [floor, before) —
+        the meter's, or the supplier's settled kWh where the meter's is still 0 (the re-run that
+        carries it follows the poll by seconds, and the bill pass is asked first: 8 Dec 2026, EDF
+        half-hours a long read filled waited an hour for their bills, red),
         the facts the one ask selector reads — read-only, one pass. `bill_mpan` a bill cached for
         `mpan`; `bill_any` for any MPAN; `cost_only` the latest cached bill has a cost and no
         breakdown; `bill_imported` the bill cached for `mpan` is the import's own (label IMPORTED);
@@ -8415,7 +8418,7 @@ class BlockStore:
             "          AND d.kind = 'completed' AND d.energy_kwh IS NOT NULL) AS completed, "
             "  EXISTS (SELECT 1 FROM dispatch_slots s WHERE s.slot_start = b.block_start "
             "          AND (s.off_peak = 1 OR s.source = 'smart-charge-completed')) AS slot "
-            "FROM blocks b WHERE b.meter_id = ? AND b.imp_kwh > 0 "
+            "FROM blocks b WHERE b.meter_id = ? AND (b.imp_kwh > 0 OR b.imp_kwh_api > 0) "
             "  AND b.block_start >= ? AND b.block_start < ? ORDER BY b.block_start",
             (mpan or "", mpan or "", meter_id, floor, before)).fetchall()
         return [dict(r) for r in rows]
@@ -8431,15 +8434,17 @@ class BlockStore:
         return [dict(r) for r in rows]
 
     def get_imp_kwh(self, starts, meter_id: str = "electricity_main") -> dict:
-        """{block_start: imp_kwh} for the blocks in `starts` (absent where there is no block) —
-        what EMT holds against a bill's answer (bill and split paths design §6 (a))."""
+        """{block_start: kWh} for the blocks in `starts` (absent where there is no block) — what EMT
+        holds against a bill's answer (bill and split paths design §6 (a)): the settled kWh where
+        there is one, so a half-hour asked before its re-run carries it is not read as zero."""
         starts = [s for s in dict.fromkeys(starts or []) if s]
         out = {}
         for i in range(0, len(starts), 500):
             chunk = starts[i:i + 500]
             for r in self._conn.execute(
-                    "SELECT block_start, imp_kwh FROM blocks WHERE meter_id = ? "
-                    "AND block_start IN (%s)" % ",".join("?" * len(chunk)), [meter_id] + chunk):
+                    "SELECT block_start, COALESCE(imp_kwh_api, imp_kwh) FROM blocks "
+                    "WHERE meter_id = ? AND block_start IN (%s)" % ",".join("?" * len(chunk)),
+                    [meter_id] + chunk):
                 out[r[0]] = r[1]
         return out
 

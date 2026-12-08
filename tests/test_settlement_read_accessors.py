@@ -176,6 +176,42 @@ class MeasuredCostsToApply(unittest.TestCase):
         self.assertEqual(st.get_measured_costs_to_apply("123", "2026-01-01T00:00:00"), [])
 
 
+class SettledKwhBeforeItsRerun(unittest.TestCase):
+    """8 Dec 2026: a long EDF read filled half-hours the meter had at 0 kWh. The bill pass ran
+    straight after the poll, before the PASS 2 re-run carried the settled kWh into `imp_kwh`, so
+    it passed them by, and they stayed red, overdue, until the next pass an hour later."""
+
+    def setUp(self):
+        self.st = _mk_store()
+
+    def _starts(self):
+        return [f["block_start"] for f in self.st.ask_candidate_facts("2026-01-01", "2027-01-01")]
+
+    def test_a_settled_kwh_on_a_zero_meter_is_a_candidate(self):
+        """Regression: the meter's 0, the supplier's 3.742 settled — asked for its bill."""
+        _block(self.st, imp_kwh=0.0, imp_kwh_api=3.742)
+        self.assertEqual(self._starts(), [S])
+
+    def test_the_bill_is_held_against_the_settled_kwh(self):
+        """Regression: what EMT holds against the answer is the settled kWh, so an answer of
+        nothing drawn is not taken as agreeing with the meter's 0."""
+        _block(self.st, imp_kwh=0.0, imp_kwh_api=3.742)
+        self.assertEqual(self.st.get_imp_kwh([S]), {S: 3.742})
+
+    def test_GUARD_nothing_drawn_either_way_is_not(self):
+        _block(self.st, imp_kwh=0.0, imp_kwh_api=0.0)
+        self.assertEqual(self._starts(), [])
+
+    def test_GUARD_an_unsettled_zero_is_not(self):
+        _block(self.st, imp_kwh=0.0, imp_kwh_api=None)
+        self.assertEqual(self._starts(), [])
+
+    def test_GUARD_an_unsettled_meter_kwh_is_held_as_is(self):
+        _block(self.st, imp_kwh=1.5, imp_kwh_api=None)
+        self.assertEqual(self._starts(), [S])
+        self.assertEqual(self.st.get_imp_kwh([S]), {S: 1.5})
+
+
 class Surfaces(unittest.TestCase):
 
     def test_all_four_are_reads(self):
