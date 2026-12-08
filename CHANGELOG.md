@@ -7,6 +7,11 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **A move to EDF reads EDF's own history.** Where your history came from v4 on Octopus and you've since
+  moved to EDF, EMT reads EDF's half-hourly figures once, from your first EDF agreement, and settles the
+  half-hours v4 could only estimate — they stayed red on Data Management, as EMT re-reads the last 30 days
+  only. The settings periods before that agreement are labelled Octopus, not EDF, so the daily warning that
+  thousands of EDF half-hours were on no EDF agreement stops.
 - **A charge's last half-hour keeps the car when Octopus's first answer drops it.** Octopus sometimes
   first puts a dispatched half-hour wholly on the house, and corrects it days later. EMT waits for the
   correction where it knows the car drew — but at the tail of a charge the dispatch's own figure could be

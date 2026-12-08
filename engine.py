@@ -8491,6 +8491,7 @@ def _store_agreements(acct: str, rows: list) -> "dict | None":
         logger.info("tariff agreements: stored — %d added, %d superseded, %d kept",
                     len(diff["added"]), len(diff["superseded"]), len(diff["kept"]))
     _load_stored_agreements()
+    _close_label_at_first_agreement()
     _log_label_mismatch()
     _forget_refused()
     if diff["added"] or diff["superseded"]:
@@ -8653,6 +8654,119 @@ async def _settle_spans_pass(max_days: int = 100000) -> int:
             logger.info("settle spans: the queue re-settled")
         await _aio.sleep(_SETTLE_HISTORY_PACE_S)
     return written
+
+
+def _first_agreement_start(channel: str = "import"):
+    """The start of the account's first agreement on `channel` (naive-UTC ISO), or None. A
+    zero-length agreement is not one: EDF lists sign-up blips that start and end at once (an EDF
+    tester's account, 7 Dec 2026: a Standard Variable on 1 July, months before the first real one)."""
+    starts = [vf for _c, vf, vt in _agreement_windows(channel) if vf and (vt is None or vt > vf)]
+    return min(starts) if starts else None
+
+
+def _history_supplier(own):
+    """The supplier the history was recorded with, where EMT knows it and it is not `own`: the v4
+    import's (v4 signed in to Octopus alone, so a v4 database is an Octopus one unless stamped
+    otherwise). None where it is not known, or is the account's own."""
+    try:
+        import suppliers as _sup
+        audit = _reader().get_meta("import_audit") or {}
+        s = _sup.normalize(((audit.get("source") or {}) if isinstance(audit, dict) else {}).get("supplier"))
+    except Exception:
+        return None
+    return s if s and s != own else None
+
+
+def _local_midnight(iso: str, tz_name: str) -> bool:
+    """True where naive-UTC `iso` is midnight in `tz_name`: where a config period may be split."""
+    try:
+        from zoneinfo import ZoneInfo
+        t = datetime.fromisoformat(iso).replace(tzinfo=timezone.utc).astimezone(ZoneInfo(tz_name or "UTC"))
+        return (t.hour, t.minute, t.second) == (0, 0, 0)
+    except Exception:
+        return False
+
+
+def _close_label_at_first_agreement() -> int:
+    """A history recorded with another supplier keeps that supplier's label before the account's
+    first agreement (the user, 8 Dec 2026: an EDF tester, on Octopus until 22 Sep 2026, had every
+    period labelled EDF back to 2024, and the label check warned daily). A period labelled with the
+    account's supplier that starts before the first agreement is relabelled with the history's
+    supplier — split at the agreement's start where it runs past it. Only where the history's
+    supplier is known (_history_supplier) and the split falls on a local midnight; otherwise the
+    label check still warns. Agreements already decide every half-hour's state, so no figure moves.
+    Returns the periods relabelled. Never raises."""
+    try:
+        import suppliers as _sup
+        acct = _api_supplier()
+        first = _first_agreement_start("import")
+        prev = _history_supplier(acct)
+        if not acct or not first or not prev:
+            return 0
+        done = 0
+        for p in _reader().config_period_labels():
+            if _sup.normalize(p["supplier"]) != acct or p["effective_from"] >= first:
+                continue
+            if p["effective_to"] is None or p["effective_to"] > first:
+                if not _local_midnight(first, p["timezone"]):
+                    continue
+                _store.split_config_period_at(p["id"], first, change_reason="Supplier changed")
+            _store.set_config_period_supplier(p["id"], prev)
+            done += 1
+            logger.info("tariff agreements: the period from %s labelled %s before the first %s "
+                        "agreement (%s)", p["effective_from"], _sup.label(prev) or prev,
+                        _sup.label(acct) or acct, first)
+        return done
+    except Exception as e:
+        logger.warning("tariff agreements: the label before the first agreement not set (%s)", e)
+        return 0
+
+
+# kraken_state: "<supplier>|<first agreement start>" once the history inside that account's
+# agreements has been read from it (_maybe_reread_since_agreement)
+_AGREEMENT_REREAD_KEY = "agreement_history_read"
+
+
+async def _maybe_reread_since_agreement(ingester) -> "dict | None":
+    """Once per account: read the supplier's own half-hourly kWh from its first agreement to where
+    the poll reaches (the user, 8 Dec 2026). A history recorded with another supplier (a v4
+    import, v4 signed in to Octopus) holds that supplier's figures, or none: an EDF tester's v4,
+    signed in to Octopus after the switch, settled 132 half-hours from 2 Oct to 4 Nov 2026 from
+    the meter's own reading, and the daily sweep reaches back 30 days only, so they stayed red.
+    The window is re-read through the poll (cursor untouched), its devices rebuilt, and the span
+    queued to re-settle; the bills for what settles are then asked as any other. Only where the
+    history's supplier is known and is not the account's. The summary, or None."""
+    try:
+        acct = _api_supplier()
+        first = _first_agreement_start("import")
+        if not acct or not first or not _history_supplier(acct):
+            return None
+        mark = "%s|%s" % (acct, first)
+        if _reader().get_kraken_state(_AGREEMENT_REREAD_KEY) == mark:
+            return None
+        oldest, _last = _reader().block_span("electricity_main")
+        reach = (datetime.utcnow() - timedelta(days=max(1, int(ingester.backfill_days or 0)))
+                 ).replace(microsecond=0).isoformat()
+        lo = max(first, oldest) if oldest else None
+        if lo is None or lo >= reach:
+            _store.set_kraken_state(_AGREEMENT_REREAD_KEY, mark)
+            return None
+        summary = await ingester.poll(window=(lo + "Z", reach + "Z"), advance_cursor=False)
+        if summary.get("errors"):
+            logger.warning("tariff agreements: reading %s's history from %s failed (asked again "
+                           "next cycle): %s", acct, lo, summary["errors"][0])
+            return summary
+        await rebuild_devices_after_backfill(summary)
+        _queue_settle_spans([[lo, reach]], why="tariff agreements: %s's own history read" % acct)
+        _store.set_kraken_state(_AGREEMENT_REREAD_KEY, mark)
+        logger.info("tariff agreements: %s's history read from its first agreement — %s to %s, "
+                    "%d import and %d export half-hour(s)", acct, lo, reach,
+                    summary.get("stored", 0), summary.get("export_stored", 0))
+        return summary
+    except Exception as e:
+        logger.warning("tariff agreements: reading the history since the first agreement "
+                       "skipped (%s)", e)
+        return None
 
 
 def _log_label_mismatch() -> None:
@@ -13849,6 +13963,8 @@ async def kraken_poll_task(ha: HAClient):
             _maybe_settle_history()
             # G2b: a closed agreement's prices not kept yet, a few a cycle, once ever
             await _fetch_closed_agreement_prices()
+            # a history recorded with another supplier, read from this one once (8 Dec 2026)
+            await _maybe_reread_since_agreement(ingester)
             summary = await ingester.poll()
             await rebuild_devices_after_backfill(summary)
             logger.info(

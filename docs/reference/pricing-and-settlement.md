@@ -58,7 +58,13 @@ half-hour you corrected is skipped.
   *published* or *none*. Published is one leg at the schedule's rate; none is `no_agreement`, priced at
   the configured rate. A config period labelled with a supplier other than the one EMT signs in to
   (`settlement_state.other_supplier`; Octopus where there is no API) is `no_agreement` too, and never
-  asked: on an EDF account an EDF-labelled period is the account's own. Rates come from the stitched schedule of each agreement. The current tariff's own schedule
+  asked: on an EDF account an EDF-labelled period is the account's own. Where the history was
+  recorded with another supplier (a v4 import's, Octopus), a period labelled with the account's
+  supplier before its first agreement takes that supplier's label, split at the agreement's start on a
+  local midnight (`_close_label_at_first_agreement`; a zero-length agreement is not the first), and
+  the account's own half-hourly kWh is read once from its first agreement to where the poll reaches,
+  that span re-settled (`_maybe_reread_since_agreement`, marked in `kraken_state`
+  `agreement_history_read`). Rates come from the stitched schedule of each agreement. The current tariff's own schedule
   (an account with one agreement, the standing charge, export) is fetched from a day before the earlier
   of the channel's first agreement and the first half-hour stored (`_rate_history_from`) — not from the
   product's launch, which on Agile is years of half-hours.

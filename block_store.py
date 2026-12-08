@@ -4365,6 +4365,22 @@ class BlockStore:
             + (" AND NOT (" + cond + ")" if windows else ""), [meter_id] + ids + args).fetchone()
         return {"n": int(r["n"] or 0), "first": r["first"], "last": r["last"]}
 
+    def config_period_labels(self) -> list:
+        """[{id, effective_from, effective_to, timezone, supplier}] of every config period, oldest
+        first: what the supplier label check and its relabel read."""
+        return [dict(r) for r in self._conn.execute(
+            "SELECT id, effective_from, effective_to, timezone, supplier FROM config_periods "
+            "ORDER BY effective_from")]
+
+    def set_config_period_supplier(self, period_id: int, supplier: str,
+                                   change_reason: Optional[str] = None) -> None:
+        """Label one config period with `supplier` (a registry key), and its change reason where
+        given; nothing else on the period moves."""
+        with self._conn:
+            self._conn.execute(
+                "UPDATE config_periods SET supplier = ?, change_reason = COALESCE(?, change_reason) "
+                "WHERE id = ?", (supplier, change_reason, period_id))
+
     def replace_tariff_agreements(self, account: str, rows, fetched_at: str) -> dict:
         """Discovery's answer replaces the account's current agreements wholesale, in one
         transaction (G1 design §2): a row the answer still holds — the same MPAN, direction,
