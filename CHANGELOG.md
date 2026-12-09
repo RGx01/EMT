@@ -7,6 +7,10 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **The table follows your pointer.** Hovering a bar in Usage Stats lights its row in the table below, the
+  column of the part of the bar you're over, and the figure where they meet, and the table scrolls smoothly to
+  the row. In Rate brackets it lights the bracket's row. It clears when you move off the chart; on a phone a
+  tap lights them without scrolling the page.
 - **One re-fetch is enough on a day the battery covered.** When your battery or solar covers the
   house, your meter's reading can stand still for a half-hour where your supplier's figures show
   0.001 kWh. A re-fetch asked for bills only where EMT had seen use, so those half-hours got their
