@@ -258,7 +258,7 @@ class ThePages(unittest.TestCase):
 
     def test_the_table_ends_with_total(self):
         build = _js_fn(CHARTS, "barSolarBuildTable")
-        self.assertIn("th(BAR_SOLAR_COLOR, 'Total')", build)
+        self.assertIn("th(BAR_SOLAR_COLOR, 'Total', 'total')", build)
         self.assertNotIn("'Solar yield') +", build)
 
     def test_the_end_date_waits_to_be_asked_for(self):
