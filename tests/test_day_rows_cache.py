@@ -118,5 +118,67 @@ class TheClientCache(unittest.TestCase):
         self.assertIn("if (!inflight) inflight = update(token)", _MOD)
 
 
+@unittest.skipUnless(__import__("shutil").which("node"), "node not available")
+class TheCacheFollowsTheVersion(unittest.TestCase):
+    """Regression (9 Dec 2026, the user): the car's carbon, worked out by the code, reached only the days whose
+    data moved after the update — the cache followed the data, not the code. Kept rows from another EMT version
+    are fetched whole once, and not painted. EMTDayRows run under node against a stand-in server."""
+
+    def _run(self, kept_ver, now_ver, script):
+        import json as _json
+        import subprocess
+        cache = {"payload": {"rows": [{"year": 2026, "month": 9, "day": 9, "old": True}], "meters": []},
+                 "since": "2026-08-05", "history": "h", "epoch": "e", "config": "c",
+                 "days": {"2026-09-09": "d"}, "token": "t"}
+        if kept_ver is not None:
+            cache["ver"] = kept_ver
+        src = "\n".join([
+            "var store = {}; var localStorage = {getItem: function (k) { return store[k] || null; },"
+            " setItem: function (k, v) { store[k] = v; }, removeItem: function (k) { delete store[k]; }};",
+            "var window = {}; var asked = [];",
+            "var EMT = {appVersion: %s, carFigure: function () { return 'octopus'; }, carQ: function () { return ''; },"
+            " lsKey: function (n) { return n + '::default'; }};" % _json.dumps(now_ver),
+            "store['emt_day_rows2::default'] = %s;" % _json.dumps(_json.dumps(cache)),
+            "function apiUrl(u) { return u; }",
+            "async function fetch(u) { asked.push(u); var j = u.indexOf('fields=days') >= 0"
+            " ? {fingerprint: {history: 'h', epoch: 'e', config: 'c', days: {'2026-09-09': 'd'}}}"
+            " : {stats: {rows: [{year: 2026, month: 9, day: 9, old: false}], meters: []}};"
+            " return {status: 200, json: async function () { return j; }}; }",
+            _MOD.replace("window.EMTDayRows", "var EMTDayRows"),
+            script])
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+            f.write(src)
+        try:
+            r = subprocess.run(["node", f.name], capture_output=True, text=True, timeout=60)
+        finally:
+            os.unlink(f.name)
+        if r.returncode:
+            raise AssertionError(r.stderr)
+        return _json.loads(r.stdout)
+
+    GET = ("EMTDayRows.get('t').then(function (p) { console.log(JSON.stringify({old: p.rows[0].old, asked: asked,"
+           " ver: JSON.parse(store['emt_day_rows2::default']).ver})); });")
+
+    def test_rows_kept_by_another_version_are_fetched_whole(self):
+        out = self._run("2026.12.5b4", "2026.12.5b5", self.GET)
+        self.assertFalse(out["old"])
+        self.assertTrue(any("kind=all&fields=stats" in u for u in out["asked"]))
+        self.assertEqual(out["ver"], "2026.12.5b5")
+
+    def test_rows_kept_before_the_version_was_kept_are_fetched_whole(self):
+        self.assertFalse(self._run(None, "2026.12.5b5", self.GET)["old"])
+
+    def test_the_same_version_only_checks(self):
+        """GUARD: the same version keeps its rows and asks only what moved."""
+        out = self._run("2026.12.5b5", "2026.12.5b5", self.GET)
+        self.assertTrue(out["old"])
+        self.assertFalse(any("kind=all&fields=stats" in u for u in out["asked"]))
+
+    def test_another_versions_rows_are_not_painted(self):
+        peek = "console.log(JSON.stringify(EMTDayRows.peek()));"
+        self.assertIsNone(self._run("2026.12.5b4", "2026.12.5b5", peek))
+        self.assertIsNotNone(self._run("2026.12.5b5", "2026.12.5b5", peek))
+
+
 if __name__ == "__main__":
     unittest.main()

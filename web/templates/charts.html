@@ -556,6 +556,9 @@ window.EMTDayRows = (function () {
   // one cache per car choice, so switching is a whole fetch the first time and instant after.
   // `2` (28 Nov 2026): the car's share changed for days whose data did not move, so rows kept
   // before it are dropped, not served — a day's fingerprint follows its data, not the code.
+  // So the cache keeps the EMT version it was fetched under (`ver`, 9 Dec 2026): after an update
+  // it is fetched whole once, and a change to how a row is worked out reaches every day (the
+  // car's carbon reached only the days that moved, and the half-hours).
   function key() { var n = 'emt_day_rows2' + (EMT.carFigure() === 'meter' ? '_meter' : '');
     try { return EMT.lsKey(n); } catch (e) { return n; } }
   try { localStorage.removeItem(EMT.lsKey('emt_day_rows')); localStorage.removeItem(EMT.lsKey('emt_day_rows_meter')); }
@@ -594,13 +597,13 @@ window.EMTDayRows = (function () {
     var since = addDays(rows.length ? rowDay(rows[rows.length - 1]) : new Date().toISOString().slice(0, 10), -RECENT);
     var f = await check(since);
     write(f ? {payload: payload, since: since, history: f.history, epoch: f.epoch,
-               config: f.config, days: f.days, token: token || null} : null, g);
+               config: f.config, days: f.days, token: token || null, ver: EMT.appVersion || ''} : null, g);
     return payload;
   }
   async function update(token) {
     var g = gen;
     var c = read();
-    if (!c || !c.payload) return whole(token);
+    if (!c || !c.payload || c.ver !== (EMT.appVersion || '')) return whole(token);
     var f = await check(c.since);
     if (!f) { write(null, g); return EMPTY; }
     var rows = c.payload.rows || [], last = rows.length ? rowDay(rows[rows.length - 1]) : c.since;
@@ -633,7 +636,10 @@ window.EMTDayRows = (function () {
     return inflight;
   }
   // What is kept, without asking the server — for an instant first paint.
-  function peek() { var c = read(); return c && c.payload ? {payload: c.payload, token: c.token} : null; }
+  function peek() {
+    var c = read();
+    return c && c.payload && c.ver === (EMT.appVersion || '') ? {payload: c.payload, token: c.token} : null;
+  }
   // The EV Split switch moved: what is kept is the other view's. The new view's is read from its own key.
   function reset() { gen++; mem = null; inflight = null; }
   return {get: get, peek: peek, reset: reset};

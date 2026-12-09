@@ -500,6 +500,8 @@
     EMT.instanceKey = ({{ instance_label|tojson }} || 'default')
       .replace(/[^A-Za-z0-9_-]/g, '_') || 'default';
     EMT.lsKey = function (name) { return name + '::' + EMT.instanceKey; };
+    // EMT's version: what a page's cache keeps beside figures worked out by the code (EMTDayRows)
+    EMT.appVersion = {{ (app_version or '')|tojson }};
     // Who "your supplier" is in a page's own text: 'Octopus Energy', 'EDF', or 'your supplier' with
     // no API. EMT.supplierShort drops "Energy" for running text ("Asking Octopus…").
     EMT.supplierKey = {{ supplier_key|tojson }} || null;
