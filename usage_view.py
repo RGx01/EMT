@@ -330,10 +330,15 @@ def _ev_slot_share(slot, main_by_slot, ev_by_slot, stored_by_slot, bill_split_sl
 
 
 def _dispatch_ev_split_by_bucket(main_by_slot, ev_by_slot, bucket_fn,
-                                 stored_by_slot=None, bill_split_slots=None) -> dict:
+                                 stored_by_slot=None, bill_split_slots=None,
+                                 g_by_slot=None) -> dict:
     """Grid-clip the per-slot dispatch EV to that slot's main import and apportion its
     cost, then bucket to {bucket: {"kwh","cost"}}. Pure — `main_by_slot` is
     {slot: (imp_kwh, imp_cost)}, `ev_by_slot` is {slot: kwh}.
+
+    `g_by_slot` ({slot: g/kWh}, the half-hour's import intensity, `_import_intensity`): the car's
+    grams at it, as `carbon_g`, where a slot has carbon (9 Dec 2026: the car had none, and Direct
+    kept it all, in CO₂). A bucket none of whose car slots has carbon has no `carbon_g`.
 
     BL-9: when `stored_by_slot` supplies a slot's STORED split ({slot: (ev_kwh,
     ev_cost)} — the bill-authoritative 4-rate figures), that is used in preference to
@@ -373,6 +378,8 @@ def _dispatch_ev_split_by_bucket(main_by_slot, ev_by_slot, bucket_fn,
         _acc = out.setdefault(_b, {"kwh": 0.0, "cost": 0.0})
         _acc["kwh"]  += _ek
         _acc["cost"] += _ec
+        if g_by_slot and _slot in g_by_slot:
+            _acc["carbon_g"] = _acc.get("carbon_g", 0.0) + _ek * g_by_slot[_slot]
     return out
 
 
@@ -407,11 +414,20 @@ def _apply_ev_split_to_summary_rows(rows, meters_list, ev_by_bucket,
             _evc = min(_evc, _mm["imp_cost"])
         if _evk <= 1e-9:
             continue
+        # the car's grams, clipped with its kWh and to the house's, moved from Direct as its kWh are
+        _evg = _ev.get("carbon_g")
+        if _evg is not None and _mm.get("carbon_g") is not None:
+            _evg *= _evk / _ev["kwh"] if _ev["kwh"] > 1e-9 else 0.0
+            _evg = max(0.0, min(_evg, _mm["carbon_g"]))
+            _mm["carbon_g"] = round(_mm["carbon_g"] - _evg, 4)
+        else:
+            _evg = None
         _mm["imp_kwh"]  = round(_mm["imp_kwh"]  - _evk, 4)
         _mm["imp_cost"] = round(_mm["imp_cost"] - _evc, 4)
         _row["meters"]["ev_dispatch"] = {
             "imp_kwh": round(_evk, 4), "imp_cost": round(_evc, 4),
-            "exp_kwh": 0.0, "exp_cost": 0.0, "carbon_g": None,
+            "exp_kwh": 0.0, "exp_cost": 0.0,
+            "carbon_g": round(_evg, 4) if _evg is not None else None,
         }
         applied = True
     if applied:
@@ -661,7 +677,7 @@ def _ev_rows(store, cfg, meters, utc_start, utc_end):
         params.append(ev_mid)
     return store._conn.execute(f"""
         SELECT b.block_start, b.meter_id, m.is_sub_meter, b.imp_kwh, b.imp_kwh_grid,
-               b.imp_cost,
+               b.imp_cost, b.exp_kwh, b.carbon_g,
                CASE WHEN COALESCE(m.is_sub_meter, 0) = 0 THEN {_evsplit.sql_kwh('b')} END AS ev_kwh,
                CASE WHEN COALESCE(m.is_sub_meter, 0) = 0 THEN {_evsplit.sql_cost('b')} END AS ev_cost
         FROM blocks b
@@ -675,7 +691,8 @@ def _ev_rows(store, cfg, meters, utc_start, utc_end):
 
 
 def _split_without_charger(store, ev_mid, utc_start, utc_end) -> dict:
-    """{block_start: (kWh, £)}: a charger account's half-hours where the charger has no row and the
+    """{block_start: (kWh, £, g)}, g the car's grams at the half-hour's import intensity, None
+    where it has no carbon: a charger account's half-hours where the charger has no row and the
     main has an EV split (the charger set up after Intelligent began, its history not brought from
     HA). settle() reserved the car there, as with no charger, so the other devices' stored shares
     leave it room; the car is the split (the car's share stored design §7, 28 Nov 2026) — as the
@@ -683,8 +700,9 @@ def _split_without_charger(store, ev_mid, utc_start, utc_end) -> dict:
     if ev_mid is None:
         return {}
     out = {}
-    for bs, k, c in store._conn.execute(
-            "SELECT m.block_start, " + _evsplit.sql_kwh("m") + ", " + _evsplit.sql_cost("m") + " "
+    for bs, k, c, ik, ek, cg in store._conn.execute(
+            "SELECT m.block_start, " + _evsplit.sql_kwh("m") + ", " + _evsplit.sql_cost("m") + ", "
+            "m.imp_kwh, m.exp_kwh, m.carbon_g "
             "FROM blocks m WHERE m.meter_id = 'electricity_main' "
             "AND m.block_start >= ? AND m.block_start < ? "
             "AND m.block_start IN (" + _evsplit.sql_instants() + ") "
@@ -692,7 +710,9 @@ def _split_without_charger(store, ev_mid, utc_start, utc_end) -> dict:
             "                AND s.meter_id = ?)",
             (utc_start, utc_end, utc_start, utc_end, ev_mid)):
         if k is not None and float(k) > 1e-9:
-            out[bs] = (float(k), float(c or 0.0))
+            g = (float(k) * _import_intensity(float(ik or 0.0), float(ek or 0.0), float(cg))
+                 if cg is not None else None)
+            out[bs] = (float(k), float(c or 0.0), g)
     return out
 
 
@@ -702,10 +722,12 @@ def _place_split_car(rows, ev_mid, split, bucket_of, key_fn) -> None:
     if not split:
         return
     acc: dict = {}
-    for bs, (k, c) in split.items():
-        a = acc.setdefault(bucket_of(bs), [0.0, 0.0])
+    for bs, (k, c, g) in split.items():
+        a = acc.setdefault(bucket_of(bs), [0.0, 0.0, None])
         a[0] += k
         a[1] += c
+        if g is not None:
+            a[2] = (a[2] or 0.0) + g
     for row in rows:
         mv = acc.get(key_fn(row))
         _meters = row.get("meters")
@@ -719,6 +741,11 @@ def _place_split_car(rows, ev_mid, split, bucket_of, key_fn) -> None:
         if main is not None:
             main["imp_kwh"] = round(float(main.get("imp_kwh") or 0.0) - mv[0], 4)
             main["imp_cost"] = round(float(main.get("imp_cost") or 0.0) - mv[1], 4)
+            # its grams too, as the car of an account with no charger (9 Dec 2026)
+            if mv[2] is not None and main.get("carbon_g") is not None:
+                g = max(0.0, min(mv[2], float(main["carbon_g"])))
+                main["carbon_g"] = round(float(main["carbon_g"]) - g, 4)
+                ev["carbon_g"] = round(float(ev.get("carbon_g") or 0.0) + g, 4)
 
 
 def _ev_identity(meters_list, ev_meter_id, label="EV"):
@@ -745,11 +772,14 @@ def _apply_ev(store, cfg, raw, rows, meters, utc_start, utc_end, bucket_of, key_
             ev_slot = _dispatch_derived_ev_kwh(
                 [{"slot_start": r["slot_start"], "kind": r["kind"],
                   "energy_kwh": r["energy_kwh"]} for r in drows])
-            main_slot, stored_slot = {}, {}
+            main_slot, stored_slot, g_slot = {}, {}, {}
             for rr in raw:
                 if rr["is_sub_meter"]:
                     continue
                 main_slot[rr["block_start"]] = (float(rr["imp_kwh"] or 0), float(rr["imp_cost"] or 0))
+                if rr["carbon_g"] is not None:
+                    g_slot[rr["block_start"]] = _import_intensity(
+                        float(rr["imp_kwh"] or 0), float(rr["exp_kwh"] or 0), float(rr["carbon_g"]))
                 if rr["ev_kwh"] is not None:          # ev_split: the EV segments
                     stored_slot[rr["block_start"]] = (float(rr["ev_kwh"]),
                                                       float(rr["ev_cost"] or 0))
@@ -757,7 +787,7 @@ def _apply_ev(store, cfg, raw, rows, meters, utc_start, utc_end, bucket_of, key_
             bill_slot = store.slots_with_bill_split(utc_start, utc_end)
             by_bucket = _dispatch_ev_split_by_bucket(
                 main_slot, ev_slot, bucket_of, stored_by_slot=stored_slot,
-                bill_split_slots=bill_slot)
+                bill_split_slots=bill_slot, g_by_slot=g_slot)
         except Exception:
             by_bucket = {}
         import energy_charts as _ec

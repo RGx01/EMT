@@ -7,6 +7,10 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **The car's share of carbon in Usage Stats.** With no EV charger set up as a device, Usage Stats splits
+  the car out of Direct import by your supplier's figures — but in CO₂ the car showed none and Direct kept
+  it all. The car now carries its carbon, at each half-hour's grid intensity, and Direct the rest; the
+  totals don't change.
 - **The table follows your pointer.** Hovering a bar in Usage Stats lights its row in the table below, the
   column of the part of the bar you're over, and the figure where they meet, and the table scrolls smoothly to
   the row. In Rate brackets it lights the bracket's row. It clears when you move off the chart; on a phone a
