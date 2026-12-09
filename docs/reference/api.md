@@ -84,6 +84,9 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   `{series: {n: [kWh, £, g]}}` per day or half-hour, for `meter`, the house (`electricity_main`), each
   device, `export`, and on an account with no EV meter the car (`ev_series`, `ev_dispatch`) by the Devices
   view's split. `g` is grams of CO₂ (since 4 Nov 2026, for Flow).
+- `fields=stats`: the car carved from Direct import (`ev_dispatch` with no EV meter; a charger's
+  half-hours with no row of its own) carries its `carbon_g` too — its kWh at the half-hour's import
+  intensity (`_import_intensity`), taken from Direct's — since 9 Dec 2026; it had none.
 - `car=meter` (28 Nov 2026): on an account with an EV charger set up as a device, the day charts
   (`include=billing` at `day`), the stats rows and the brackets read each device's stored share in the
   charger's view (`imp_kwh_grid`). Without it, Octopus's view where settle() stored one (a half-hour

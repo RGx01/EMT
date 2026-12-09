@@ -255,6 +255,7 @@ class TheView(unittest.TestCase):
               "function barSolarExport() { var cb = document.getElementById('bar-solar-exp'); return !!(cb && cb.checked); }"
               + "var barSolarArrays = [], BAR_SOLAR_SHADES = ['#ff0'], barSolarShown = [];"
               + self._fn(src, "function barSolarBy(a) {")
+              + self._fn(src, "function barSolarDetail() {")
               + self._fn(src, "function barSolarRestShown(id) {")
               + self._fn(src, "function barSolarInverters() {")
               + self._fn(src, "function barSolarSegments() {")

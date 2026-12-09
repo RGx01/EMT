@@ -5,6 +5,36 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2026.12.5] — 2026-12-09
+
+- **Usage Stats shows every day as the new version works it out.** Usage Stats keeps each day's figures in
+  your browser and asks again only for the days whose data changes, so a fix to how a day is worked out —
+  like the car's carbon below — reached only recent days. After an update it now fetches every day once.
+- **The car's share of carbon in Usage Stats.** With no EV charger set up as a device, Usage Stats splits
+  the car out of Direct import by your supplier's figures — but in CO₂ the car showed none and Direct kept
+  it all. The car now carries its carbon, at each half-hour's grid intensity, and Direct the rest; the
+  totals don't change.
+- **The table follows your pointer.** Hovering a bar in Usage Stats lights its row in the table below, the
+  column of the part of the bar you're over, and the figure where they meet, and the table scrolls smoothly to
+  the row. In Rate brackets it lights the bracket's row. It clears when you move off the chart; on a phone a
+  tap lights them without scrolling the page.
+- **One re-fetch is enough on a day the battery covered.** When your battery or solar covers the
+  house, your meter's reading can stand still for a half-hour where your supplier's figures show
+  0.001 kWh. A re-fetch asked for bills only where EMT had seen use, so those half-hours got their
+  reading but not their bill, and stayed unsettled until a second re-fetch. They're asked in the same
+  re-fetch now.
+- **A re-fetch no longer reports a half-hour that's about to settle as a failure.** Where a re-fetch
+  brings both a half-hour's settled reading and its bill, the bill settles it a few seconds later, once
+  the reading is in. The re-fetch said the bill was stored but not re-settled, so it looked as if you
+  had to apply again. It now says they settle in a few seconds, and redraws them once they have.
+- **Solar yield by strings, inverters or the whole Site.** Usage Stats' Solar yield view draws each
+  inverter's strings, and "rest of" it where they don't report. A new choice beside Export draws it by
+  **Inverters** instead — each inverter's total, from its own sensor or else its strings added up — or as
+  the **Site total**, one bar. It's offered where you have strings or more than one inverter, and kept.
+- **A "now" line on the charts over time.** Usage Stats' bars and running totals, the Billing tab's chart
+  for today and the Overview's today-against-yesterday lines mark where now falls: inside the current
+  half-hour, day, month or year bar, as far across it as now is through it. It moves on each half-hour.
+
 ## [2026.12.4] — 2026-12-08
 
 - **A restored EDF backup reconnects to EDF.** A backup holds no credentials, so after restoring one

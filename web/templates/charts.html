@@ -556,6 +556,9 @@ window.EMTDayRows = (function () {
   // one cache per car choice, so switching is a whole fetch the first time and instant after.
   // `2` (28 Nov 2026): the car's share changed for days whose data did not move, so rows kept
   // before it are dropped, not served — a day's fingerprint follows its data, not the code.
+  // So the cache keeps the EMT version it was fetched under (`ver`, 9 Dec 2026): after an update
+  // it is fetched whole once, and a change to how a row is worked out reaches every day (the
+  // car's carbon reached only the days that moved, and the half-hours).
   function key() { var n = 'emt_day_rows2' + (EMT.carFigure() === 'meter' ? '_meter' : '');
     try { return EMT.lsKey(n); } catch (e) { return n; } }
   try { localStorage.removeItem(EMT.lsKey('emt_day_rows')); localStorage.removeItem(EMT.lsKey('emt_day_rows_meter')); }
@@ -594,13 +597,13 @@ window.EMTDayRows = (function () {
     var since = addDays(rows.length ? rowDay(rows[rows.length - 1]) : new Date().toISOString().slice(0, 10), -RECENT);
     var f = await check(since);
     write(f ? {payload: payload, since: since, history: f.history, epoch: f.epoch,
-               config: f.config, days: f.days, token: token || null} : null, g);
+               config: f.config, days: f.days, token: token || null, ver: EMT.appVersion || ''} : null, g);
     return payload;
   }
   async function update(token) {
     var g = gen;
     var c = read();
-    if (!c || !c.payload) return whole(token);
+    if (!c || !c.payload || c.ver !== (EMT.appVersion || '')) return whole(token);
     var f = await check(c.since);
     if (!f) { write(null, g); return EMPTY; }
     var rows = c.payload.rows || [], last = rows.length ? rowDay(rows[rows.length - 1]) : c.since;
@@ -633,7 +636,10 @@ window.EMTDayRows = (function () {
     return inflight;
   }
   // What is kept, without asking the server — for an instant first paint.
-  function peek() { var c = read(); return c && c.payload ? {payload: c.payload, token: c.token} : null; }
+  function peek() {
+    var c = read();
+    return c && c.payload && c.ver === (EMT.appVersion || '') ? {payload: c.payload, token: c.token} : null;
+  }
   // The EV Split switch moved: what is kept is the other view's. The new view's is read from its own key.
   function reset() { gen++; mem = null; inflight = null; }
   return {get: get, peek: peek, reset: reset};
@@ -721,6 +727,13 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
     </div>
     <div id="bar-sub-bar" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1 1 auto; min-width:0;"></div>
     <div id="bar-toggles" class="bar-toggles">
+      <select id="bar-solar-by" onchange="barSaveState(); barRender();" aria-label="Solar yield by" class="bar-solar-by"
+              title="Strings: each inverter's strings, and what they don't cover. Inverters: each inverter's total. Site total: all of it in one bar."
+              style="display:none; width:auto; flex:0 0 auto; font-size:12px; padding:2px 4px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:4px;">
+        <option value="strings">Strings</option>
+        <option value="inverters">Inverters</option>
+        <option value="total">Site total</option>
+      </select>
       <label id="bar-solar-exp-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"
              title="The grid export below the axis, beside what the panels made">
         <input type="checkbox" id="bar-solar-exp" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
@@ -1313,6 +1326,8 @@ function barPdfSettings() {
   var lbl = document.querySelector('#bar-sub-bar .bar-period-label');
   add(lbl ? 'Range' : 'Years', lbl ? lbl.textContent.trim()
       : Array.from(barActiveYears).sort().join(', '));
+  var _sby = document.getElementById('bar-solar-by');
+  if (shown(_sby) && _sby.selectedIndex >= 0) add('Solar', _sby.options[_sby.selectedIndex].text);
   var opts = [['bar-solar-exp-wrap', 'bar-solar-exp', 'Export'],
               ['bar-standing-wrap', 'bar-standing-cb', 'Standing charge'],
               ['bar-net-wrap', 'bar-net-cb', null], ['bar-run-wrap', 'bar-run-cb', 'Running total'],
@@ -1683,6 +1698,17 @@ var barSolarArrays = [];          // [{id, name, parent, combined, measured}] (t
 var BAR_SOLAR_COLOR = '#f5b301';
 function barSolar() { return barShow === 'solar'; }
 function barSolarExport() { var cb = document.getElementById('bar-solar-exp'); return !!(cb && cb.checked); }
+// How the Solar yield bars are broken down (8 Dec 2026, the user): 'strings' (each inverter's strings and its
+// "rest of", as before), 'inverters' (each inverter's total: its own sensor, else its strings added up), or
+// 'total' (the Site's, one bar). Offered only where it changes something: strings, or two inverters.
+function barSolarDetail() {
+  var el = document.getElementById('bar-solar-by'), v = el ? el.value : 'strings';
+  return v === 'inverters' || v === 'total' ? v : 'strings';
+}
+function barSolarByOffered() {
+  var arr = (barSolarArrays || []).filter(function(a) { return !a.archived; });
+  return arr.some(function(a) { return a.parent != null; }) || arr.filter(function(a) { return a.parent == null; }).length > 1;
+}
 
 var MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -1739,6 +1765,7 @@ function barSaveState() {
       accStanding: barAccIncStanding,
       span:        barSpanId,
       solarExp:    barSolarExport(),
+      solarBy:     barSolarDetail(),
     }));
   } catch(e) {}
 }
@@ -1799,6 +1826,8 @@ function barLoadState(availableYears) {
     if (st.show === 'solar' && barHasSolar) { barShow = 'solar'; barSolarPrevMetric = barMetric; barMetric = 'kwh'; }
     var _se = document.getElementById('bar-solar-exp');
     if (_se) _se.checked = st.solarExp === true;
+    var _sb = document.getElementById('bar-solar-by');
+    if (_sb) _sb.value = (st.solarBy === 'inverters' || st.solarBy === 'total') ? st.solarBy : 'strings';
     if (typeof st.accSeries === 'string') barAccSeries = st.accSeries;
     if (st.accMode === 'lifetime' || st.accMode === 'year') barAccMode = st.accMode;
     if (st.accView === 'line' || st.accView === 'spiral') barAccView = st.accView;
@@ -2449,6 +2478,39 @@ function barEraMarks(chart, ranges, lanes) {
   });
   return out;
 }
+// The now marker's x on the bar chart (8 Dec 2026, the user): inside the bar now falls in, as far across it
+// as now is through its half-hour, day, month or year. HH: each row's own UTC start (`slot`), so a clock
+// change's day is right; the rest: the bar's local dates (`bucketRanges`), today's minutes as a fraction.
+function barNowX(chart, pd) {
+  var xs = chart.scales.x, rows = pd.aggList || [], n = (pd.labels || []).length;
+  if (!n || !xs) return null;
+  var w = n > 1 ? xs.getPixelForValue(1) - xs.getPixelForValue(0) : xs.right - xs.left;
+  // across the bar as drawn, not its whole slot: a bar is narrower than its slot, and 25% of a month's slot
+  // fell on the bar's left edge (8 Dec 2026, the user). The slot where no bar is drawn there.
+  function at(i, f) {
+    for (var k = 0; k < chart.data.datasets.length; k++) {
+      var meta = chart.getDatasetMeta(k), el = meta && meta.type === 'bar' && !meta.hidden && meta.data[i];
+      if (el && el.width > 0 && isFinite(el.x)) return el.x - el.width / 2 + f * el.width;
+    }
+    return xs.getPixelForValue(i) - w / 2 + f * w;
+  }
+  if (pd.isHH) {
+    var t = Date.now(), bm = (barBlockMinutes || 30) * 6e4;
+    for (var i = 0; i < rows.length; i++) {
+      var a = rows[i] && rows[i].slot ? Date.parse(rows[i].slot + 'Z') : NaN;
+      if (a <= t && t < a + bm) return at(i, (t - a) / bm);
+    }
+    return null;
+  }
+  // a bar's whole period where its dates are clipped (Span's, to the span: its last month ends at now)
+  var nl = EMT.nowLocal(), r = pd.nowRanges || pd.bucketRanges || [], day = barDayNo(nl.ymd) + nl.min / 1440;
+  for (var j = 0; j < r.length; j++) {
+    if (!r[j] || !(r[j].from <= nl.ymd && nl.ymd < r[j].to)) continue;
+    return at(j, (day - barDayNo(r[j].from)) / (barDayNo(r[j].to) - barDayNo(r[j].from)));
+  }
+  return null;
+}
+
 function barErasPlugin(ranges, lanes) {
   return {
     id: 'emtEras',
@@ -2855,7 +2917,7 @@ function barBrTableRows(aggList, series, side, ex) {
   var rows = '';
   ns.forEach(function(n) {
     var v = sum[n];
-    rows += '<tr><td><span class="bar-legend-dot" style="background:' + barBrColor(n, ns, side || undefined, !!side) + ';margin-right:5px;"></span>'
+    rows += '<tr data-row="' + barBrRowKey(side, n) + '"><td><span class="bar-legend-dot" style="background:' + barBrColor(n, ns, side || undefined, !!side) + ';margin-right:5px;"></span>'
       + barBrLabel(n) + '</td><td>' + v[0].toFixed(3) + ' kWh</td><td>' + money(v[1]) + '</td><td>'
       + avg(v[0], v[1]) + '</td><td>' + share(v[0]) + '</td></tr>';
   });
@@ -2976,12 +3038,16 @@ function barSpanData(sp) {
     out = {labels: months.map(function(m) { return BAR_ACC_MON[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4); }),
            aggList: months.map(function(m) { return barAggRows(function(r) { return inSpan(r) && barFlowYmd(r).slice(0, 7) === m; }); }),
            bucketRanges: months.map(function(m) { var f = m + '-01'; return clipRange(f, barAddMonth(f)); }),
+           // the whole month, for the now marker: the span's own end (now) clips December to 1–9 Dec, and
+           // 8 Dec read as nearly through it (8 Dec 2026)
+           nowRanges: months.map(function(m) { var f = m + '-01'; return {from: f, to: barAddMonth(f)}; }),
            keys: months};
   } else {
     var years = [...new Set(ymd.map(function(d) { return d.slice(0, 4); }))].sort();
     out = {labels: years.slice(),
            aggList: years.map(function(y) { return barAggRows(function(r) { return inSpan(r) && barFlowYmd(r).slice(0, 4) === y; }); }),
            bucketRanges: years.map(function(y) { return clipRange(y + '-01-01', (+y + 1) + '-01-01'); }),
+           nowRanges: years.map(function(y) { return {from: y + '-01-01', to: (+y + 1) + '-01-01'}; }),
            keys: years};
   }
   if (monthFirst) {
@@ -3407,6 +3473,7 @@ function barBrSyncUI() {
   var so = barSolar();
   vis('bar-net-wrap', !on && !fl && !so, 'flex');
   vis('bar-solar-exp-wrap', so, 'flex');
+  vis('bar-solar-by', so && barSolarByOffered(), '');
   vis('bar-metric-seg', !so, '');           // kWh only
   vis('bar-car-seg', !so && !!EMT.hasEvMeter, 'inline-flex');   // no car in the panels' yield
   vis('bar-sort-btn', !on && !fl);
@@ -3440,7 +3507,7 @@ function barGetDatasets(labels, aggList, isHH) {
 
   barMeters.forEach(function(meter) {
     datasets.push({
-      label: meter.label + ' import',
+      label: meter.label + ' import', _col: (barMetric === 'co2' ? 'co2_imp_' : 'imp_') + meter.id,
       data: aggList.map(function(agg) { return Math.round(barVal(agg, meter.id, false) * 1000) / 1000; }),
       backgroundColor: meter.color,
       borderRadius: 0,
@@ -3450,7 +3517,7 @@ function barGetDatasets(labels, aggList, isHH) {
 
   if (barMetric === 'cost') {
     datasets.push({
-      label: 'Standing charge',
+      label: 'Standing charge', _col: 'standing',
       data: aggList.map(function(agg) { return barIncStanding() ? Math.round(barStandingVal(agg) * 1000) / 1000 : 0; }),
       backgroundColor: '#4b5563',
       borderRadius: 0,
@@ -3466,7 +3533,7 @@ function barGetDatasets(labels, aggList, isHH) {
     });
     if (hasExport) {
       datasets.push({
-        label: 'Export offset',
+        label: 'Export offset', _col: 'co2_exp',
         data: aggList.map(function(agg) {
           var total = Object.values(agg.meters || {}).reduce(function(s,m){ return s+(m.carbon_g_exp||0); }, 0);
           return -Math.round(total * 100) / 100;
@@ -3482,7 +3549,7 @@ function barGetDatasets(labels, aggList, isHH) {
     });
     if (hasExport) {
       datasets.push({
-        label: 'Export',
+        label: 'Export', _col: 'exp',
         data: aggList.map(function(agg) {
           var total = Object.values(agg.meters || {}).reduce(function(s,m){ return s+(barMetric==='kwh'?m.exp_kwh:m.exp_cost); }, 0);
           return -Math.round(total * 1000) / 1000;
@@ -3497,7 +3564,7 @@ function barGetDatasets(labels, aggList, isHH) {
   var _ls = barLineStyle(aggList.length);
   if (barShowNet()) {
     datasets.push({
-      type: 'line', label: barNetLabel(), _net: true,
+      type: 'line', label: barNetLabel(), _net: true, _col: 'total',
       data: barNetSeries(aggList, isHH),
       yAxisID: isHH ? 'yNet' : 'y',
       borderColor: barNetColor(), backgroundColor: barNetColor(),
@@ -3549,10 +3616,16 @@ function barSolarRestShown(id) {
   return (barSolarShown || []).some(function(a) { return (barSolarBy(a)['u' + id] || 0) > 0.0005; });
 }
 function barSolarSegments() {
-  var invs = barSolarInverters();
-  if (!invs.length || (invs.length === 1 && !invs[0].strings.length))
-    return [{key: invs.length ? String(invs[0].inv.id) : null, label: 'Solar yield', color: BAR_SOLAR_SHADES[0], site: true}];
+  var invs = barSolarInverters(), by = barSolarDetail();
+  if (!invs.length || (invs.length === 1 && (by !== 'strings' || !invs[0].strings.length)) || by === 'total')
+    return [{key: invs.length === 1 ? String(invs[0].inv.id) : null, label: 'Solar yield', color: BAR_SOLAR_SHADES[0], site: true}];
   var out = [], n = 0;
+  if (by === 'inverters') {
+    invs.forEach(function(g) {
+      out.push({key: String(g.inv.id), label: g.inv.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length]});
+    });
+    return out;
+  }
   invs.forEach(function(g) {
     var t = g.inv;
     if (!g.strings.length) { out.push({key: String(t.id), label: t.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length]}); return; }
@@ -3576,12 +3649,12 @@ function barSolarSegValue(seg, a) {
 function barSolarDatasets(aggList) {
   barSolarShown = aggList;
   var ds = barSolarSegments().map(function(seg) {
-    return {label: seg.label, _solar: true,
+    return {label: seg.label, _solar: true, _col: seg.site ? 'total' : seg.key,
             data: aggList.map(function(a) { var v = barSolarSegValue(seg, a); return v == null ? null : Math.round(v * 1000) / 1000; }),
             backgroundColor: seg.color, borderRadius: 0, stack: 'main'};
   });
   if (barSolarExport()) {
-    ds.push({label: 'Export', data: aggList.map(function(a) { return -Math.round((a.exp_kwh || 0) * 1000) / 1000; }),
+    ds.push({label: 'Export', _col: 'exp', data: aggList.map(function(a) { return -Math.round((a.exp_kwh || 0) * 1000) / 1000; }),
              backgroundColor: barExportColor, borderRadius: 3, stack: 'main'});
   }
   return ds;
@@ -3616,7 +3689,14 @@ function barSolarLegend(el, dot) {
 // (its own sensor where it holds the half-hour, else its strings added up); then Total, the Site's. With one
 // inverter its total is the Total, so it has no column of its own.
 function barSolarColumns() {
-  var invs = barSolarInverters(), cols = [], n = 0;
+  var invs = barSolarInverters(), cols = [], n = 0, by = barSolarDetail();
+  if (by === 'total') return cols;
+  if (by === 'inverters') {
+    if (invs.length > 1) invs.forEach(function(g) {
+      cols.push({key: String(g.inv.id), label: g.inv.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length]});
+    });
+    return cols;
+  }
   if (!(invs.length === 1 && !invs[0].strings.length)) invs.forEach(function(g) {
     g.strings.forEach(function(k) { cols.push({key: String(k.id), label: k.name, color: BAR_SOLAR_SHADES[n++ % BAR_SOLAR_SHADES.length]}); });
     if (g.strings.length && g.inv.measured && barSolarRestShown(g.inv.id))
@@ -3632,11 +3712,11 @@ function barSolarColumns() {
 function barSolarBuildTable(tbl, aggList, labels, pd) {
   barSolarShown = aggList;
   var exp = barSolarExport(), cols = barSolarColumns();
-  var th = function(color, text) {
-    return '<th><span class="bar-legend-dot" style="background:' + color + ';margin-right:5px;"></span>' + barSolEsc(text) + '</th>'; };
+  var th = function(color, text, key) {
+    return '<th data-col="' + barSolEsc(key) + '"><span class="bar-legend-dot" style="background:' + color + ';margin-right:5px;"></span>' + barSolEsc(text) + '</th>'; };
   var html = '<thead><tr><th style="cursor:pointer;user-select:none;" onclick="barToggleSort()" title="Click to change sort order">Period <span id="bar-sort-arrow">' +
-    (barSortDesc ? '↓' : '↑') + '</span></th>' + cols.map(function(c) { return th(c.color, c.label); }).join('') +
-    th(BAR_SOLAR_COLOR, 'Total') + (exp ? th(barExportColor, 'Export') : '') + '</tr>';
+    (barSortDesc ? '↓' : '↑') + '</span></th>' + cols.map(function(c) { return th(c.color, c.label, c.key); }).join('') +
+    th(BAR_SOLAR_COLOR, 'Total', 'total') + (exp ? th(barExportColor, 'Export', 'exp') : '') + '</tr>';
   var ty = 0, te = 0, any = false, body = '', tcol = cols.map(function() { return null; });
   var idx = labels.map(function(_, i) { return i; });
   if (barSortDesc) idx = idx.slice().reverse();
@@ -3651,7 +3731,7 @@ function barSolarBuildTable(tbl, aggList, labels, pd) {
       if (v != null) tcol[k] = (tcol[k] || 0) + v;
       cells += '<td>' + (v == null ? '—' : barFmt(v)) + '</td>';
     });
-    body += '<tr><td>' + barPeriodLabel(labels[i], i, pd) + '</td>' + cells + '<td>' + (y == null ? '—' : barFmt(y)) +
+    body += '<tr data-row="' + i + '"><td>' + barPeriodLabel(labels[i], i, pd) + '</td>' + cells + '<td>' + (y == null ? '—' : barFmt(y)) +
       (a.solar_est_kwh > 0.0005 ? ' <span title="Part of it from HA’s hourly figures, each hour halved" style="color:var(--muted);">≈</span>' : '') +
       '</td>' + (exp ? '<td>' + barFmt(-e) + '</td>' : '') + '</tr>';
   });
@@ -4055,6 +4135,7 @@ function barRender() {
     // the eras first: a chip's hover wins over the tariff band's under it
     plugins: (showEras ? [barErasPlugin(pd.bucketRanges, tariffLanes)] : [])
                .concat(tariffLanes ? [barTariffPlugin(pd.bucketRanges, tariffLanes)] : [])
+               .concat([EMT.nowPlugin(function(ch) { return barNowX(ch, pd); })])
                .concat(pd.groups ? [barGroupSepPlugin(pd.groups, _majors)] : []),
     options: {
       responsive: true, maintainAspectRatio: false,
@@ -4164,7 +4245,7 @@ function barZoomRange(n, z) {
   return [i0, i1];
 }
 // The period's data with every per-bar list cut to the window. Pure.
-var BAR_ZOOM_LISTS = ['labels', 'aggList', 'bucketRanges', 'rawDates', 'keys', 'groups', 'majors', 'bucketYears'];
+var BAR_ZOOM_LISTS = ['labels', 'aggList', 'bucketRanges', 'nowRanges', 'rawDates', 'keys', 'groups', 'majors', 'bucketYears'];
 function barZoomSlice(pd, z) {
   if (!pd || !pd.labels || pd.isHH) return pd;
   var r = barZoomRange(pd.labels.length, z);
@@ -4222,6 +4303,112 @@ function barZoomReset() { barZoom = [0, 1]; barRender(); }
   }
   document.addEventListener('pointerup', end);
   document.addEventListener('pointercancel', end);
+})();
+
+// ── The table follows the hover (9 Dec 2026, the user) ──
+// Hovering the bars lights the table below: the bar's row, the column of the segment under the pointer, and the
+// cell where they meet, outlined in the segment's colour; and the table glides to the row. A row carries its bar's
+// index (`data-row`, so the sort order does not matter) and a column its key (`data-col`, a dataset's `_col`).
+// The marks are one stylesheet, rewritten only when the bar or segment changes, and as background images over the
+// cells' own backgrounds (the stripes; the sticky header stays opaque). Rate brackets' rows are its brackets, so
+// there the segment's bracket is the row and no column lights; Flow and the running totals have no row a bar
+// matches. On a phone the table is not its own scroller (it is as tall as its rows), so it is not scrolled to the
+// row — the page would take the chart from under the finger — though it slides sideways to the column; and a
+// touch's marks stay when the finger lifts. Cleared when a mouse leaves the chart, and
+// when the table is rebuilt.
+var _barHover = {key: null, row: null, col: null};
+function barBrRowKey(side, n) { return side ? side + ':' + n : String(n); }
+// What a hover points at: {row, col, color} or null. `row` is a bar's index (a bracket's key in Rate brackets),
+// `col` the segment's column key or null (above a bar, or a line without one).
+function barHoverPick(chart, e) {
+  var a = chart.chartArea;
+  if (!a || e.offsetX < a.left || e.offsetX > a.right || e.offsetY < a.top || e.offsetY > a.bottom) return null;
+  var seg = chart.getElementsAtEventForMode(e, 'nearest', {intersect: true}, false)[0];
+  var ds = seg ? chart.data.datasets[seg.datasetIndex] : null;
+  var color = seg && seg.element && seg.element.options ? seg.element.options.backgroundColor : null;
+  if (barBrackets()) {
+    if (!ds || ds._bracket == null) return null;
+    return {row: barBrRowKey(barBrBoth() ? ds._side : null, ds._bracket), col: null, color: color};
+  }
+  var at = chart.getElementsAtEventForMode(e, 'index', {intersect: false, axis: 'x'}, false)[0];
+  if (!at) return null;
+  return {row: String(at.index), col: (ds && ds._col) || null, color: color};
+}
+// The marks' stylesheet: the row (`row`, its data-row) and the column (`k`, 1-based; 0 none), their meeting outlined
+// in `color`. Pure.
+function barHoverCss(row, k, color) {
+  var t = '#bar-table', out = '', shade = function(a) {
+    return 'background-image:linear-gradient(rgba(127,127,127,' + a + '),rgba(127,127,127,' + a + ')) !important;'; };
+  var r = row == null ? null : t + ' tr[data-row="' + String(row).replace(/["\\]/g, '\\$&') + '"]';
+  if (r) out += r + ' > td{' + shade(0.2) + 'color:var(--text);}';
+  if (k) out += t + ' tr > :nth-child(' + k + '){' + shade(0.12) + '}';
+  if (r && k) {
+    var c = /^[#\w(),.%\s-]+$/.test(String(color || '')) ? color : 'var(--text)';
+    out += r + ' > td:nth-child(' + k + '){' + shade(0.32) + 'box-shadow:inset 0 0 0 2px ' + c + ';color:var(--text);}';
+  }
+  return out;
+}
+// Where to scroll so that an item is centred in what is left of the view after `head` (the sticky header): the
+// item's start `at` relative to the view, its size `len`, the view's size `view`. Pure.
+function barHoverScrollTo(scroll, at, len, head, view) {
+  return Math.max(0, Math.round(scroll + at - head - (view - head - len) / 2));
+}
+function barHoverStyle() {
+  var el = document.getElementById('bar-hover-style');
+  if (!el) { el = document.createElement('style'); el.id = 'bar-hover-style'; document.head.appendChild(el); }
+  return el;
+}
+function barHoverClear() {
+  _barHover = {key: null, row: null, col: null};
+  var el = document.getElementById('bar-hover-style');
+  if (el) el.textContent = '';
+}
+function barHoverShow(p) {
+  var key = p.row + '|' + p.col;
+  if (key === _barHover.key) return;
+  var tbl = document.getElementById('bar-table'), wrap = document.getElementById('bar-table-wrap');
+  if (!tbl || !wrap) return;
+  var q = function(v) { return String(v).replace(/["\\]/g, '\\$&'); };
+  var rowEl = tbl.querySelector('tbody tr[data-row="' + q(p.row) + '"]');
+  var th = p.col ? tbl.querySelector('thead tr:first-child th[data-col="' + q(p.col) + '"]') : null;
+  var k = th ? Array.prototype.indexOf.call(th.parentNode.children, th) + 1 : 0;
+  var newRow = p.row !== _barHover.row, newCol = p.col !== _barHover.col;
+  _barHover = {key: key, row: p.row, col: p.col};
+  barHoverStyle().textContent = barHoverCss(rowEl ? p.row : null, k, p.color);
+  var cs = getComputedStyle(wrap), wr = wrap.getBoundingClientRect(), to = {behavior: 'smooth'}, go = false;
+  if (rowEl && newRow && cs.overflowY !== 'visible' && wrap.scrollHeight > wrap.clientHeight + 1) {
+    var head = tbl.tHead ? tbl.tHead.offsetHeight : 0, rr = rowEl.getBoundingClientRect();
+    to.top = barHoverScrollTo(wrap.scrollTop, rr.top - wr.top, rr.height, head, wrap.clientHeight);
+    go = true;
+  }
+  if (th && newCol && wrap.scrollWidth > wrap.clientWidth + 1) {
+    var cr = th.getBoundingClientRect();
+    to.left = barHoverScrollTo(wrap.scrollLeft, cr.left - wr.left, cr.width, 0, wrap.clientWidth);
+    go = true;
+  }
+  if (go) wrap.scrollTo(to);
+}
+(function() {
+  var cv = document.getElementById('barChart'), last = null, due = false;
+  if (!cv) return;
+  function run() {
+    due = false;
+    var ch = barChartInstance, e = last;
+    if (!e) return;
+    if (!ch || barRunning() || barFlow() || barZoomDragging) { barHoverClear(); return; }
+    var p = barHoverPick(ch, e);
+    if (p) barHoverShow(p); else barHoverClear();
+  }
+  function move(e) {
+    last = e;                                  // Chart.js reads a native event's position itself
+    if (!due) { due = true; requestAnimationFrame(run); }
+  }
+  cv.addEventListener('pointermove', move);
+  cv.addEventListener('pointerdown', move);
+  cv.addEventListener('pointerleave', function(e) {
+    if (e.pointerType === 'touch') return;     // a phone's tap keeps its marks to be scrolled down to
+    last = null; barHoverClear();
+  });
 })();
 
 // Many brackets are one scale, not many keys (6 Nov 2026, the user: an Agile year's 38 took four rows above
@@ -5004,7 +5191,13 @@ function barAccRender() {
     barAccCharts.push(new Chart(document.getElementById('bar-acc-c-' + i).getContext('2d'), {
       type: 'line',
       data: {datasets: datasets},
-      plugins: ov.tariffs || ov.eras.length || ov.dots.length ? [barAccOverlayPlugin(ov)] : [],
+      plugins: (ov.tariffs || ov.eras.length || ov.dots.length ? [barAccOverlayPlugin(ov)] : [])
+        .concat([EMT.nowPlugin(function(ch) {
+          var v = barAccNowValue(), xs = ch.scales.x;
+          // Lifetime's axis ends at now as it was drawn: a later half-hour's redraw holds it there, within a day
+          if (barAccMode === 'lifetime' && v > xs.max && v - xs.max < 864e5) v = xs.max;
+          return xs.getPixelForValue(v);
+        })]),
       options: {
         responsive: true, maintainAspectRatio: false, parsing: false, normalized: true,
         layout: {padding: {top: (ov.tariffs ? BAR_TARIFF_LANE + 4 : 0) + (barAccExportLane(ov) ? BAR_TARIFF_LANE + 2 : 0) +
@@ -5027,7 +5220,9 @@ function barAccRender() {
           x: barAccMode === 'lifetime'
             // the data's own span: Chart.js rounded it out (Apr 2022 to Jan 2027 for Jun 2023 to Oct 2026)
             ? {type: 'linear', grid: {display: false},
-               min: s.life.length ? s.life[0].x : undefined, max: s.life.length ? s.life[s.life.length - 1].x : undefined,
+               min: s.life.length ? s.life[0].x : undefined,
+               // to now where the data stops short of it (today's own row is still filling): the now marker
+               max: s.life.length ? Math.max(s.life[s.life.length - 1].x, barAccNowValue()) : undefined,
                ticks: {color: th.axisC, maxTicksLimit: 6, font: {size: 10},
                        callback: function(v) { var d = new Date(v); return BAR_ACC_MON[d.getUTCMonth()] + " '" + String(d.getUTCFullYear()).slice(2); }}}
             : {type: 'linear', min: 0, max: 365, grid: {display: false},
@@ -5043,7 +5238,22 @@ function barAccRender() {
   barAccBuildTable(kinds, all, yearsShown);
 }
 // A row a year: each measure's total, its change on the year before, and to the same day of the year
+// The now marker's x value on a running total (8 Dec 2026, the user): Lifetime, today's date (ms) and how far
+// through it; a year, the days since the current year's start (its anchor day), the same.
+function barAccNowValue() {
+  var nl = EMT.nowLocal(), y = +nl.ymd.slice(0, 4), m = +nl.ymd.slice(5, 7), d = +nl.ymd.slice(8, 10);
+  var ms = Date.UTC(y, m - 1, d) + nl.min * 6e4;
+  if (barAccMode === 'lifetime') return ms;
+  var yr = barAccYearOf({year: y, month: m, day: d});
+  return (ms - barAccStartMs(yr)) / 864e5;
+}
+// each half-hour, the now marker moves on: the charts draw again (their data waits for its own refresh)
+EMT.onHalfHour(function() {
+  if (barChartInstance) barChartInstance.draw();
+  (barAccCharts || []).forEach(function(c) { c.draw(); });
+});
 function barAccBuildTable(kinds, all, years) {
+  barHoverClear();
   var tbl = document.getElementById('bar-table');
   if (!tbl) return;
   var last = kinds.length ? all[kinds[0].kind].lastDoy : 0;
@@ -5604,6 +5814,7 @@ function barPeriodLabel(lbl, idx, pd) {
 }
 
 function barBuildTable() {
+  barHoverClear();                               // the rows and columns it named are about to go
   var tbl = document.getElementById('bar-table');
   if (!tbl || !barData) return;
   var pd = barGetDataForPeriod();
@@ -5688,9 +5899,9 @@ function barBuildTable() {
   var html = '<thead><tr><th style="cursor:pointer;user-select:none;" onclick="barToggleSort()" title="Click to change sort order">Period <span id="bar-sort-arrow">' + (barSortDesc ? '↓' : '↑') + '</span></th>';
   cols.forEach(function(c){
     var dotHtml = c.color ? '<span class="bar-legend-dot" style="background:' + c.color + ';margin-right:5px;"></span>' : '';
-    html += '<th>' + dotHtml + c.label + '</th>';
+    html += '<th data-col="' + c.key + '">' + dotHtml + c.label + '</th>';
   });
-  html += '<th class="col-total">Total</th>';
+  html += '<th class="col-total" data-col="total">Total</th>';
   html += '</tr>';
   // Totals header row — built after data rows, inserted into thead
   var _totalsHtml = '';
@@ -5706,7 +5917,7 @@ function barBuildTable() {
     var lbl = labels[i];
     var agg = aggList[i];
     var rowTotal = 0;
-    html += '<tr><td>' + barPeriodLabel(lbl, i, pd) + '</td>';
+    html += '<tr data-row="' + i + '"><td>' + barPeriodLabel(lbl, i, pd) + '</td>';
     var _rowHasVal = false;
     cols.forEach(function(c) {
       var v = cellVal(agg, c);

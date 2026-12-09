@@ -96,7 +96,7 @@ class TheView(unittest.TestCase):
 
     def test_the_line_charts_take_the_overlays(self):
         f = _fn("barAccRender")
-        self.assertIn("plugins: ov.tariffs || ov.eras.length || ov.dots.length ? [barAccOverlayPlugin(ov)] : [],", f)
+        self.assertIn("plugins: (ov.tariffs || ov.eras.length || ov.dots.length ? [barAccOverlayPlugin(ov)] : [])", f)
 
     def test_lifetime_draws_export_in_its_own_band_under_imports(self):
         # 16 Nov 2026, the user: the export tariffs too; their band sits between import's and the plot
@@ -117,8 +117,10 @@ class TheView(unittest.TestCase):
         self.assertIn("if (barAccShowEras()) {", _fn("barAccSpiral"))
 
     def test_the_lifetime_axis_is_the_datas_span(self):
-        self.assertIn("min: s.life.length ? s.life[0].x : undefined, max: s.life.length ? s.life[s.life.length - 1].x : undefined,",
-                      _fn("barAccRender"))
+        # the data's own start; its end, or now where the data stops short of it (the now marker, 8 Dec 2026)
+        f = _fn("barAccRender")
+        self.assertIn("min: s.life.length ? s.life[0].x : undefined,", f)
+        self.assertIn("max: s.life.length ? Math.max(s.life[s.life.length - 1].x, barAccNowValue()) : undefined,", f)
 
 
 if __name__ == "__main__":

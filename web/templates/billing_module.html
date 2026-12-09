@@ -307,7 +307,11 @@ window.EMTBilling = (function () {
     el.style.background = tc.paperBg;
     state.charts[day] = new Chart(canvas.getContext('2d'), {
       data: {datasets: ds},
-      plugins: [plotBg],
+      // today's chart: where now falls in its half-hours (8 Dec 2026, the user) — bar i spans i ± 0.5
+      plugins: [plotBg, EMT.nowPlugin(function (ch) {
+        var nl = EMT.nowLocal();
+        return day === nl.ymd ? ch.scales.x.getPixelForValue(nl.min / d.block_minutes - 0.5) : null;
+      })],
       options: {
         animation: false, responsive: true, maintainAspectRatio: false,
         devicePixelRatio: Math.min(2, window.devicePixelRatio || 1),
@@ -357,6 +361,8 @@ window.EMTBilling = (function () {
     if (el) el.innerHTML = '';
   }
   function releaseAll() { Object.keys(state.charts).forEach(releaseChart); }
+  // each half-hour the now marker moves on: today's chart draws again
+  EMT.onHalfHour(function () { Object.keys(state.charts).forEach(function (k) { state.charts[k].draw(); }); });
 
   // ── corrections: one half-hour's rate, or a day's standing charge ─────────
   // Data management design §1 (3), 21 Oct 2026: right-click (or long-press) a day chart for
