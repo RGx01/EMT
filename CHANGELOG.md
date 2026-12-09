@@ -7,6 +7,11 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **One re-fetch is enough on a day the battery covered.** When your battery or solar covers the
+  house, your meter's reading can stand still for a half-hour where your supplier's figures show
+  0.001 kWh. A re-fetch asked for bills only where EMT had seen use, so those half-hours got their
+  reading but not their bill, and stayed unsettled until a second re-fetch. They're asked in the same
+  re-fetch now.
 - **A re-fetch no longer reports a half-hour that's about to settle as a failure.** Where a re-fetch
   brings both a half-hour's settled reading and its bill, the bill settles it a few seconds later, once
   the reading is in. The re-fetch said the bill was stored but not re-settled, so it looked as if you

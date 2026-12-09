@@ -12944,8 +12944,15 @@ async def _refetch_octopus(store, utc_from: str, utc_to: str, parts, facts: dict
         # has no other remedy (design §5.2). A published-rate half-hour needs no bill — its settled
         # kWh x rate is the bill — and applying one would snap its rate to the day's lowest or
         # highest band, a two-rate model (design §9.2). The automatic passes keep their scope.
-        slots = [s for s, f in facts.items()
-                 if (f.get("imp_kwh") or 0) > 1e-9 and tariff_kind_at(s) == "intelligent"]
+        # "Imported" by the settled kWh this same re-fetch just read where it read one, else EMT's
+        # (9 Dec 2026: a battery-covered day's CAD register did not tick in nine half-hours the
+        # meter's own profile put 0.001 kWh in; asked by EMT's 0 they took the kWh without their
+        # bill, and the day had to be re-fetched twice) — the apply writes that kWh with the bill.
+        def _kwh(s):
+            got = out.get(s, {}).get("kwh")
+            return got if got is not None else (facts[s].get("imp_kwh") or 0)
+        slots = [s for s in facts
+                 if _kwh(s) > 1e-9 and tariff_kind_at(s) == "intelligent"]
         if mpan and slots:
             _refetch_state["phase"] = "fetching bills (%d half-hours)" % len(slots)
             # The device breakdown for half-hours on the IOG-SMB agreement, the billed cost for the
@@ -12954,7 +12961,7 @@ async def _refetch_octopus(store, utc_from: str, utc_to: str, parts, facts: dict
             nodes = await _fetch_bill_nodes(mpan, slots)   # one bill reader (design §1.3)
             for s in slots:
                 kind, node = nodes.get(s, (None, None))
-                row = parse_bill(node, kind, facts[s].get("imp_kwh"))
+                row = parse_bill(node, kind, _kwh(s))
                 if row and not row.get("zero"):
                     out.setdefault(s, {})["bill"] = row
             # what Octopus did not answer, so the dialog never says "matches" over a gap
@@ -13621,13 +13628,14 @@ def apply_measured_to_block(bs: str, *, cost_incl: float, cost_excl=None,
     if not str(row["source"] or "").startswith("imported") and row["imp_kwh_api"] is None:
         return _refuse("its kWh is not settled")
     kwh = row["imp_kwh"] or 0.0
-    if kwh <= 1e-9:
-        return _refuse("no kWh")
     # The cost is kWh × rate (step 2b), so the kWh must be the settled one: a block still on its CAD
     # figure after the DCC kWh landed waits for PASS 2 to carry it (the 07:00 shape — 0.004 CAD,
-    # 0.001 settled). Copying Octopus's cost, the apply did not need to.
+    # 0.001 settled). Copying Octopus's cost, the apply did not need to. Before the no-kWh check:
+    # a CAD 0 under a settled 0.001 is waiting too, not empty (9 Dec 2026, a battery-covered day).
     if row["imp_kwh_api"] is not None and abs(kwh - float(row["imp_kwh_api"])) > 0.0005:
         return _refuse(_REFUSE_CAD_KWH)
+    if kwh <= 1e-9:
+        return _refuse("no kWh")
     # ── settle() (engine step 4b, EMT-v5_engine_step4_settle_design.md §3) ─────────────────────
     # The half-hour from its facts: Octopus's band (the bill just cached is the latest), each leg at
     # its band's rate, imp_rate the blend, ex-VAT through the VAT calendar, the devices clipped and
