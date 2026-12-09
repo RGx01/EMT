@@ -7,6 +7,9 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **Usage Stats shows every day as the new version works it out.** Usage Stats keeps each day's figures in
+  your browser and asks again only for the days whose data changes, so a fix to how a day is worked out —
+  like the car's carbon below — reached only recent days. After an update it now fetches every day once.
 - **The car's share of carbon in Usage Stats.** With no EV charger set up as a device, Usage Stats splits
   the car out of Direct import by your supplier's figures — but in CO₂ the car showed none and Direct kept
   it all. The car now carries its carbon, at each half-hour's grid intensity, and Direct the rest; the
