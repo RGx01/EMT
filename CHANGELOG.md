@@ -5,7 +5,7 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
-## [Unreleased]
+## [2026.12.5] — 2026-12-09
 
 - **Usage Stats shows every day as the new version works it out.** Usage Stats keeps each day's figures in
   your browser and asks again only for the days whose data changes, so a fix to how a day is worked out —
