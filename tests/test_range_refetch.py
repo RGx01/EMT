@@ -284,6 +284,39 @@ class TheApplyReportsHonestly(_Harness):
         self.assertEqual((done["kwh"], done["after_kwh"], done["not_settled"]), (1, 1, 0))
         self.assertFalse([m for m in cm.output if m.startswith("WARNING") and "re-settle" in m])
 
+    def _cad_block(self, kwh):
+        """A live half-hour on the CAD's kWh alone, no settled kWh yet."""
+        self.st._conn.execute(
+            "INSERT INTO blocks (block_start, block_end, meter_id, config_period_id, imp_kwh, "
+            "imp_kwh_api, rate_source) VALUES (?,?,?,1,?,NULL,'schedule')",
+            (SLOT, "2026-09-01T02:30:00", "electricity_main", kwh))
+        self.st._conn.commit()
+
+    def test_a_half_hour_the_cad_saw_nothing_in_is_asked_by_octopuss_kwh(self):
+        """Regression (9 Dec 2026): on a battery-covered day the CAD's register did not tick in
+        nine half-hours the meter's own profile put 0.001 kWh in. The bills were asked by EMT's 0,
+        so the first re-fetch wrote their kWh without their bill and the day needed a second."""
+        self._cad_block(0.0)
+        octo = _Octopus(kwh=0.001, node=_node(0.001, 0.0))
+        st = self._preview(octo)
+        self.assertIn(SLOT, octo.asked)
+        self.assertEqual((st["summary"]["kwh"], st["summary"]["bill"]), (1, 1))
+        done = self._apply(st["token"])["applied"]
+        self.assertEqual((done["kwh"], done["after_kwh"], done["not_settled"]), (1, 1, 0))
+        self.assertIsNotNone(self.st._conn.execute(
+            "SELECT 1 FROM measured_cost WHERE slot_start = ?", (SLOT,)).fetchone())
+
+    def test_a_half_hour_octopus_metered_nothing_in_is_not_asked(self):
+        """The other side of it: the CAD ticked (0.001) where Octopus's settled kWh is 0. The bill
+        was asked by EMT's kWh, answered nothing, and was logged as a disagreement and asked again
+        — the settled kWh written with it makes the half-hour cost nothing."""
+        self._cad_block(0.001)
+        octo = _Octopus(kwh=0.0, node=_node(0.0, 0.0))
+        st = self._preview(octo)
+        self.assertNotIn(SLOT, octo.asked)
+        self.assertEqual((st["summary"]["kwh"], st["summary"]["bill"],
+                          st["summary"]["no_bill"]), (1, 0, 0))
+
     def test_the_route_checks_with_its_own_store(self):
         """The apply route's check must not touch the engine loop's connection."""
         self._block()
