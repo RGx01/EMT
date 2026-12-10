@@ -10233,6 +10233,12 @@ def _agreement_priced_ok(block_start: str) -> bool:
 # it answers again; nothing is retried within the day.
 _CREDITS_FETCHED_KEY = "account_credits_fetched_at"
 _CREDITS_EVERY_S = 24 * 3600
+# What the fetch asks, as a number: raised when an update asks for more, and then everything is asked at
+# once and in full. 2026.12.7b2 asked for the statements but waited out the day 7b1 had already used, so
+# credits sat in the wrong bill meanwhile; and a credit 7b1 stored never got its statement's id, as the
+# daily ask reaches back a month. 3: what each statement charges for (10 Dec 2026).
+_CREDITS_ASK = 3
+_CREDITS_ASK_KEY = "account_credits_ask"
 _CREDITS_BACK_DAYS = 31
 _CREDITS_FIRST_DAYS = 400               # with no agreement known, the first fetch's reach
 _POINTS_KEY = "octoplus_points"
@@ -10251,11 +10257,11 @@ def _credits_answered(kind: str) -> None:
         logger.info("account credits: %s read again", kind)
 
 
-def _credits_from_date(today=None) -> str:
-    """Where the credits fetch starts: a month before the latest credit held, else the account's first
-    agreement, else `_CREDITS_FIRST_DAYS` back."""
+def _credits_from_date(today=None, full: bool = False) -> str:
+    """Where the credits fetch starts: a month before the latest credit held, else (or with `full`) the
+    account's first agreement, else `_CREDITS_FIRST_DAYS` back."""
     today = today or datetime.utcnow().date()
-    latest = _store.latest_credit_posted() if _store is not None else None
+    latest = _store.latest_credit_posted() if _store is not None and not full else None
     if latest:
         try:
             return (datetime.fromisoformat(latest[:10]) - timedelta(days=_CREDITS_BACK_DAYS)).date().isoformat()
@@ -10282,14 +10288,16 @@ async def _maybe_fetch_credits(now: float = None) -> dict:
         last = float(_store.get_meta(_CREDITS_FETCHED_KEY) or 0)
     except (TypeError, ValueError):
         last = 0.0
-    if now - last < _CREDITS_EVERY_S:
+    full = _store.get_meta(_CREDITS_ASK_KEY) != _CREDITS_ASK       # this version asks for more than the last
+    if now - last < _CREDITS_EVERY_S and not full:
         return {}
     _store.set_meta(_CREDITS_FETCHED_KEY, now)          # asked once a day, answered or not
+    _store.set_meta(_CREDITS_ASK_KEY, _CREDITS_ASK)
     at = datetime.utcnow().replace(microsecond=0).isoformat()
     out = {"credits": 0, "events": 0}
     if want_c:
         try:
-            rows = await _kraken_client.get_account_credits(_credits_from_date(), acct)
+            rows = await _kraken_client.get_account_credits(_credits_from_date(full=full), acct)
             for r in rows:
                 r["fetched_at"] = at
             out["credits"] = _store.upsert_account_credits(rows)
@@ -10297,7 +10305,10 @@ async def _maybe_fetch_credits(now: float = None) -> dict:
         except Exception as e:
             _credits_failed("credits", e)
         try:
-            latest = _store.latest_statement_issued()
+            # from a month before the latest held; in full, before the first credit, so that every credit has
+            # its statement and none falls on the oldest one held
+            latest = None if full else _store.latest_statement_issued()
+            latest = latest or _store.earliest_credit_posted()
             frm = ((datetime.fromisoformat(latest[:10]) - timedelta(days=_CREDITS_BACK_DAYS)).date().isoformat()
                    if latest else None)
             st = await _kraken_client.get_statements(frm, acct)

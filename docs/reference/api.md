@@ -106,7 +106,7 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   strings with a yield sensor ([data-management-and-devices.md](data-management-and-devices.md#solar-yield)).
 - Capped: 31 days at `block`, 366 at `period` (`_ENERGY_MAX_DAYS`).
 - `include=billing` at `period`: the card's rows end, after the Total Bill, with the credits on each statement
-  whose period ends in it (and, in the period holding today, those on no statement yet), their total and the
+  that charges for it (and, in the period holding today, those on no statement yet), their total and the
   bill after credits, the corrections listed and not counted (`cls` `credit-sub` | `correction`), and the Saving Sessions / Power Ups in it with their
   Octopoints (`account_credits.card_rows`; [pricing-and-settlement.md](pricing-and-settlement.md#credits-and-octoplus-events-on-the-bill-card)).
   Rows of the card's own kinds (`title`, `line` with `cls` `credit` | `octoplus` | `channel-total`,

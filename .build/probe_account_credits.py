@@ -253,15 +253,46 @@ def summary(out):
         print("\npoints now: %s (worth £%.2f)" % (bal.get("loyaltyPoints"), (int(m) if m is not None else 0) / 100.0))
 
 
+async def statements(key, account):
+    """What EMT itself would show (10 Dec 2026): its own client's statements and credits, placed by its own
+    code, a bill at a time. Dates, counts and whether each credit names a statement held: no amounts."""
+    import account_credits as ac
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("Europe/London")
+    async with KrakenAPIClient(key, account) as c:
+        credits = await c.get_account_credits((date.today() - timedelta(days=1000)).isoformat())
+        first = min((x["posted_date"] for x in credits), default=date.today().isoformat())
+        st = await c.get_statements((date.fromisoformat(first) - timedelta(days=31)).isoformat())
+    ids = {s["id"] for s in st}
+    print("credits %d, statements %d; credits naming a statement held: %d" % (
+        len(credits), len(st), sum(str(x.get("billing_document_id")) in ids for x in credits)))
+    on = defaultdict(list)
+    for x in credits:
+        s = ac.statement_of(x, st, tz)
+        by_rule = ac.statement_of(dict(x, billing_document_id=None), st, tz)
+        on[s["id"] if s else None].append((x, (s or {}).get("id") == (by_rule or {}).get("id")))
+    for s in sorted(st, key=lambda s: s["issued_date"]):
+        here = on.get(s["id"]) or []
+        print("  issued %s  own days %s to %s  charges for %s to %s  -> the bill holding %s: %d credits%s" % (
+            s["issued_date"], s["from_date"], s["to_date"], s["charged_from"], s["charged_to"], ac.charged_day(s),
+            len(here), "" if all(ok for _, ok in here) else "  (the date rule would differ)"))
+    print("  on no statement: %d" % len(on.get(None) or []))
+
+
 def main():
     ap = argparse.ArgumentParser(description="Read-only probe of an account's credits and Octopoints")
     ap.add_argument("--out", default="account-credits-probe.json")
     ap.add_argument("--days", type=int, default=400)
+    ap.add_argument("--statements", action="store_true",
+                    help="only the statements and the credits on each, as EMT places them; writes no file")
     a = ap.parse_args()
     key = os.environ.get("OCTOPUS_API_KEY") or getpass.getpass("Octopus API key (not shown): ")
     account = os.environ.get("OCTOPUS_ACCOUNT") or input("Account number (A-…): ").strip()
     if not key or not account:
         sys.exit("an API key and an account number are needed")
+    if a.statements:
+        asyncio.run(statements(key, account))
+        return
     out = asyncio.run(probe(key, account, a.days))
     with open(a.out, "w", encoding="utf-8") as fh:
         json.dump(out, fh, indent=1)
