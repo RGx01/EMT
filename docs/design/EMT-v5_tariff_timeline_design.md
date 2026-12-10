@@ -56,8 +56,8 @@ and could be cut to one era; and "it would also make sense to view net price per
 
 - **Date | Month** replaces *Along the tariffs | Same months* (§3, §4).
 - **A measure: £ a day | p/kWh** (§3a).
-- **Eras**: the bars' markers on Date, under Usage Stats' own *Eras* box; and a picker cutting the view to one
-  era (§3b).
+- **Eras**: the bars' markers on Date, under Usage Stats' own *Eras* box; and the view cut to one era by
+  Span, as on the other charts (§3b; #326 first gave it a box of its own).
 - **Every column of the table left-aligned**, so the figures sit under their headers (§6).
 
 ## 3. The chart: Date, the months along the tariffs
@@ -105,12 +105,13 @@ All of history on one time axis — a day axis, so the lanes and the bars line u
   `BAR_TRF_MIN_KWH` (0.5 kWh) imported has none: a price a kWh of nothing says nothing.
 - The table's last column follows it: *Net a day* or *Net p/kWh*. Remembered.
 
-## 3b. An era
+## 3b. An era: Span
 
-- **A picker**, *All of history* or one of the home's eras (oldest first, as Span names them). The days are
-  cut to the era's dates (its end exclusive, as Span's), and each tariff to the era's start — a tariff keeps
-  its own id, so a click still opens it in Span. Each lane then sums to the era's total (§5).
-- An era since deleted falls back to all of history. Remembered.
+- **Period | Span, as every other chart has them** (the user, 10 Dec 2026: #326's era box of its own "seems to
+  be in the wrong place"). *Period* is all of history; *Span* cuts the view to the span picked in the row
+  below — an era, a tariff, or a stretch of one — the same picker, and the same choice, as the other views.
+- The days are cut to the span's dates (its end exclusive), and each tariff to its start — a tariff keeps its
+  own id, so a click still opens it in Span. Each lane then sums to the span's total (§5).
 
 ## 4. Month, the years over one another
 
@@ -204,7 +205,7 @@ export:
    chart along the tariffs with the zoom, Same months, the table's width and the hover that scrolls it;
    the help page (#325).
 4. Date | Month, the p/kWh measure, the eras' markers and picker, the month grid and the table's alignment
-   (§2b). For 2026.12.6b1, with #322, #323 and #325.
+   (§2b) (#326); then Span in place of #326's era box. For 2026.12.6b1, with #322.
 
 ## 10. Open
 
