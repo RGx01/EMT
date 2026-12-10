@@ -88,9 +88,11 @@ DROP_COLUMNS = {
 # `solar_yield` (the solar yield design, 29 Nov 2026) is v5's own too, and a v4 database never has one; the panels'
 # yield is synced from HA's statistics again after the import. So are `solar_arrays` and `solar_sensors` (the solar
 # arrays design, 2 Dec 2026): v5's own, set on Settings after the import. So are `account_credits` and
-# `octoplus_events` (the account credits design, 10 Dec 2026): the supplier's, read again by the daily fetch.
+# `octoplus_events`, and `account_statements` (the account credits design, 10 Dec 2026): the supplier's, read again
+# by the daily fetch.
 DROP_TABLES = frozenset({"current_block", "current_reads", "reads", "octopus_ask", "solar_yield",
-                         "solar_arrays", "solar_sensors", "account_credits", "octoplus_events"})
+                         "solar_arrays", "solar_sensors", "account_credits", "octoplus_events",
+                         "account_statements"})
 
 # Carried key by key, under KEYS below.
 KEYED_TABLES = ("store_meta", "kraken_state")

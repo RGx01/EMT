@@ -4,8 +4,8 @@
 version** (§1.1) — into the new EMT app. This is the artefact the rest of v5 depends on: the new schema, the charting rebuild and the
 legacy-column removal all assume history arrives correctly once, from here.*
 
-**Status:** v41 — revised 10 Dec 2026: v5's own `account_credits` and `octoplus_events` tables (the account
-credits design), which a v4 database never has, are dropped by the import like `solar_yield`; the daily fetch
+**Status:** v41 — revised 10 Dec 2026: v5's own `account_credits`, `account_statements` and `octoplus_events`
+tables (the account credits design), which a v4 database never has, are dropped by the import like `solar_yield`; the daily fetch
 reads them from the supplier again. v40, 2 Dec 2026: v5's own `solar_arrays` and `solar_sensors` tables (the solar arrays
 design), which a v4 database never has, are dropped by the import like `solar_yield`; the Site's carried
 `solar_yield_sensor` and `pv_power_sensor` become the array "Solar" when the database is first opened

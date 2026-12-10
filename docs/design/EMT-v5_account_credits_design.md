@@ -138,7 +138,7 @@ Under the bill's own total, for the bill period (billing day to billing day, as 
 ```
 Credits on your statement of 7 Dec (3 Nov – 2 Dec)
   Weekend Happy Hour   Sun 1 Nov, 11:00–12:00 · 12.0 kWh             £0.60
-  Weekend Happy Hour   Sun 29 Nov, 12:00–13:00 · 11.0 kWh            £0.55
+  Weekend Happy Hour   Sun 22 Nov, 10:00–11:00 · 11.0 kWh            £0.55
                                                      Credits          £1.15
                                          Bill after credits         £xx.xx
 Corrections on this statement

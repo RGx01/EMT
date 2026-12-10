@@ -7,11 +7,12 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
-- **Your Octopus credits on the bill.** Under the Total Bill, the Billing tab's bill card now lists what
-  Octopus credited your account in the period, by the day it was paid, with their total and the bill after
-  credits. A Weekend Happy Hour credit says which hour it was for — "Sun 29 Nov, 12:00–13:00 · 12.4 kWh" —
-  and Saving Sessions and Power Ups you took part in are listed with the Octopoints they earned, beside the
-  points you hold. EMT asks Octopus once a day; corrections Octopus makes to a bill are left out.
+- **Your Octopus credits on the bill.** Under the Total Bill, the Billing tab's bill card now lists the
+  credits on your statement for the period — as the statement lists them — with their total and the bill
+  after credits, and those made since your last statement in the current period. A Weekend Happy Hour credit
+  says which hour it was for — "Sun 6 Dec, 11:00–12:00 · 10.0 kWh" — and Saving Sessions and Power Ups you
+  took part in are listed with the Octopoints they earned, beside the points you hold. Corrections a statement
+  lists are shown but not counted. EMT asks Octopus once a day.
 
 - **An export switch reprices the export since it.** EMT checks your agreements once a day, so a new
   export tariff can be seen hours after it starts. The export in between kept the old tariff's rate —
