@@ -222,8 +222,8 @@ class PerKwh(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "node not available")
 class AnEra(unittest.TestCase):
-    """Filtered to an era (10 Dec 2026, the user): the days and the tariffs cut to its dates, an era's end
-    exclusive; a tariff keeps its id, so Span still opens it."""
+    """Cut to a span — an era, a tariff, a stretch (10 Dec 2026, the user): the days and the tariffs cut to its
+    dates, the end exclusive; a tariff keeps its id, so Span still opens it."""
 
     def test_cut_to_the_era(self):
         out = _run([
@@ -254,10 +254,20 @@ class TheView(unittest.TestCase):
         self.assertNotIn("Same months</button>", CHARTS)
 
     def test_the_choices_are_remembered(self):
-        for k in ("trfMode:     barTrfMode,", "trfMetric:   barTrfMetric,", "trfEra:      barTrfEra,"):
+        for k in ("trfMode:     barTrfMode,", "trfMetric:   barTrfMetric,"):
             self.assertIn(k, CHARTS)
         self.assertIn("if (st.trfMode === 'date' || st.trfMode === 'month') barTrfMode = st.trfMode;", CHARTS)
         self.assertIn("if (st.trfMetric === 'day' || st.trfMetric === 'kwh') barTrfMetric = st.trfMetric;", CHARTS)
+
+    def test_span_cuts_it_as_it_does_every_chart(self):
+        """10 Dec 2026, the user: the era filter as on the other charts — Period | Span, and Span's own picker in
+        the row below — not a box of its own."""
+        r = _js_fn(CHARTS, "barTrfRender")
+        self.assertIn("sp = barPeriod === 'span' ? barSpanCurrent() : null;", r)
+        self.assertIn("var win = sp ? {from: sp.from, to: sp.to} : null", r)
+        self.assertIn("if (sp) barBuildSubBar();", r)
+        self.assertNotIn("'bar-period-seg'", _js_fn(CHARTS, "barTrfSyncUI"))
+        self.assertNotIn("bar-trf-era", CHARTS)
 
     def test_the_zoom_is_offered_by_date(self):
         self.assertIn("barTrf() ? barTrfMode === 'date' && barZoomN >= 3", _js_fn(CHARTS, "barZoomSync"))
