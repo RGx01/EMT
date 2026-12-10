@@ -258,9 +258,13 @@ Under the Total Bill, the bill card lists the supplier's credits (`account_credi
 statement lists the credits made since the one before, each with a posted date that can be back-dated, so a
 credit is placed on the statement it was issued on — the transaction's `billingDocumentIdentifier` where it
 names a statement held, else the first statement issued on or after the day it was made
-(`statement_of`; this matched every statement it was tried on) — and the statement in the bill period its own
-period ends in, headed with its issue date and dates. Credits on no statement yet sit in the bill period holding
-today. With no statement held yet, by posted date. Their total and the bill after credits follow; the Total Bill
+(`statement_of`; right for 45 of the 46 credits it was tried on, the other made when two were issued on one day) —
+and the statement in the bill it **charges for** (`charged_day`, from its `consumptionStartDate` and
+`consumptionEndDate`), headed with its issue date. Not by its own `fromDate` and `toDate`: those run from the
+last statement to this one and end a few days into the next bill. Octopus leaves the charged dates out of most
+statements, so the own dates then stand in, taken the same way: a fortnight before the last day, or the first. Credits on no statement yet sit in the bill
+period holding today; one older than every statement held, by its posted date; and with no statement held, all by
+posted date, which the heading says. Their total and the bill after credits follow; the Total Bill
 itself is unchanged — it is what EMT settles against the supplier's bill. **Corrections** a statement lists —
 `REVERSED_ACCOUNT_CHARGE`, a negative or reversed credit — are shown with their sign and not counted: they
 correct an earlier statement, and EMT's bill for that period is already right. Titles are the statement's where
@@ -274,10 +278,11 @@ in the period are listed with their Octopoints, not netted; the points held now 
 Fetched once a day (`engine._maybe_fetch_credits`, after the agreements' daily check) into `account_credits`,
 `account_statements` and `octoplus_events`, the points into `store_meta` `octoplus_points`: the credits from
 `account.transactions` (from a month before the latest held; the first fetch from the first agreement), the
-statements from `account.bills` (`STATEMENT`s only; the latest page first, then from a month before the latest
-issued), the events from Octopus's app backend (`kraken_api_client.BACKEND_GRAPHQL_URL`, the Kraken token sent
+statements from `account.bills` (`STATEMENT`s only; from a month before the first credit held, then from a month
+before the latest issued), the events from Octopus's app backend (`kraken_api_client.BACKEND_GRAPHQL_URL`, the Kraken token sent
 bare). Each is asked only where the supplier offers it (`suppliers.offers`: Octopus both, EDF neither until an
-EDF account's answer is seen). A failure keeps what is held and warns once until it answers again. A support
+EDF account's answer is seen). An update that asks for more (`_CREDITS_ASK`) asks at once and in full, not a day later. A
+failure keeps what is held and warns once until it answers again. A support
 file drops a credit's `note`.
 
 ## The car's share on the charts

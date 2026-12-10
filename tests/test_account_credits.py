@@ -5,7 +5,7 @@ were paid along with the dates of the weekends the credits were for"; revised th
 compare the credits with bills as they don't match").
 
 - A credit is placed on the statement it was issued on — its billing_document_id, else the first statement
-  issued on or after the day it was made — and the statement in the bill period its own period ends in; the
+  issued on or after the day it was made — and the statement in the bill it charges for (not its own days); the
   credits not on a statement yet in the period holding today. With no statement held, by posted date.
 - A Weekend Happy Hour credit names its hour, matched to the joined event with the same reward, oldest first;
   never guessed.
@@ -52,7 +52,12 @@ def _e(id_, start, pence=None, typ="WEEKEND_HAPPY_HOUR", points=None, kwh=10.0, 
 
 
 def _s(id_, frm, to, issued):
-    return {"id": id_, "from_date": frm, "to_date": to, "issued_date": issued}
+    """A statement charging for `frm` to `to`. Its own days run on past them, from the last statement's close
+    to its own, as a supplier's do (10 Dec 2026: the first build took these for the bill's)."""
+    from datetime import date, timedelta
+    d = lambda x, n: (date.fromisoformat(x) + timedelta(days=n)).isoformat()      # noqa: E731
+    return {"id": id_, "from_date": d(frm, 3), "to_date": d(issued, -1), "issued_date": issued,
+            "charged_from": frm, "charged_to": to}
 
 
 class TheMatch(unittest.TestCase):
@@ -109,8 +114,56 @@ class TheStatement(unittest.TestCase):
                            LON, statements=self.ST, today="2026-12-10")
         octo = AC.card_rows(cr, [], None, "2026-10-03", "2026-11-03", "2026-10-02T23:00:00", "2026-11-03T00:00:00",
                             LON, statements=self.ST, today="2026-12-10")
-        self.assertEqual(sep[0]["text"], "Credits on your statement of 9 Oct (3 Sep – 2 Oct)")
+        self.assertEqual(sep[0]["text"], "Credits on your statement of 9 Oct")
         self.assertEqual(octo, [])
+
+    def _bill(self, cr, st, frm, to):
+        rows = AC.card_rows(cr, [], None, frm, to, frm + "T00:00:00", to + "T00:00:00", LON, statements=st,
+                            today="2026-12-10")
+        return [r["text"] for r in rows if r.get("cls") == "credit"], rows
+
+    def test_a_statement_belongs_to_the_bill_it_charges_for(self):
+        """The user, 10 Dec 2026: the bill for 3 Oct – 2 Nov. Its statement's own days end on 7 Nov, in the next
+        bill; placed by them, its credits were a bill late."""
+        cr = [_c("x", "2026-10-14", 70, created="2026-11-08T04:00:00+00:00")]
+        self.assertEqual(self.ST[1]["to_date"], "2026-11-07")
+        self.assertEqual(len(self._bill(cr, self.ST, "2026-10-03", "2026-11-03")[0]), 1)
+        self.assertEqual(self._bill(cr, self.ST, "2026-11-03", "2026-12-03")[1], [])
+
+    def test_its_own_days_stand_in_where_the_charged_ones_are_not_given(self):
+        """Octopus leaves them out of most statements (10 Dec 2026), so this is the usual way."""
+        st = [dict(x, charged_from=None, charged_to=None) for x in self.ST]
+        cr = [_c("x", "2026-10-14", 70, created="2026-11-08T04:00:00+00:00", doc="s10")]
+        self.assertEqual(len(self._bill(cr, st, "2026-10-03", "2026-11-03")[0]), 1)
+        self.assertEqual(self._bill(cr, st, "2026-11-03", "2026-12-03")[1], [])
+        # a long one, closed late: six weeks from 4 Apr is still April's
+        late = [dict(id="l", from_date="2026-04-04", to_date="2026-05-14", issued_date="2026-05-15")]
+        cr = [_c("y", "2026-04-20", 70, created="2026-05-15T04:00:00+00:00", doc="l")]
+        self.assertEqual(len(self._bill(cr, late, "2026-04-03", "2026-05-03")[0]), 1)
+
+    def test_by_months_and_years_too(self):
+        cr = [_c("x", "2026-10-14", 70, created="2026-11-08T04:00:00+00:00")]
+        self.assertEqual(len(self._bill(cr, self.ST, "2026-10-01", "2026-11-01")[0]), 1)
+        self.assertEqual(len(self._bill(cr, self.ST, "2026-01-01", "2027-01-01")[0]), 1)
+
+    def test_an_earlier_month_billed_again_does_not_move_it(self):
+        st = [dict(self.ST[1], charged_from="2026-09-03")]
+        cr = [_c("x", "2026-10-14", 70, created="2026-11-08T04:00:00+00:00")]
+        self.assertEqual(len(self._bill(cr, st, "2026-10-03", "2026-11-03")[0]), 1)
+
+    def test_a_credit_older_than_every_statement_held(self):
+        """Not on the oldest one, and not "not on a statement yet": by its own date."""
+        cr = [_c("old", "2025-03-10", 70, created="2025-03-10T05:00:00+00:00")]
+        self.assertEqual(self._bill(cr, self.ST, "2026-09-03", "2026-10-03")[1], [])
+        self.assertEqual(self._bill(cr, self.ST, "2026-12-03", "2027-01-03")[1], [])
+        self.assertEqual(self._bill(cr, self.ST, "2025-03-03", "2025-04-03")[1][0]["text"],
+                         "Credits dated in this period")
+
+    def test_the_day_it_was_made_is_the_local_one(self):
+        """23:30 UTC in summer is the next day here: after the statement of the 9th."""
+        st = [_s("a", "2026-08-03", "2026-09-02", "2026-09-09"), _s("b", "2026-09-03", "2026-10-02", "2026-10-09")]
+        c = _c("x", "2026-09-06", 70, created="2026-09-09T23:30:00+00:00")
+        self.assertEqual(AC.statement_of(c, st, LON)["id"], "b")
 
     def test_not_on_a_statement_yet_in_todays_period_only(self):
         cr = [_c("new", "2026-12-06", 70, created="2026-12-09T05:00:00+00:00")]
@@ -132,10 +185,10 @@ class TheStatement(unittest.TestCase):
         by = {r["text"]: r.get("value") for r in rows}
         self.assertEqual((by["Credits"], by["Bill after credits"]), ("£0.70", "£29.30"))
 
-    def test_GUARD_no_statement_held_places_by_posted_date(self):
+    def test_no_statement_held_places_by_posted_date_and_says_so(self):
         rows = AC.card_rows([_c("x", "2026-10-04", 70)], [], None, "2026-10-03", "2026-11-03",
                             "2026-10-02T23:00:00", "2026-11-03T00:00:00", LON, statements=[])
-        self.assertEqual(rows[0]["text"], "Credits paid in this period")
+        self.assertEqual(rows[0]["text"], "Credits dated in this period (your statements are not read yet)")
 
 
 class TheRows(unittest.TestCase):
@@ -155,7 +208,7 @@ class TheRows(unittest.TestCase):
 
     def test_the_credits_paid_in_the_period(self):
         rows = self._rows()
-        self.assertEqual(rows[0]["text"], "Credits paid in this period")
+        self.assertEqual(rows[0]["text"], "Credits dated in this period (your statements are not read yet)")
         texts = [r["text"] for r in rows if r.get("cls") == "credit"]
         self.assertEqual(texts[0], "Customer service gesture · 4 Dec — “An invented note about a late reply that "
                                    "runs on for well…”")      # the note to 60 characters, its dash gone
@@ -209,7 +262,8 @@ class TheStore(unittest.TestCase):
         self.assertEqual(self.st.get_octoplus_events()[0]["reward_pence"], 71)
         self.st.upsert_account_statements([dict(_s("s9", "2026-09-03", "2026-10-02", "2026-10-09"), fetched_at="x")])
         self.assertEqual((self.st.get_account_statements()[0]["to_date"], self.st.latest_statement_issued()),
-                         ("2026-10-02", "2026-10-09"))
+                         ("2026-10-08", "2026-10-09"))
+        self.assertEqual(self.st.get_account_statements()[0]["charged_to"], "2026-10-02")
 
     def test_no_account_number_is_stored(self):
         self.st.upsert_account_credits([dict(_c("r", "2026-12-05", 5000, reason="REFERRAL_REWARD",
@@ -289,8 +343,9 @@ class TheClient(unittest.TestCase):
 
         async def gql(q, v=None, **kw):
             return {"account": {"bills": {"pageInfo": {"hasNextPage": False}, "edges": [
-                {"node": {"id": "s9", "billType": "STATEMENT", "fromDate": "2026-09-03", "toDate": "2026-10-02",
-                          "issuedDate": "2026-10-09"}},
+                {"node": {"id": "s9", "billType": "STATEMENT", "fromDate": "2026-09-06", "toDate": "2026-10-08",
+                          "issuedDate": "2026-10-09", "consumptionStartDate": "2026-09-03",
+                          "consumptionEndDate": "2026-10-02"}},
                 {"node": {"id": "i1", "billType": "INVOICE", "issuedDate": "2026-10-09"}}]}}}
         with mock.patch.object(c, "_graphql", gql):
             got = asyncio.run(c.get_statements())
@@ -399,8 +454,21 @@ class TheDailyFetch(unittest.TestCase):
         asyncio.run(engine._maybe_fetch_credits(now=T0))
         asyncio.run(engine._maybe_fetch_credits(now=T0 + 24 * 3600 + 1))
         self.assertIn(("credits", "2026-09-03"), self.asked[4:])
-        self.assertIn(("statements", None), self.asked[:4])           # the first: the latest page
+        self.assertIn(("statements", "2026-09-03"), self.asked[:4])   # the first: from before the first credit
         self.assertIn(("statements", "2026-09-08"), self.asked[4:])   # then a month before the latest held
+
+    def test_an_update_that_asks_for_more_asks_at_once_and_in_full(self):
+        """2026.12.7b2 waited out the day 7b1 had used: no statements, and credits in the wrong bill."""
+        self.st.set_meta(engine._CREDITS_FETCHED_KEY, T0)                 # as 7b1 left it, an hour ago
+        self.st.upsert_account_credits([dict(_c("a", "2026-10-04", 74), fetched_at="x"),
+                                        dict(_c("0", "2024-09-10", 50), fetched_at="x")])
+        with mock.patch.object(engine, "_first_agreement_start", lambda *_a: "2023-06-01T00:00:00"):
+            asyncio.run(engine._maybe_fetch_credits(now=T0 + 3600))
+        self.assertIn(("credits", "2023-06-01"), self.asked)              # so each has its statement's id
+        self.assertIn(("statements", "2024-08-10"), self.asked)           # so the first credit has one
+        n = len(self.asked)
+        asyncio.run(engine._maybe_fetch_credits(now=T0 + 7200))
+        self.assertEqual(len(self.asked), n)                              # once
 
     def test_edf_is_asked_nothing(self):
         self.client.base_url = suppliers.EDF_HOST
@@ -436,7 +504,7 @@ class TheBill(unittest.TestCase):
         rows = billing_view.credit_rows(st, LON, datetime(2026, 11, 3), datetime(2026, 12, 3),
                                         "2026-11-03T00:00:00", "2026-12-03T00:00:00", "£",
                                         {"total_cost": 10.0, "bill_method": None})
-        self.assertEqual(rows[0]["text"], "Credits on your statement of 8 Dec (3 Nov – 2 Dec)")
+        self.assertEqual(rows[0]["text"], "Credits on your statement of 8 Dec")
         self.assertEqual(rows[-1]["value"], "£9.25")
 
     def test_nothing_held_adds_nothing(self):

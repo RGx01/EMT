@@ -23,7 +23,7 @@ no store, no clock.
   * without_account_numbers — a referral credit's title names the other customer's account: never stored.
 """
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 WEEKEND_HAPPY_HOUR = "WEEKEND_HAPPY_HOUR"
 REBILL_REASONS = frozenset({"REVERSED_ACCOUNT_CHARGE"})
@@ -38,6 +38,12 @@ _NOTE_MAX = 60
 def without_account_numbers(text):
     """`text` with any account number (A- and eight hex digits) replaced; None stays None."""
     return _ACCOUNT.sub("A-…", text) if text else text
+
+
+def _made_day(c: dict, tz=None) -> str:
+    """The local day a credit was made: a statement's dates are local."""
+    made = _made(c)
+    return _local(made, tz).date().isoformat() if tz is not None and c.get("created_at") else made[:10]
 
 
 def counted(c: dict) -> bool:
@@ -71,13 +77,34 @@ def _made(c: dict) -> str:
     return _naive_utc(c.get("created_at")) or (c["posted_date"] + "T23:59:59")
 
 
-def statement_of(c: dict, statements: list):
+def charged_day(st: dict) -> str:
+    """The day that says which bill a statement belongs to: a fortnight before the last day it charges for,
+    or its first where that is later — inside the bill's own days, whether the page shows bills, months or
+    years, and not moved by an earlier month billed again on it. A statement's own days run from the last
+    statement to this one, a few days into the next bill, so they cannot say it (10 Dec 2026); they stand in,
+    taken the same way, where what it charges for is not given — which is most statements."""
+    first, last = (st.get("charged_from"), st.get("charged_to"))
+    if not last:
+        first, last = st.get("from_date"), st.get("to_date") or st["issued_date"]
+    day = (datetime.fromisoformat(last[:10]) - timedelta(days=14)).date().isoformat()
+    return max(day, first[:10]) if first else day
+
+
+def before_statements(c: dict, statements: list, tz=None) -> bool:
+    """Whether `c` was made before the oldest statement held began: its statement is not one of them."""
+    starts = [st.get("from_date") or st.get("issued_date") for st in statements or []]
+    return bool(starts) and _made_day(c, tz) < min(starts)
+
+
+def statement_of(c: dict, statements: list, tz=None):
     """The statement `c` was issued on (a statements row), or None."""
     by_id = {str(st["id"]): st for st in statements or []}
     doc = c.get("billing_document_id")
     if doc is not None and str(doc) in by_id:
         return by_id[str(doc)]
-    made = _made(c)[:10]
+    if before_statements(c, statements, tz):
+        return None
+    made = _made_day(c, tz)
     for st in sorted(statements or [], key=lambda x: (x.get("issued_date") or "", str(x.get("id")))):
         if (st.get("issued_date") or "") >= made:
             return st
@@ -145,11 +172,8 @@ def _credit_text(c, event, tz) -> str:
 
 
 def _span(st) -> str:
-    """'7 Dec (3 Nov – 2 Dec)': a statement's issue date and its own period."""
-    out = _date(st["issued_date"])
-    if st.get("from_date") and st.get("to_date"):
-        out += " (%s – %s)" % (_date(st["from_date"]), _date(st["to_date"]))
-    return out
+    """'7 Dec': a statement's issue date. The card's own heading has the days it charges for."""
+    return _date(st["issued_date"])
 
 
 def _sort(cs):
@@ -167,19 +191,23 @@ def card_rows(credits, events, points, local_from: str, local_to: str, utc_from:
     if statements:
         on = {}
         for c in credits or []:
-            st = statement_of(c, statements)
-            on.setdefault(str(st["id"]) if st else None, []).append(c)
+            st = statement_of(c, statements, tz)
+            on.setdefault(str(st["id"]) if st else "before" if before_statements(c, statements, tz) else None,
+                          []).append(c)
         for st in sorted(statements, key=lambda x: (x.get("issued_date") or "", str(x.get("id")))):
-            end = st.get("to_date") or st["issued_date"]
-            if local_from <= end < local_to and on.get(str(st["id"])):
+            if local_from <= charged_day(st) < local_to and on.get(str(st["id"])):
                 groups.append(("Credits on your statement of " + _span(st), on[str(st["id"])],
                                "Corrections on this statement"))
+        early = [c for c in on.get("before") or [] if local_from <= (c.get("posted_date") or "") < local_to]
+        if early:                                   # older than any statement held: by its own date
+            groups.append(("Credits dated in this period", early, "Corrections"))
         if today and local_from <= today < local_to and on.get(None):
             groups.append(("Not on a statement yet", on[None], "Corrections"))
     else:
         paid = [c for c in credits or [] if local_from <= (c.get("posted_date") or "") < local_to]
         if paid:
-            groups.append(("Credits paid in this period", paid, "Corrections"))
+            # said, as the placement is only near: a credit's date can belong to another statement
+            groups.append(("Credits dated in this period (your statements are not read yet)", paid, "Corrections"))
     took = [e for e in events or [] if e.get("event_type") in EVENT_LABELS
             and utc_from <= (e.get("start_at") or "") < utc_to]
     groups = [(h, [c for c in cs if counted(c) or correction(c)], ch) for h, cs, ch in groups]

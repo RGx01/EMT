@@ -462,10 +462,12 @@ CREATE TABLE IF NOT EXISTS account_credits (
 -- statement it was issued on, and the statement in the bill period its own period ends in.
 CREATE TABLE IF NOT EXISTS account_statements (
     id           TEXT    PRIMARY KEY,             -- the supplier's bill id
-    from_date    TEXT,                            -- YYYY-MM-DD, local
-    to_date      TEXT,                            -- YYYY-MM-DD, local, the end inclusive
+    from_date    TEXT,                            -- the statement's own days, YYYY-MM-DD: since the last one
+    to_date      TEXT,                            -- to this one's close — NOT what it charges for
     issued_date  TEXT    NOT NULL,
-    fetched_at   TEXT    NOT NULL
+    fetched_at   TEXT    NOT NULL,
+    charged_from TEXT,                            -- the first day of energy it charges for, local
+    charged_to   TEXT                             -- the last, inclusive: these place it in a bill period
 );
 
 -- The events the account joined (the account credits design §4): Octopus's app backend's
@@ -1640,6 +1642,7 @@ class BlockStore:
         _mc_cost_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(measured_cost)").fetchall()} if self._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='measured_cost'").fetchone() else set()
         _sa_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(solar_arrays)").fetchall()} if self._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='solar_arrays'").fetchone() else set()
         _ac_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(account_credits)").fetchall()} if self._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='account_credits'").fetchone() else set()
+        _as_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(account_statements)").fetchall()} if self._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='account_statements'").fetchone() else set()
 
         for _col, _tbl, _defn, _col_set in [
             ("protected",            "meters",         "INTEGER DEFAULT 0",  _m_cols),
@@ -1734,6 +1737,9 @@ class BlockStore:
             ("ev_rate",          "measured_cost",  "REAL",  _mc_cost_cols),
             # ── a credit's statement (the account credits design §4a, 10 Dec 2026); 2026.12.7b1 had none
             ("billing_document_id", "account_credits", "TEXT", _ac_cols),
+            # ── what a statement charges for (2026.12.7b2 kept only its own days)
+            ("charged_from",        "account_statements", "TEXT", _as_cols),
+            ("charged_to",          "account_statements", "TEXT", _as_cols),
         ]:
             if _col not in _col_set:
                 try:
@@ -3212,22 +3218,30 @@ class BlockStore:
             if not r.get("id") or not r.get("issued_date"):
                 continue
             self._conn.execute(
-                "INSERT OR REPLACE INTO account_statements (id, from_date, to_date, issued_date, fetched_at) "
-                "VALUES (?,?,?,?,?)",
-                (str(r["id"]), r.get("from_date"), r.get("to_date"), r["issued_date"], r["fetched_at"]))
+                "INSERT OR REPLACE INTO account_statements (id, from_date, to_date, issued_date, fetched_at, "
+                "charged_from, charged_to) VALUES (?,?,?,?,?,?,?)",
+                (str(r["id"]), r.get("from_date"), r.get("to_date"), r["issued_date"], r["fetched_at"],
+                 r.get("charged_from"), r.get("charged_to")))
             n += 1
         if n:
             self._commit()
         return n
 
     def get_account_statements(self) -> list:
-        """Every statement held, oldest issued first: [{id, from_date, to_date, issued_date}]."""
+        """Every statement held, oldest issued first: [{id, from_date, to_date, issued_date, charged_from,
+        charged_to}]."""
         return [dict(r) for r in self._conn.execute(
-            "SELECT id, from_date, to_date, issued_date FROM account_statements ORDER BY issued_date, id")]
+            "SELECT id, from_date, to_date, issued_date, charged_from, charged_to FROM account_statements "
+            "ORDER BY issued_date, id")]
 
     def latest_statement_issued(self):
         """The latest `issued_date` held, or None."""
         r = self._conn.execute("SELECT MAX(issued_date) FROM account_statements").fetchone()
+        return r[0] if r else None
+
+    def earliest_credit_posted(self):
+        """The earliest `posted_date` held, or None."""
+        r = self._conn.execute("SELECT MIN(posted_date) FROM account_credits").fetchone()
         return r[0] if r else None
 
     def latest_credit_posted(self):
@@ -3253,7 +3267,7 @@ class BlockStore:
                 "(SELECT COALESCE(SUM(is_reversed), 0) FROM account_credits), (SELECT COUNT(*) FROM octoplus_events), "
                 "(SELECT COALESCE(SUM(reward_pence), 0) FROM octoplus_events), "
                 "(SELECT COALESCE(SUM(reward_points), 0) FROM octoplus_events), "
-                "(SELECT COUNT(*) FROM account_statements), "
+                "(SELECT COUNT(*) FROM account_statements), (SELECT COUNT(charged_to) FROM account_statements), "
                 "(SELECT COUNT(billing_document_id) FROM account_credits)").fetchone()
             return ":".join(str(v) for v in r)
         except Exception:

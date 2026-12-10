@@ -244,7 +244,7 @@ _EMT_GRAPHQL_FIELDS = {
     "transactions", "postedDate", "createdAt", "reasonCode", "isReversed", "amounts",
     "netDetails", "taxDetails", "grossDetails", "amountAsMinorUnits", "billingDocumentIdentifier",
     # the statements a credit is placed on (get_statements; the design §4a)
-    "bills", "billType", "fromDate", "toDate", "issuedDate",
+    "bills", "billType", "fromDate", "toDate", "issuedDate", "consumptionStartDate", "consumptionEndDate",
     "loyaltyPointsBalance", "loyaltyPoints", "totalMonetaryAmountDetails",
     # the joined events (get_joined_events), on Octopus's app backend: listed so every field EMT selects is
     # named here; the weekly watch introspects Kraken's schema, where these names do not match anything
@@ -1587,7 +1587,8 @@ class KrakenAPIClient:
         "  account(accountNumber: $acc) {"
         "    bills(issuedFromDate: $from, first: 24, after: $after) {"
         "      pageInfo { hasNextPage endCursor }"
-        "      edges { node { id billType fromDate toDate issuedDate } }"
+        "      edges { node { id billType fromDate toDate issuedDate"
+        "        ... on StatementType { consumptionStartDate consumptionEndDate } } }"
         "    }"
         "  }"
         "}")
@@ -1596,7 +1597,9 @@ class KrakenAPIClient:
                              *, max_pages: int = 4) -> list:
         """The statements issued on or after `issued_from` (YYYY-MM-DD; None: the latest 24, a page) — the
         account credits design §4a: a credit is placed on the statement it was issued on.
-        [{id, from_date, to_date, issued_date}], statements only."""
+        [{id, from_date, to_date, issued_date, charged_from, charged_to}], statements only. `from_date` and
+        `to_date` are the statement's own days (from the last one to this), not the bill's: what it charges
+        for is `charged_from` to `charged_to` (the schema says the two may differ, and they do)."""
         acct = account_number or self.account_number
         if not acct:
             raise ValueError("account_number required for get_statements")
@@ -1609,7 +1612,8 @@ class KrakenAPIClient:
                 if n.get("billType") != "STATEMENT" or not n.get("id") or not n.get("issuedDate"):
                     continue
                 out.append({"id": str(n["id"]), "from_date": n.get("fromDate"), "to_date": n.get("toDate"),
-                            "issued_date": n["issuedDate"]})
+                            "issued_date": n["issuedDate"], "charged_from": n.get("consumptionStartDate"),
+                            "charged_to": n.get("consumptionEndDate")})
             info = b.get("pageInfo") or {}
             if not info.get("hasNextPage") or not info.get("endCursor"):
                 break

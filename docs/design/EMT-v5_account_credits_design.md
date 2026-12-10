@@ -61,6 +61,32 @@ showed why:
 - **Free electricity sessions are not in the joined events** (no `TURN_UP` on this account): their 22
   `FREE_ELECTRICITY_REWARD` credits show by date, without an hour.
 
+## 2b. What a statement's dates are (10 Dec 2026, after 2026.12.7b2)
+
+The user, on b2: the bill for 3 Oct – 2 Nov had eight credits where the statement has six. Two mistakes:
+
+- **No statements were held.** The daily ask is one gate for everything, and b1 had used the day, so b2 placed
+  credits by posted date until the next. An update that asks for more now asks at once, and in full
+  (`_CREDITS_ASK`): the daily ask reaches back a month, so an older credit would never have had its
+  `billing_document_id`, nor a credit older than the latest 24 bills its statement.
+- **`fromDate` and `toDate` are not what a statement charges for.** They run from the last statement to this one,
+  ending a few days into the next bill: placed by `to_date` (§4a as first written) every credit would have been a
+  bill late. The schema says the two "may differ", and has `consumptionStartDate` and `consumptionEndDate`. The
+  check on four statements missed it because the charged dates were typed in as the statement's own.
+
+A statement now belongs to the bill holding a fortnight before the last day it charges for (`charged_day`) — inside
+the bill whether the page shows bills, months or years, and not moved by an earlier month billed again. Checked on
+every statement from September 2024 to November 2026, with both pairs of dates as printed: all 27 bills right, the
+date rule for the statement itself right for 45 of 46 credits (the other: two statements issued on one day, which
+`billing_document_id` is for).
+
+**Against the real answers** (the probe's `--statements`, the same evening): every credit names its statement, so the
+date rule is only a fallback; `toDate` is the statement's own close, as feared; and the charged dates are **null on
+most statements** (given on 4 of 36), so the statement's own days usually place it. With the API's dates exactly as
+given, 26 of the 28 bills from August 2024 match the printed statements. The two that do not are one event: a bill
+charged again in September 2024, whose correction (listed, not counted) shows in September rather than August, and a
+credit on a short statement between the two that there is no PDF for.
+
 ## 3. Decided
 
 - **Credits are placed on the statement they were issued on** (revised, §2a — first built by `postedDate`),
@@ -103,14 +129,15 @@ restore; both are Octopus's answers, written only by the fetch.
 ### 4a. Statements (revised, §2a)
 
 **`account_statements`** — one row per statement: `id` (Octopus's), `from_date`, `to_date` (the statement's
-period, local, the end inclusive), `issued_date`, `fetched_at`. And `account_credits` gains
+own days), `charged_from`, `charged_to` (what it charges for, local, the end inclusive — §2b), `issued_date`,
+`fetched_at`. And `account_credits` gains
 `billing_document_id` — the transaction's `billingDocumentIdentifier`, the latest document it is on — added to
 a database from the first build when it is opened.
 
 **A credit's statement**: the one its `billing_document_id` names, where it is a statement held; else the first
 statement issued on or after the day the credit was made (`created_at`, else `posted_date`) — the rule that
-matched every statement (§2a); else none: not on a statement yet. **A statement's bill period**: the one holding
-its `to_date`. On an account whose billing day is not the statements' own, a statement's credits still sit in
+matched every statement (§2a); else none: not on a statement yet. **A statement's bill period**: the one it
+charges for (§2b; first written as the one holding its `to_date`). On an account whose billing day is not the statements' own, a statement's credits still sit in
 one bill period, the one its period ends in, and the section names the statement's own dates (§6).
 
 **A title is written as the statement prints it** where Octopus's title differs or names someone else:
@@ -136,7 +163,7 @@ or credit re-pairs by itself.
 Under the bill's own total, for the bill period (billing day to billing day, as the summary is) — revised (§2a):
 
 ```
-Credits on your statement of 7 Dec (3 Nov – 2 Dec)
+Credits on your statement of 7 Dec
   Weekend Happy Hour   Sun 1 Nov, 11:00–12:00 · 12.0 kWh             £0.60
   Weekend Happy Hour   Sun 22 Nov, 10:00–11:00 · 11.0 kWh            £0.55
                                                      Credits          £1.15
@@ -148,8 +175,7 @@ Not on a statement yet                       (the bill period holding today only
 Saving Sessions in this period: 6 · 1,500 Octopoints   (1,234 held, worth £1.54)
 ```
 
-- **The statement's own dates** head the section: its issue date and its period, so a credit dated outside the
-  bill period reads as Octopus put it. More than one statement ending in a bill period: a heading each.
+- **The statement's issue date** heads the section (§2b: not its own days, which are not the bill's). More than one statement ending in a bill period: a heading each.
 - **Corrections** are listed with their sign and not counted (§3). **Not on a statement yet**: credits with no
   statement, in the bill period holding today, counted with the rest — they will be on the next statement.
 
