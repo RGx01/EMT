@@ -95,7 +95,7 @@ class TheRunningYears(unittest.TestCase):
         self.assertIn("if (st.show === 'running') barAccYearsWanted = st.years.slice();", _fn("barLoadState"))
         self.assertIn("barAccYearsApply(on);", _fn("barAccSyncUI"))
         for loader in ("barLoadEras", "barLoadTariffs"):
-            self.assertIn("|| barAccYearsWanted) && barInited && barData) barRender();", _fn(loader), loader)
+            self.assertRegex(_fn(loader), r"\|\| barAccYearsWanted( \|\| barTrf\(\))?\) && barInited && barData\) barRender\(\);", loader)
 
 
 if __name__ == "__main__":

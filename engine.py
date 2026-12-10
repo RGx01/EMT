@@ -8566,17 +8566,26 @@ def _unexpected_drops(current, rows, now) -> list:
     """The stored agreements an answer would drop or move that no customer change explains: started
     and ended over `_AGREEMENT_CHANGE_DAYS` ago, on a meter point the answer still has. A new
     agreement is always taken; so is a reversal of a recent one (its predecessor's end reopened),
-    and a new meter point's (another MPAN is not an edit of this one's history).
+    a switch (the running, open agreement ended within that time, at its same start), and a new
+    meter point's (another MPAN is not an edit of this one's history). An open agreement the answer
+    drops, moves the start of, or ends longer ago is still not taken.
     [(direction, tariff_code, valid_from, valid_to)]."""
     cutoff = (now - timedelta(days=_AGREEMENT_CHANGE_DAYS)).isoformat()
     key = lambda r: (r["mpan"], r["direction"], r["tariff_code"], r["valid_from"], r.get("valid_to"))
     new = {key(r) for r in rows}
     mpans = {(r["mpan"], r["direction"]) for r in rows}
+    # each agreement the answer holds, by its start: an open one it ends is found by this
+    ends = {key(r)[:4]: r.get("valid_to") for r in rows}
     out = []
     for r in current or []:
         if key(r) in new or (r["mpan"], r["direction"]) not in mpans:
             continue
         if r["valid_from"] >= cutoff or (r.get("valid_to") and r["valid_to"] >= cutoff):
+            continue
+        # an open agreement the answer ends recently is a switch, the customer's (10 Dec 2026, the user:
+        # a tariff changed from midnight was refused — the running agreement, with no end, read as one
+        # that had ended over 30 days ago)
+        if not r.get("valid_to") and (ends.get(key(r)[:4]) or "") >= cutoff:
             continue
         out.append((r["direction"], r["tariff_code"], r["valid_from"], r.get("valid_to")))
     return out
