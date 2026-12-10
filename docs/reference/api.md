@@ -105,6 +105,12 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   "rest of" it); None where none is held. `solar_arrays` lists each inverter with a figure and, under it, only the
   strings with a yield sensor ([data-management-and-devices.md](data-management-and-devices.md#solar-yield)).
 - Capped: 31 days at `block`, 366 at `period` (`_ENERGY_MAX_DAYS`).
+- `include=billing` at `period`: the card's rows end, after the Total Bill, with the account's credits paid in
+  the period, their total and the bill after credits, and the Saving Sessions / Power Ups in it with their
+  Octopoints (`account_credits.card_rows`; [pricing-and-settlement.md](pricing-and-settlement.md#credits-and-octoplus-events-on-the-bill-card)).
+  Rows of the card's own kinds (`title`, `line` with `cls` `credit` | `octoplus` | `channel-total`,
+  `line_block` `after-credits`); none where the period has neither. The change token
+  (`_blocks_data_version`) carries the credits' (`credits_token`), so a credit fetched redraws the card.
 - `/api/periods` lists the periods to choose from (`kind` = billing, month, quarter, year, live).
   With `include=net_cost`, each period's total is each local day's net to the penny, summed — except
   `kind=live`'s *This Bill*, which is the Billing card's Total Bill (`bill_card.bill_total`): the

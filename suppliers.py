@@ -21,9 +21,16 @@ import re
 OCTOPUS_HOST = "https://api.oegb-kraken.energy"   # kraken_api_client.DEFAULT_BASE_URL
 EDF_HOST = "https://api.edfgb-kraken.energy"
 
+# What a supplier is asked beyond the meter (the account credits design §7a, 10 Dec 2026):
+#   account_credits — the account's credits (Kraken's own `account.transactions`), on the bill;
+#   octoplus_events — the events joined and the Octopoints held (Octopus's app backend).
+# EDF has neither until an EDF account's answer has been seen: its credits are very likely Kraken's
+# too, but what its re-bill entries look like is not known, and a wrong guess puts money on the bill.
 SUPPLIERS = {
-    "octopus": {"label": "Octopus Energy", "host": OCTOPUS_HOST, "auth": "key"},
-    "edf":     {"label": "EDF",            "host": EDF_HOST,     "auth": "login"},
+    "octopus": {"label": "Octopus Energy", "host": OCTOPUS_HOST, "auth": "key",
+                "account_credits": True, "octoplus_events": True},
+    "edf":     {"label": "EDF",            "host": EDF_HOST,     "auth": "login",
+                "account_credits": False, "octoplus_events": False},
 }
 
 API_CAPABLE = frozenset(SUPPLIERS)
@@ -67,6 +74,12 @@ def label(supplier):
     """The supplier's name for the page; 'your supplier' when there is none."""
     s = SUPPLIERS.get(normalize(supplier))
     return s["label"] if s else "your supplier"
+
+
+def offers(supplier, capability: str) -> bool:
+    """Whether `supplier` is asked for `capability` ('account_credits', 'octoplus_events')."""
+    s = SUPPLIERS.get(normalize(supplier))
+    return bool(s and s.get(capability))
 
 
 def supplier_for_host(base_url):

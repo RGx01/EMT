@@ -42,6 +42,10 @@ logger = logging.getLogger("kraken_api_client")
 # still overrides the REST host.
 DEFAULT_BASE_URL = "https://api.oegb-kraken.energy"
 DEFAULT_GRAPHQL_URL = "https://api.oegb-kraken.energy/v1/graphql/"
+# Octopus's app backend (the account credits design §2, 10 Dec 2026): the events an account joined —
+# Saving Sessions, Power Ups, Weekend Happy Hours. It issues no token: the Kraken token is carried over,
+# sent bare — `JWT <token>`, the Kraken form, is refused there (OE-0102).
+BACKEND_GRAPHQL_URL = "https://api.backend.octopus.energy/v1/graphql/"
 _DEFAULT_TIMEOUT = 30  # seconds per request
 _PAGE_SIZE = 1500      # consumption rows per page (API max is large; keep sane)
 # The longest consumption window asked at once: 28 days is 1,344 half-hours (1,346 across a clock
@@ -234,6 +238,16 @@ _EMT_GRAPHQL_FIELDS = {
     # an agreement's rate read from the account, where the supplier does not publish its product
     # (get_agreement_unit_rates: EDF's export, 4 Dec 2026)
     "tariffCode", "unitRate", "preVatUnitRate",
+    # the account's credits and Octopoints (get_account_credits, get_points_balance; the account credits
+    # design, 10 Dec 2026). The joined events are read from Octopus's app backend, whose schema this
+    # watch does not introspect: a change there shows as get_joined_events' warning instead.
+    "transactions", "postedDate", "createdAt", "reasonCode", "isReversed", "amounts",
+    "netDetails", "taxDetails", "grossDetails", "amountAsMinorUnits",
+    "loyaltyPointsBalance", "loyaltyPoints", "totalMonetaryAmountDetails",
+    # the joined events (get_joined_events), on Octopus's app backend: listed so every field EMT selects is
+    # named here; the weekly watch introspects Kraken's schema, where these names do not match anything
+    "savingSessions", "joinedEvents", "eventId", "eventType", "eventStatus", "resultsStatus",
+    "rewardGivenInPence", "rewardGivenInOctoPoints", "energyUsedInKwh",
 }
 # Fields too GENERIC to match by bare name (e.g. `id` exists on nearly every
 # type and is deprecated on many EMT never touches — ledgers, payments, …). We
@@ -252,6 +266,8 @@ _EMT_GRAPHQL_TYPED_FIELDS = {
     ("ElectricityAgreementType", "validTo"),
     ("ElectricityAgreementType", "tariff"),
     ("ElectricityMeterPointType", "mpan"),
+    # a credit's own (get_account_credits)
+    ("Credit", "id"), ("Credit", "title"), ("Credit", "note"),
 }
 # Enum VALUES EMT passes or compares literally — a rename/removal silently
 # breaks logic (telemetry grouping, onboarded-device test, charging-device match, and
@@ -1515,6 +1531,109 @@ class KrakenAPIClient:
         data = await self._graphql(query, {
             "id": device_id, "start": start, "end": end, "grouping": grouping})
         return data.get("smartMeterTelemetry", []) or []
+
+    # ── the account's credits and Octoplus events (the account credits design, 10 Dec 2026) ──
+
+    _CREDITS_QUERY = (
+        "query accountCredits($acc: String!, $from: Date!, $after: String) {"
+        "  account(accountNumber: $acc) {"
+        "    transactions(fromDate: $from, first: 100, after: $after) {"
+        "      pageInfo { hasNextPage endCursor }"
+        "      edges { node { __typename id postedDate createdAt title note reasonCode isReversed"
+        "        amounts { netDetails { amountAsMinorUnits } taxDetails { amountAsMinorUnits }"
+        "                  grossDetails { amountAsMinorUnits } } } }"
+        "    }"
+        "  }"
+        "}")
+
+    async def get_account_credits(self, from_date: str, account_number: Optional[str] = None,
+                                  *, max_pages: int = 20) -> list:
+        """The account's Credit transactions posted on or after `from_date` (YYYY-MM-DD) — the filter
+        takes charge categories, not "credit", so every transaction is read and the credits kept.
+        [{id, posted_date, created_at, title, note, reason_code, is_reversed, net_p, tax_p, gross_p}]."""
+        acct = account_number or self.account_number
+        if not acct:
+            raise ValueError("account_number required for get_account_credits")
+
+        def p(node, k):
+            try:
+                return int(node["amounts"][k]["amountAsMinorUnits"])
+            except (KeyError, TypeError, ValueError):
+                return None
+        out, after = [], None
+        for _ in range(max_pages):
+            data = await self._graphql(self._CREDITS_QUERY, {"acc": acct, "from": from_date, "after": after})
+            t = ((data.get("account") or {}).get("transactions")) or {}
+            for e in t.get("edges") or []:
+                n = (e or {}).get("node") or {}
+                if n.get("__typename") != "Credit" or not n.get("id") or not n.get("postedDate"):
+                    continue
+                out.append({"id": str(n["id"]), "posted_date": n["postedDate"], "created_at": n.get("createdAt"),
+                            "title": n.get("title"), "note": n.get("note"), "reason_code": n.get("reasonCode"),
+                            "is_reversed": bool(n.get("isReversed")), "net_p": p(n, "netDetails"),
+                            "tax_p": p(n, "taxDetails"), "gross_p": p(n, "grossDetails")})
+            info = t.get("pageInfo") or {}
+            if not info.get("hasNextPage") or not info.get("endCursor"):
+                break
+            after = info["endCursor"]
+        return out
+
+    async def get_points_balance(self, account_number: Optional[str] = None) -> "dict | None":
+        """The Octopoints held now: {points, worth_p}, or None where the account has none."""
+        acct = account_number or self.account_number
+        data = await self._graphql(
+            "query pointsBalance($acc: String!) { loyaltyPointsBalance(input: {accountNumber: $acc}) {"
+            " loyaltyPoints totalMonetaryAmountDetails { amountAsMinorUnits } } }", {"acc": acct})
+        b = (data or {}).get("loyaltyPointsBalance") or None
+        if not b:
+            return None
+        try:
+            worth = int(((b.get("totalMonetaryAmountDetails") or {}).get("amountAsMinorUnits")))
+        except (TypeError, ValueError):
+            worth = None
+        return {"points": b.get("loyaltyPoints"), "worth_p": worth}
+
+    _JOINED_QUERY = (
+        "query joinedEvents($acc: String!) { savingSessions { account(accountNumber: $acc) {"
+        "  joinedEvents { eventId eventType startAt endAt eventStatus resultsStatus rewardGivenInPence"
+        "                 rewardGivenInOctoPoints energyUsedInKwh } } } }")
+
+    async def get_joined_events(self, account_number: Optional[str] = None) -> list:
+        """The events the account joined, from Octopus's app backend (BACKEND_GRAPHQL_URL) with the
+        Kraken token sent bare. Raises KrakenAPIError on a refusal or an answer without the list.
+        [{event_id, event_type, start_at, end_at (naive UTC), event_status, results_status, reward_pence,
+        reward_points, energy_kwh}]."""
+        acct = account_number or self.account_number
+        if not acct:
+            raise ValueError("account_number required for get_joined_events")
+        token = await self._get_gql_token()
+        session = self._ensure_session()
+        async with session.post(BACKEND_GRAPHQL_URL, json={"query": self._JOINED_QUERY, "variables": {"acc": acct}},
+                                headers={"Authorization": token}) as resp:
+            if resp.status >= 400:
+                raise KrakenAPIError("backend HTTP %s" % resp.status, status=resp.status)
+            payload = await resp.json(content_type=None)
+        if payload.get("errors"):
+            codes = sorted({str(self._error_code(e) or "") for e in payload["errors"]})
+            raise KrakenAPIError("backend refused: %s" % ",".join(c for c in codes if c) or "error")
+        acc = (((payload.get("data") or {}).get("savingSessions") or {}).get("account"))
+        if acc is None or "joinedEvents" not in acc:
+            raise KrakenAPIError("backend answer without joinedEvents")
+        from kraken_ingester import normalise_to_naive_utc as _nn
+        out = []
+        for e in acc.get("joinedEvents") or []:
+            try:
+                start = _nn(e["startAt"])
+                end = _nn(e["endAt"]) if e.get("endAt") else None
+            except (KeyError, TypeError, ValueError):
+                continue
+            if e.get("eventId") is None or not e.get("eventType"):
+                continue
+            out.append({"event_id": int(e["eventId"]), "event_type": e["eventType"], "start_at": start,
+                        "end_at": end, "event_status": e.get("eventStatus"),
+                        "results_status": e.get("resultsStatus"), "reward_pence": e.get("rewardGivenInPence"),
+                        "reward_points": e.get("rewardGivenInOctoPoints"), "energy_kwh": e.get("energyUsedInKwh")})
+        return out
 
     async def get_measurements(
         self, mpan: str, start: str, end: str, *,

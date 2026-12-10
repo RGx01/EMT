@@ -10225,6 +10225,97 @@ def _agreement_priced_ok(block_start: str) -> bool:
     return str(block_start) >= caf
 
 
+# ── The account's credits and Octoplus events (docs/design/EMT-v5_account_credits_design.md, 10 Dec 2026) ──
+# Once a day, in the poll cycle: the credits posted since a month before the latest held (a credit is posted
+# back up to two weeks), the events joined (Octopus's app backend) and the Octopoints held. Each asked only
+# where the supplier offers it (suppliers.offers). A failure keeps what is held and warns once per kind until
+# it answers again; nothing is retried within the day.
+_CREDITS_FETCHED_KEY = "account_credits_fetched_at"
+_CREDITS_EVERY_S = 24 * 3600
+_CREDITS_BACK_DAYS = 31
+_CREDITS_FIRST_DAYS = 400               # with no agreement known, the first fetch's reach
+_POINTS_KEY = "octoplus_points"
+_credits_warned: set = set()
+
+
+def _credits_failed(kind: str, e) -> None:
+    if kind not in _credits_warned:
+        _credits_warned.add(kind)
+        logger.warning("account credits: %s not read (%s) — what is held stays; asked again tomorrow", kind, e)
+
+
+def _credits_answered(kind: str) -> None:
+    if kind in _credits_warned:
+        _credits_warned.discard(kind)
+        logger.info("account credits: %s read again", kind)
+
+
+def _credits_from_date(today=None) -> str:
+    """Where the credits fetch starts: a month before the latest credit held, else the account's first
+    agreement, else `_CREDITS_FIRST_DAYS` back."""
+    today = today or datetime.utcnow().date()
+    latest = _store.latest_credit_posted() if _store is not None else None
+    if latest:
+        try:
+            return (datetime.fromisoformat(latest[:10]) - timedelta(days=_CREDITS_BACK_DAYS)).date().isoformat()
+        except ValueError:
+            pass
+    first = _first_agreement_start("import")
+    if first:
+        return first[:10]
+    return (today - timedelta(days=_CREDITS_FIRST_DAYS)).isoformat()
+
+
+async def _maybe_fetch_credits(now: float = None) -> dict:
+    """The daily fetch. {credits, events} written, or {} where nothing was asked."""
+    import suppliers as _sup
+    if _store is None or _kraken_client is None or _kraken_account_mismatch:
+        return {}
+    sup = _api_supplier()
+    want_c, want_e = _sup.offers(sup, "account_credits"), _sup.offers(sup, "octoplus_events")
+    acct = _kraken_account_number or get_db_account()
+    if not (want_c or want_e) or not acct:
+        return {}
+    now = time.time() if now is None else now
+    try:
+        last = float(_store.get_meta(_CREDITS_FETCHED_KEY) or 0)
+    except (TypeError, ValueError):
+        last = 0.0
+    if now - last < _CREDITS_EVERY_S:
+        return {}
+    _store.set_meta(_CREDITS_FETCHED_KEY, now)          # asked once a day, answered or not
+    at = datetime.utcnow().replace(microsecond=0).isoformat()
+    out = {"credits": 0, "events": 0}
+    if want_c:
+        try:
+            rows = await _kraken_client.get_account_credits(_credits_from_date(), acct)
+            for r in rows:
+                r["fetched_at"] = at
+            out["credits"] = _store.upsert_account_credits(rows)
+            _credits_answered("credits")
+        except Exception as e:
+            _credits_failed("credits", e)
+    if want_e:
+        try:
+            ev = await _kraken_client.get_joined_events(acct)
+            for r in ev:
+                r["fetched_at"] = at
+            out["events"] = _store.upsert_octoplus_events(ev)
+            _credits_answered("events")
+        except Exception as e:
+            _credits_failed("events", e)
+        try:
+            b = await _kraken_client.get_points_balance(acct)
+            if b is not None:
+                _store.set_meta(_POINTS_KEY, dict(b, at=at))
+            _credits_answered("points")
+        except Exception as e:
+            _credits_failed("points", e)
+    if out["credits"] or out["events"]:
+        logger.info("account credits: %d credit(s), %d event(s) read", out["credits"], out["events"])
+    return out
+
+
 def _running_export_start():
     """The running export agreement's start (naive-UTC ISO) where export has more than one agreement —
     the one its own rates are fetched from (`_rate_history_from`) — else None."""
@@ -14134,6 +14225,8 @@ async def kraken_poll_task(ha: HAClient):
             # The account's agreements, once a day (17 Oct 2026): before the rate refresh,
             # so a new agreement's rates are built in this same cycle.
             await _maybe_rediscover()
+            # the account's credits and Octoplus events, once a day (the account credits design §7)
+            await _maybe_fetch_credits()
             # Chunk 5: refresh rate schedules once per cycle (cheap — fixed
             # tariffs return ~1 record). The sync drain reads these via
             # _kraken_rate_resolver to repair zero/missing rates at reconcile.

@@ -251,6 +251,24 @@ them away. The help page *How EMT counts* explains the difference to users (`#ke
 The Billing tab's picker labels take the same rounding by the day, and the Overview's This Bill, whose
 rows are the meter's, shows a **?** on Agile ([api.md](api.md)); Today and This Year are what was used.
 
+### Credits and Octoplus events on the bill card
+
+Under the Total Bill, the bill card lists what the supplier credited the account in the period
+(`account_credits.card_rows`, added in `billing_view.credit_rows`; the account credits design, 10 Dec 2026):
+each credit by the local date it was **paid** (`posted_date`), its total, and the bill after credits. The
+Total Bill itself is unchanged — it is what EMT settles against the supplier's bill. A Weekend Happy Hour
+credit names its hour: matched, oldest first, to the oldest joined `WEEKEND_HAPPY_HOUR` event not yet paid
+with the same reward that ended before the credit was made (`match_happy_hours`); no match, "hour not
+found", never a guess. Re-bill entries — `REVERSED_ACCOUNT_CHARGE`, a negative or reversed credit — are left
+out. Saving Sessions and Power Ups that took place in the period are listed with their Octopoints, not netted;
+the points held now beneath. The figures are the supplier's, fetched once a day (`engine._maybe_fetch_credits`,
+after the agreements' daily check) into `account_credits` and `octoplus_events` and the points into
+`store_meta` `octoplus_points`: the credits from `account.transactions` (from a month before the latest held;
+the first fetch from the first agreement), the events from Octopus's app backend
+(`kraken_api_client.BACKEND_GRAPHQL_URL`, the Kraken token sent bare). Each is asked only where the supplier
+offers it (`suppliers.offers`: Octopus both, EDF neither until an EDF account's answer is seen). A failure keeps
+what is held and warns once until it answers again. A support file drops a credit's `note`.
+
 ## The car's share on the charts
 
 Octopus splits each Intelligent half-hour's grid import between the car and the house, a day or two
