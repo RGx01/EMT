@@ -457,7 +457,7 @@ def _clip_periods(periods, ag_vf, ag_vt):
 
 
 async def agreement_schedules(client, agreements, *, kind: str = "rate", product_of=None,
-                              on_built=None) -> list:
+                              on_built=None, reuse=None) -> list:
     """Each agreement's schedule AS PUBLISHED (no VAT applied), in agreement order — the one place
     an agreement's rates are fetched (engine step 5c, 27 Oct 2026: the API import fetched every
     agreement again for itself). [(valid_from, valid_to, RateSchedule)], naive UTC, None where open.
@@ -471,7 +471,10 @@ async def agreement_schedules(client, agreements, *, kind: str = "rate", product
     fetch fails or comes back empty is left out. `product_of(tariff_code)`: the product code;
     the client's own lookup by default. `on_built(tariff_code, valid_from_raw, kind, sched, valid_to_raw)`: told of
     each schedule fetched this call (not a cached one) — G2's price periods are summarised from it;
-    its failure is logged and never stops the fetch."""
+    its failure is logged and never stops the fetch. `reuse` {tariff_code: RateSchedule}: a running
+    agreement's schedule the caller already fetched this cycle, as published — taken in place of a
+    second fetch (the export stitch, 10 Dec 2026: the current export tariff is fetched every refresh
+    anyway), and not told to `on_built`."""
     if not agreements:
         return []
     ttp = product_of or getattr(client, "_tariff_to_product_code", None)
@@ -498,7 +501,10 @@ async def agreement_schedules(client, agreements, *, kind: str = "rate", product
         is_open = not _agreement_ended(ag_vt)        # running, or open-ended: fetched every call
         ckey = (tc, vf_raw, vt_raw) if kind == "rate" else (kind, tc, vf_raw, vt_raw)
         sched = None if is_open else _AGREEMENT_SCHED_CACHE.get(ckey)
-        if sched is None:
+        if sched is None and is_open and reuse and reuse.get(tc) is not None \
+                and not reuse[tc].is_empty():
+            sched = reuse[tc]
+        elif sched is None:
             pc = ttp(tc) if ttp else None
             if not pc:
                 logger.warning("agreement_schedules: no product for tariff %s — skipped", tc)
@@ -535,13 +541,14 @@ async def agreement_schedules(client, agreements, *, kind: str = "rate", product
     return out
 
 
-async def build_agreement_stitched_schedule(client, agreements, *, vat, on_built=None) -> "RateSchedule":
-    """Stitch a single import RateSchedule across ALL agreements so resolve(ts)
+async def build_agreement_stitched_schedule(client, agreements, *, vat, on_built=None,
+                                            reuse=None) -> "RateSchedule":
+    """Stitch a single RateSchedule (import, or export since 10 Dec 2026) across ALL agreements so resolve(ts)
     prices ts on the tariff that applied then: each agreement's rates
     (agreement_schedules — closed ones cached by (tariff, from, to)) clipped to its window.
     On total failure returns an empty schedule (caller keeps its last-known). Each agreement is
     built (and cached) as published; `vat` is applied once, to the stitch."""
-    segs = await agreement_schedules(client, agreements, kind="rate", on_built=on_built)
+    segs = await agreement_schedules(client, agreements, kind="rate", on_built=on_built, reuse=reuse)
     inc, exc = [], []
     for ag_vf, ag_vt, ag_sched in segs:
         inc.extend(_clip_periods(ag_sched._periods, ag_vf, ag_vt))

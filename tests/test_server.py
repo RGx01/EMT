@@ -6671,7 +6671,7 @@ class TestBlocksDataVersion(unittest.TestCase):
             "CREATE TABLE blocks (block_start TEXT, imp_kwh REAL, imp_cost REAL, "
             "exp_kwh REAL, exp_cost REAL, carbon_g REAL, "
             "imp_cost_exc REAL, imp_kwh_grid REAL, standing_charge REAL, "
-            "imp_kwh_grid_oct REAL, imp_cost_oct REAL)")
+            "imp_kwh_grid_oct REAL, imp_cost_oct REAL, exp_rate REAL)")
         conn.execute(
             "CREATE TABLE block_segments (block_start TEXT, meter_id TEXT, channel TEXT, "
             "seq INTEGER, kwh REAL, inc_rate REAL, exc_rate REAL, band TEXT, attribution TEXT)")

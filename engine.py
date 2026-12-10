@@ -216,6 +216,10 @@ _kraken_rate_schedules: dict = {}   # {"import": RateSchedule, "export": RateSch
 # NOT be repriced from it (it would get the current tariff's rate). Drives _agreement_priced_ok.
 _import_schedule_covers_history = True
 _kraken_current_agreement_from = None   # current import agreement valid_from (naive-UTC)
+# The export schedule's own (10 Dec 2026): stitched across the export agreements as import's is, so an
+# export half-hour re-priced after a switch takes the tariff of its own date (`_export_priced_ok`)
+_export_schedule_covers_history = True
+_kraken_current_export_from = None      # current export agreement valid_from (naive-UTC)
 # Standing-charge schedule (single, import-side — the daily standing charge).
 # Stored as £/day after conversion at resolve time, like rates.
 _kraken_standing_schedule = None    # RateSchedule | None
@@ -8658,6 +8662,13 @@ async def _settle_spans_pass(max_days: int = 100000) -> int:
                 written += settle_range(_store, lo, nxt)["written"]
             except Exception as e:
                 logger.warning("settle spans: %s to %s failed (skipped): %s", lo, nxt, e)
+            try:
+                n = _reprice_export(lo, nxt)
+                if n:
+                    logger.info("settle spans: %d export half-hour(s) re-priced, %s to %s", n, lo, nxt)
+                written += n
+            except Exception as e:
+                logger.warning("settle spans: export %s to %s not re-priced: %s", lo, nxt, e)
             _store.set_meta(_SETTLE_SPANS_KEY, ([[nxt, hi]] if nxt < hi else []) + list(spans[1:]))
         if nxt >= hi and len(spans) == 1:
             logger.info("settle spans: the queue re-settled")
@@ -10214,6 +10225,93 @@ def _agreement_priced_ok(block_start: str) -> bool:
     return str(block_start) >= caf
 
 
+def _note_export_agreements(stitched: bool) -> None:
+    """The export guard's facts (`_export_priced_ok`): whether the schedule covers every export agreement,
+    and the running export agreement's start."""
+    global _export_schedule_covers_history, _kraken_current_export_from
+    _ags = _agreement_info("export").get("agreements") or []
+    _export_schedule_covers_history = stitched or len(_ags) <= 1
+    _kraken_current_export_from = None
+    try:
+        from kraken_api_client import KrakenAPIClient as _KC
+        from kraken_ingester import normalise_to_naive_utc as _nn
+        _cur = _KC._current_agreement(_ags)
+        if _cur and _cur.get("valid_from"):
+            _kraken_current_export_from = _nn(_cur["valid_from"])
+    except Exception:
+        pass
+
+
+async def _stitch_export(new_cache: dict) -> None:
+    """`new_cache["export"]` stitched across the export agreements; the current tariff's alone kept
+    where the stitch fails or comes back empty (and the guard then holds older half-hours back)."""
+    _ags = _agreement_info("export").get("agreements") or []
+    cur = (_kraken_discovery.get("export") or {}).get("tariff_code")
+    stitched = False
+    try:
+        from kraken_rates import build_agreement_stitched_schedule
+        s = await build_agreement_stitched_schedule(
+            _kraken_client, _ags, vat=_vat_context("export"), on_built=_keep_tariff_prices,
+            reuse={cur: new_cache["export"]} if cur and new_cache.get("export") is not None else None)
+        if not s.is_empty():
+            new_cache["export"] = s
+            stitched = True
+            logger.info("_refresh_kraken_rate_schedules: export stitched across %d agreement(s) "
+                        "→ %d periods", len(_ags), len(s))
+        else:
+            logger.warning("_refresh_kraken_rate_schedules: export stitch empty — keeping the "
+                           "current export tariff's; older export half-hours are not re-priced")
+    except Exception as e:
+        logger.warning("_refresh_kraken_rate_schedules: export stitch failed (%s) — keeping the "
+                       "current export tariff's", e)
+    _note_export_agreements(stitched)
+
+
+def _export_priced_ok(block_start: str) -> bool:
+    """`_agreement_priced_ok` for export: safe to re-price an export half-hour from the schedule when
+    it covers every export agreement, or the half-hour is within the running one."""
+    if _export_schedule_covers_history:
+        return True
+    caf = _kraken_current_export_from
+    if not caf or not block_start:
+        return True
+    return str(block_start) >= caf
+
+
+def _export_priced_by_api() -> bool:
+    """Whether the main meter's export is priced from the supplier's rates, as the live path prices it
+    (finalise_block): the API mode, and the channel's "use the supplier API" choice or no rate sensor
+    mapped. An export priced from a sensor in Home Assistant keeps the rate it was given."""
+    try:
+        if not mode_uses_api():
+            return False
+        config = load_json(CONFIG_PATH, {"meters": {}})
+        for m in (config.get("meters") or {}).values():
+            if (m.get("meta") or {}).get("sub_meter"):
+                continue
+            ch = (m.get("channels") or {}).get("export")
+            if ch is None:
+                continue
+            return ch.get("rate_source") == "api" or not (ch.get("rate") or "").strip()
+        return True
+    except Exception:
+        return False
+
+
+def _reprice_export(utc_start: str, utc_end: str) -> int:
+    """The export of [utc_start, utc_end) re-priced at the stitched schedule's rate (10 Dec 2026): a
+    change of agreements' re-settle, beside settle()'s import. Export has no bill to settle it, so a
+    rate written before the switch was seen stood for good. Only where export is priced from the
+    supplier (`_export_priced_by_api`) and the schedule covers the half-hour (`_export_priced_ok`);
+    the store keeps an imported or corrected half-hour as it is. The half-hours written."""
+    if _store is None or not _export_priced_by_api():
+        return 0
+
+    def _rate(bs):
+        return _kraken_rate_resolver("export", bs) if _export_priced_ok(bs) else None
+    return _store.reprice_export(utc_start, utc_end, _rate)
+
+
 def _vat_context(channel: str):
     """What a rate-schedule builder takes as `vat` (C rule 2) for `channel`: the
     store's learned VAT calendar for import (the statutory seed always applies, so
@@ -10410,6 +10508,7 @@ async def _refresh_kraken_rate_schedules() -> None:
     except Exception:
         pass
     _import_schedule_covers_history = (len(_ags) <= 1)
+    _stitch_export_schedule = len(_agreement_info("export").get("agreements") or []) > 1
     if len(_ags) > 1:
         try:
             from kraken_rates import build_agreement_stitched_schedule
@@ -10428,6 +10527,16 @@ async def _refresh_kraken_rate_schedules() -> None:
             logger.warning("_refresh_kraken_rate_schedules: agreement stitch failed (%s) "
                            "— keeping single-tariff import; pre-migration blocks "
                            "guarded from reprice", e)
+
+    # The export schedule stitched across the export agreements, as import's above (10 Dec 2026, the
+    # user: a switch to Agile Outgoing at midnight, seen at 13:00, left the morning's export at the
+    # old Outgoing rate for good — export has no bill to settle it, and its schedule was the current
+    # tariff's alone, whose published rates reach back before the switch). The running agreement's
+    # rates are the ones just fetched (`reuse`): the closed ones cost a fetch each, once a process.
+    if _stitch_export_schedule:
+        await _stitch_export(new_cache)
+    else:
+        _note_export_agreements(False)
 
     # IOG-SMB-TOU EV-device buckets (6-hour cap). Additive: only the capped tariff
     # exposes these, so gate on the IOG signature and keep only non-empty results;

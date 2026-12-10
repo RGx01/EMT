@@ -68,8 +68,12 @@ half-hour you corrected is skipped.
   fit on one page (`get_consumption`, `_CONSUMPTION_CHUNK`), each half-hour kept once: EDF's second page
   repeated half-hours and left others out. A piece whose answer still repeats a half-hour is asked
   again a day at a time (`_CONSUMPTION_RETRY_CHUNK`), with a warning: a supplier paging smaller than
-  asked would lose rows inside a piece too. Rates come from the stitched schedule of each agreement. The current tariff's own schedule
-  (an account with one agreement, the standing charge, export) is fetched from a day before the earlier
+  asked would lose rows inside a piece too. Rates come from the stitched schedule of each agreement —
+  import's, and export's where it has more than one agreement (`_stitch_export`: the running agreement
+  takes the schedule just fetched, `agreement_schedules(reuse=…)`, so only a closed one is a fetch, once a
+  process). An export half-hour is re-priced from it only where the schedule covers it
+  (`_export_priced_ok`, as `_agreement_priced_ok` for import). The current tariff's own schedule
+  (an account with one agreement, the standing charge) is fetched from a day before the earlier
   of the channel's first agreement and the first half-hour stored (`_rate_history_from`) — not from the
   product's launch, which on Agile is years of half-hours.
 - **Fetching an agreement's rates** (`kraken_rates.agreement_schedules`): a closed agreement is cached
@@ -188,7 +192,12 @@ From `settlement_state.classify`, drawn by `heatmap_module.html`:
 | `imported`, `no_agreement`, `none` | grey | imported history (or past Octopus's two years); no Octopus agreement; nothing imported |
 | missing | black, hatched | no block for the half-hour, or one with no `imp_kwh` (`block_store._HAS_IMPORT`) |
 
-**Export** has no bill: kWh × the export rate is final once the export kWh settles — `applied`,
+**Export** has no bill: kWh × the export rate is final once the export kWh settles. A change of
+agreements' re-settle re-prices the export of its spans beside settle()'s import (`_reprice_export` →
+`BlockStore.reprice_export`, 10 Dec 2026): a switch seen hours after it starts left the export
+between at the old tariff's rate for good. Only where export is priced from the supplier
+(`_export_priced_by_api`: the API mode, and the channel's "use the supplier API" choice or no rate
+sensor); not an imported or corrected half-hour. Its states — `applied`,
 `waiting`, `overdue`, `no_data` (no export figure, hatched), `no_agreement`, `none`. An imported
 half-hour with no export figure is `waiting` until a live one would be `overdue` (7 days + the 2-day
 lag), then `no_data`: an import run before Octopus settles the latest export brings those days in with

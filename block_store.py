@@ -8855,6 +8855,30 @@ class BlockStore:
             direct[r["day"]] = {"kwh": float(r["direct_kwh"]), "cost": float(r["direct_cost"])}
         return {"meters": meters, "ev": ev, "direct": direct}
 
+    def reprice_export(self, utc_start: str, utc_end: str, rate_at,
+                       meter_id: str = "electricity_main") -> int:
+        """The main meter's export in [utc_start, utc_end) re-priced at `rate_at(block_start)` (£/kWh,
+        or None to leave it): exp_rate, and exp_cost = exp_kwh × it (10 Dec 2026, an export switch's
+        re-settle). Not an imported half-hour (its export is the import's) nor a corrected one, nor
+        one with no export kWh yet; only where the rate moves. A targeted UPDATE, no round trip.
+        The half-hours written."""
+        rows = self._conn.execute(
+            "SELECT id, block_start, exp_kwh, exp_rate FROM blocks "
+            "WHERE meter_id = ? AND block_start >= ? AND block_start < ? AND exp_kwh IS NOT NULL "
+            "  AND COALESCE(source, '') NOT LIKE 'imported%' AND COALESCE(rate_corrected, 0) = 0",
+            (meter_id, utc_start, utc_end)).fetchall()
+        n = 0
+        for r in rows:
+            rate = rate_at(r["block_start"])
+            if rate is None or (r["exp_rate"] is not None and abs(float(r["exp_rate"]) - rate) < 1e-9):
+                continue
+            self._conn.execute("UPDATE blocks SET exp_rate = ?, exp_cost = ? WHERE id = ?",
+                               (rate, round(float(r["exp_kwh"]) * rate, 6), r["id"]))
+            n += 1
+        if n:
+            self._commit()
+        return n
+
     def day_fingerprints(self, utc_start: str, utc_end: str) -> dict:
         """`{local-ish day: token}` over [utc_start, utc_end), one row per day.
 
@@ -8898,6 +8922,9 @@ class BlockStore:
             # it without moving anything else, so a day kept in the browser would not redraw
             "       ROUND(COALESCE(SUM(b.imp_kwh_grid_oct), 0), 4) AS xo, "
             "       ROUND(COALESCE(SUM(b.imp_cost_oct), 0), 4) AS xp, "
+            # The export rate (10 Dec 2026): a switch's re-price of a winter morning's export moves
+            # its cost by under a penny but its rate line on the Billing chart in full
+            "       ROUND(COALESCE(SUM(b.exp_rate), 0), 4) AS xr, "
             # The settlement state (18 Oct 2026, the Pi): a bill applied where it agrees with
             # EMT's estimate moves the cost by under a penny, but turns the half-hour settled —
             # amber to green on the heatmap — and that moved nothing here, so nothing redrew.
@@ -8928,11 +8955,11 @@ class BlockStore:
         solar = self.solar_yield_by_day(utc_start, utc_end)
         # Not the stored remainder (step 5, 8 Oct 2026): no surface reads it, and the main's import
         # and the grid shares it was derived from (ik, xg) are already here.
-        return {r["day"]: "%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s" % (
+        return {r["day"]: "%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s" % (
                     r["n"], r["newest"] or "", r["ik"], r["ic"],
                     r["ek"], r["ec"], r["cg"], r["xx"], r["xg"],
                     r["xs"], seg.get(r["day"], "0"), r["st"], r["rc"], bill.get(r["day"], "0"),
-                    r["xo"], r["xp"], solar.get(r["day"], "0"))
+                    r["xo"], r["xp"], solar.get(r["day"], "0"), r["xr"])
                 for r in rows}
 
     def get_block_bounds(self, meter_id: str = "electricity_main") -> dict:

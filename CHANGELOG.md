@@ -5,6 +5,14 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **An export switch reprices the export since it.** EMT checks your agreements once a day, so a new
+  export tariff can be seen hours after it starts. The export in between kept the old tariff's rate —
+  and, as export has no bill from your supplier to settle it, kept it for good. Those half-hours are
+  now priced again at the new tariff's rates when the switch is taken, as import already was; a rate
+  you've set from a sensor in Home Assistant is left alone.
+
 ## [2026.12.6] — 2026-12-10
 
 - **Tariffs, a new Usage Stats view.** Every tariff you've had on one timeline — import above export, with a
