@@ -1,7 +1,7 @@
 # Tariffs: a timeline of what each tariff cost and paid
 
-*Design — 10 Dec 2026, decided with the user the same day. A Usage Stats view beside Flow and Running
-total. Not built.*
+*Design — 10 Dec 2026, decided with the user the same day, and built the same day. A Usage Stats view
+beside Flow and Running total.*
 
 ## 1. Why
 
