@@ -75,7 +75,11 @@ half-hour you corrected is skipped.
   (`_export_priced_ok`, as `_agreement_priced_ok` for import). The current tariff's own schedule
   (an account with one agreement, the standing charge) is fetched from a day before the earlier
   of the channel's first agreement and the first half-hour stored (`_rate_history_from`) — not from the
-  product's launch, which on Agile is years of half-hours.
+  product's launch, which on Agile is years of half-hours. Export with more than one agreement fetches
+  its running tariff's rates from that agreement's start: the stitch has the rest. A refresh asks a
+  tariff's unit rates only from the start of the newest period it holds and merges the answer in
+  (`kraken_rates._unit_rates`), asking whole once a day and on a new client: a published period does
+  not change, only the newest takes its end.
 - **Fetching an agreement's rates** (`kraken_rates.agreement_schedules`): a closed agreement is cached
   for the process once fetched, and so is one Octopus **refuses** with a 4xx (not 401/403 or 429) — an
   empty schedule, not asked again until a restart. The running agreement
@@ -197,7 +201,9 @@ agreements' re-settle re-prices the export of its spans beside settle()'s import
 `BlockStore.reprice_export`, 10 Dec 2026): a switch seen hours after it starts left the export
 between at the old tariff's rate for good. Only where export is priced from the supplier
 (`_export_priced_by_api`: the API mode, and the channel's "use the supplier API" choice or no rate
-sensor); not an imported or corrected half-hour. Its states — `applied`,
+sensor); not an imported or corrected half-hour. A settling export half-hour looks its rate up again
+on the same terms (`_export_rate_at_reconcile`): elsewhere its stored rate stands, repaired only where
+zero. Its states — `applied`,
 `waiting`, `overdue`, `no_data` (no export figure, hatched), `no_agreement`, `none`. An imported
 half-hour with no export figure is `waiting` until a live one would be `overdue` (7 days + the 2-day
 lag), then `no_data`: an import run before Octopus settles the latest export brings those days in with

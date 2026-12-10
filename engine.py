@@ -4526,8 +4526,8 @@ def _rerun_pass2_for_settled_block(block: dict, main_meter_id: str = "electricit
         dcc_exp = main.get("exp_kwh_api")
         chosen_exp = dcc_exp if (use_dcc and dcc_exp is not None) else cad_exp
         if chosen_exp is not None:
-            exp_rate, rep = _resolve_block_rate(exp_ch, block.get("start", ""),
-                                                "export", rate_resolver)
+            exp_rate, rep = _export_rate_at_reconcile(exp_ch, main, block.get("start", ""),
+                                                      rate_resolver)
             _rate_repaired = _rate_repaired or rep
             if rep:
                 exp_ch["rate"] = exp_rate
@@ -10225,6 +10225,39 @@ def _agreement_priced_ok(block_start: str) -> bool:
     return str(block_start) >= caf
 
 
+def _running_export_start():
+    """The running export agreement's start (naive-UTC ISO) where export has more than one agreement —
+    the one its own rates are fetched from (`_rate_history_from`) — else None."""
+    _ags = _agreement_info("export").get("agreements") or []
+    if len(_ags) < 2:
+        return None
+    try:
+        from kraken_api_client import KrakenAPIClient as _KC
+        from kraken_ingester import normalise_to_naive_utc as _nn
+        _cur = _KC._current_agreement(_ags)
+        return _nn(_cur["valid_from"]) if _cur and _cur.get("valid_from") else None
+    except Exception:
+        return None
+
+
+def _export_rate_at_reconcile(exp_ch: dict, main: dict, block_start: str, rate_resolver):
+    """(rate, repaired) for a settling export half-hour (10 Dec 2026, the user: "won't it get fixed at
+    reconcile time?"): the schedule's rate looked up again where export is priced from the supplier and
+    the schedule covers the half-hour — a switch seen after the half-hour was written had left the old
+    tariff's rate, and export has no bill to settle it. Elsewhere, and for an imported or corrected
+    half-hour, the stored rate as before (`_resolve_block_rate`, which repairs only a zero)."""
+    if rate_resolver is not None and not main.get("rate_corrected") \
+            and not str(main.get("source") or "").startswith("imported") \
+            and _export_priced_by_api() and _export_priced_ok(block_start):
+        try:
+            r = rate_resolver("export", block_start)
+        except Exception:
+            r = None
+        if r is not None and -1.0 <= r <= 2.0:
+            return r, abs(r - float(exp_ch.get("rate") or 0.0)) > 1e-9
+    return _resolve_block_rate(exp_ch, block_start, "export", rate_resolver)
+
+
 def _note_export_agreements(stitched: bool) -> None:
     """The export guard's facts (`_export_priced_ok`): whether the schedule covers every export agreement,
     and the running export agreement's start."""
@@ -10354,7 +10387,19 @@ def _rate_history_from(channel: str) -> "str | None":
     day before the earlier of the channel's first agreement and the first half-hour stored, so every
     half-hour EMT holds is covered as it was. It fetched the product's whole price history — a beta
     tester's Agile Outgoing from 2018, 137,588 half-hours, ~92 requests at every refresh. None (the
-    whole history, as before) where neither is known."""
+    whole history, as before) where neither is known.
+
+    Export with more than one agreement starts at its running agreement (10 Dec 2026): its schedule is
+    stitched, each agreement's own dates from its own rates (`_stitch_export`), so the current tariff's
+    are needed for its own dates alone — prod's Agile Outgoing was fetched from 2023, 61,680 half-hours
+    (42 requests) at every refresh, to price a tariff that began that morning."""
+    if channel == "export":
+        cur = _running_export_start()
+        if cur:
+            try:
+                return (datetime.fromisoformat(cur[:19]) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                pass
     starts = [vf for _tc, vf, _vt in _agreement_windows(channel) if vf]
     try:
         first, _last = _reader().block_span("electricity_main")

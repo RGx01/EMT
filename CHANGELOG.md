@@ -10,8 +10,12 @@ internal name for everything before the first public release and never appears i
 - **An export switch reprices the export since it.** EMT checks your agreements once a day, so a new
   export tariff can be seen hours after it starts. The export in between kept the old tariff's rate —
   and, as export has no bill from your supplier to settle it, kept it for good. Those half-hours are
-  now priced again at the new tariff's rates when the switch is taken, as import already was; a rate
-  you've set from a sensor in Home Assistant is left alone.
+  now priced again at the new tariff's rates when the switch is taken, as import already was, and
+  any still waiting for their settled export are put right when it arrives; a rate you've set from a
+  sensor in Home Assistant is left alone.
+- **Fewer calls to your supplier for prices.** Each refresh asked for a tariff's whole price history —
+  an Agile Outgoing tariff's back to the first day EMT holds, 42 requests every six hours. A refresh
+  now asks only for prices it doesn't hold yet, and the current export tariff only from when it began.
 
 ## [2026.12.6] — 2026-12-10
 

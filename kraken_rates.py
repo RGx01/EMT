@@ -702,6 +702,50 @@ def _flag_unreadable(kind: str, product_code: str, tariff_code: str, records, sc
                      tariff_code, len(records), sorted(first) or type(records[0]).__name__)
 
 
+# The rates a refresh already holds (10 Dec 2026, the user: "why do we need to refetch each time? we only
+# need to refetch for periods that are missing"). A published period does not change; only the newest can
+# — a running price is given its end when the next is published, and new ones follow. So a refresh asks
+# from the start of the newest period held and merges the answer in: Agile Outgoing's 61,680 half-hours
+# were 42 requests and ~28 s at every refresh. Held on the client (a new client — a reconnect — starts
+# afresh), and asked whole once a day, so a rare restatement is still taken.
+_RATES_WHOLE_S = 24 * 3600
+_RATE_KEYS = ("valid_from", "valid_to", "value_inc_vat", "value_exc_vat", "payment_method")
+
+
+def _rate_key(r) -> tuple:
+    return (r.get("valid_from") or "", r.get("payment_method"))
+
+
+async def _unit_rates(client, product_code, tariff_code, *, rate_type="standard-unit-rates",
+                      period_from=None, period_to=None, now=None) -> list:
+    """client.get_unit_rates, asked only from the newest period held where this client asked the same
+    before, within the day; raises as it does."""
+    import time as _time
+    now = _time.time() if now is None else now
+    try:
+        held_all = client.__dict__.setdefault("_emt_unit_rates", {})
+    except Exception:
+        held_all = None                                  # a client that keeps nothing: asked whole
+    key = (product_code, tariff_code, rate_type, period_from, period_to)
+    held = held_all.get(key) if held_all is not None else None
+    # the standard rates asked as they always were, without a rate type
+    kw = {} if rate_type == "standard-unit-rates" else {"rate_type": rate_type}
+    if held and held["records"] and now - held["at"] < _RATES_WHOLE_S:
+        since = max(r["valid_from"] for r in held["records"] if r.get("valid_from"))
+        fresh = await client.get_unit_rates(product_code, tariff_code, period_from=since,
+                                            period_to=period_to, **kw)
+        merged = {_rate_key(r): r for r in held["records"] if (r.get("valid_from") or "") < since}
+        for r in fresh or []:
+            merged[_rate_key(r)] = {k: r.get(k) for k in _RATE_KEYS}
+        held["records"] = list(merged.values())
+        return list(held["records"])
+    records = await client.get_unit_rates(product_code, tariff_code, period_from=period_from,
+                                          period_to=period_to, **kw)
+    if held_all is not None and records:
+        held_all[key] = {"at": now, "records": [{k: r.get(k) for k in _RATE_KEYS} for r in records]}
+    return records
+
+
 async def build_rate_schedule(
     client, product_code: str, tariff_code: str,
     *, vat, period_from: Optional[str] = None, period_to: Optional[str] = None,
@@ -727,8 +771,8 @@ async def build_rate_schedule(
     records = None
     if not two_rate:
         try:
-            records = await client.get_unit_rates(
-                product_code, tariff_code,
+            records = await _unit_rates(
+                client, product_code, tariff_code,
                 period_from=period_from, period_to=period_to)
         except Exception as e:
             if _day_and_night_refused(e):
@@ -749,11 +793,11 @@ async def build_rate_schedule(
         # BL-102: Economy 7 has no standard rates (Octopus answers 400); its day and night rates,
         # placed by Octopus's smart-meter rule — night 00:30-07:30 UTC
         try:
-            day = await client.get_unit_rates(
-                product_code, tariff_code, rate_type="day-unit-rates",
+            day = await _unit_rates(
+                client, product_code, tariff_code, rate_type="day-unit-rates",
                 period_from=period_from, period_to=period_to)
-            night = await client.get_unit_rates(
-                product_code, tariff_code, rate_type="night-unit-rates",
+            night = await _unit_rates(
+                client, product_code, tariff_code, rate_type="night-unit-rates",
                 period_from=period_from, period_to=period_to)
         except Exception as e:
             _msg = str(e) or type(e).__name__
@@ -785,11 +829,11 @@ async def build_rate_schedule(
         # fetches the EV buckets and iog_cap classifies against the cap
         # (docs/reference/pricing-and-settlement.md, *The 6-hour cap*).
         try:
-            day = await client.get_unit_rates(
-                product_code, tariff_code, rate_type="day-unit-rates",
+            day = await _unit_rates(
+                client, product_code, tariff_code, rate_type="day-unit-rates",
                 period_from=period_from, period_to=period_to)
-            night = await client.get_unit_rates(
-                product_code, tariff_code, rate_type="night-unit-rates",
+            night = await _unit_rates(
+                client, product_code, tariff_code, rate_type="night-unit-rates",
                 period_from=period_from, period_to=period_to)
             _is_iog = "IOG" in (tariff_code or "").upper()
             if (day or night) and _is_iog:

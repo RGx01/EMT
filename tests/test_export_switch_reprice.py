@@ -13,9 +13,15 @@ rates reach back before the switch. Now:
   priced from the supplier (`_export_priced_by_api`) and the schedule covers the half-hour
   (`_export_priced_ok`); an imported or corrected half-hour, or one with no export kWh, is left;
 - the per-day and global fingerprints carry the export rate, so a re-price that moves a winter morning's export
-  cost by under a penny still redraws its rate line.
+  cost by under a penny still redraws its rate line;
+- a settling export half-hour looks its rate up again (the user: "won't it get fixed at reconcile time?") where
+  the same conditions hold, so a switch no re-settle span covered is still put right;
+- the current export tariff's rates are fetched from its own agreement's start once export is stitched (prod's
+  Agile Outgoing was fetched from 2023 at every refresh: 61,680 half-hours, 42 requests), and a refresh asks
+  only from the newest period it holds (the user: "we only need to refetch for periods that are missing"),
+  whole once a day.
 
-Discriminating: every test here fails on the parent.
+Discriminating: every test here fails on the parent, but the one labelled GUARD.
 """
 import asyncio
 import os
@@ -240,6 +246,113 @@ class TheStitch(unittest.TestCase):
         src = inspect.getsource(engine._refresh_kraken_rate_schedules)
         self.assertIn("await _stitch_export(new_cache)", src)
         self.assertIn("_note_export_agreements(False)", src)
+
+
+class AtReconcile(unittest.TestCase):
+
+    def setUp(self):
+        self._save = (engine._export_schedule_covers_history, engine._kraken_current_export_from)
+        engine._export_schedule_covers_history = True
+
+    def tearDown(self):
+        engine._export_schedule_covers_history, engine._kraken_current_export_from = self._save
+
+    def _rate(self, main=None, by_api=True, resolved=0.15):
+        with mock.patch.object(engine, "_export_priced_by_api", lambda: by_api):
+            return engine._export_rate_at_reconcile({"rate": 0.12}, main or {}, DAY + "T06:00:00",
+                                                    lambda ch, bs: resolved)
+
+    def test_the_schedule_rate_is_taken(self):
+        self.assertEqual(self._rate(), (0.15, True))
+
+    def test_unchanged_is_not_a_repair(self):
+        self.assertEqual(self._rate(resolved=0.12), (0.12, False))
+
+    def test_a_sensor_rate_imported_or_corrected_is_kept(self):
+        self.assertEqual(self._rate(by_api=False), (0.12, False))
+        self.assertEqual(self._rate(main={"source": "imported_v4"}), (0.12, False))
+        self.assertEqual(self._rate(main={"rate_corrected": 1}), (0.12, False))
+
+    def test_an_uncovered_half_hour_is_kept(self):
+        engine._export_schedule_covers_history = False
+        engine._kraken_current_export_from = DAY + "T12:00:00"
+        self.assertEqual(self._rate(), (0.12, False))
+
+    def test_the_rerun_asks_it(self):
+        import inspect
+        self.assertIn("_export_rate_at_reconcile(exp_ch, main,", inspect.getsource(engine._rerun_pass2_for_settled_block))
+
+
+class TheExportFetch(unittest.TestCase):
+
+    def test_from_the_running_agreement_once_stitched(self):
+        info = {"agreements": [{"tariff_code": "A", "valid_from": "2025-07-13T23:00:00", "valid_to": DAY + "T00:00:00"},
+                               {"tariff_code": "B", "valid_from": DAY + "T00:00:00", "valid_to": "2027-12-10T00:00:00"}]}
+        with mock.patch.object(engine, "_agreement_info", lambda ch: info if ch == "export" else {}):
+            self.assertEqual(engine._rate_history_from("export"), "2026-12-09T00:00:00Z")
+
+    def test_GUARD_one_agreement_from_the_history_as_before(self):
+        info = {"agreements": [{"tariff_code": "B", "valid_from": DAY + "T00:00:00", "valid_to": None}]}
+        st = _store()
+        _block(st, "06:00")
+        st._conn.execute("UPDATE blocks SET block_start = '2023-06-05T23:00:00'")
+        save = engine._store
+        try:
+            engine._store = st
+            with mock.patch.object(engine, "_agreement_info", lambda ch: info if ch == "export" else {}), \
+                 mock.patch.object(engine, "_agreement_windows", lambda ch: [("B", DAY + "T00:00:00", None)]), \
+                 mock.patch.object(engine, "_reader", lambda: st):
+                self.assertEqual(engine._rate_history_from("export"), "2023-06-04T23:00:00Z")
+        finally:
+            engine._store = save
+
+
+class OnlyWhatIsMissing(unittest.TestCase):
+    """A refresh asks from the newest period held; whole after a day, or on a new client."""
+
+    class Client:
+        def __init__(self):
+            self.asked = []
+            self.data = [{"valid_from": "2026-12-10T00:00:00Z", "valid_to": "2026-12-10T00:30:00Z",
+                          "value_inc_vat": 15.0, "value_exc_vat": 15.0, "payment_method": None},
+                         {"valid_from": "2026-12-10T00:30:00Z", "valid_to": "2026-12-10T01:00:00Z",
+                          "value_inc_vat": 16.0, "value_exc_vat": 16.0, "payment_method": None}]
+
+        async def get_unit_rates(self, product, tariff, rate_type="standard-unit-rates", period_from=None,
+                                 period_to=None):
+            self.asked.append(period_from)
+            return [r for r in self.data if not period_from or (r["valid_to"] or "9") > period_from]
+
+    def _ask(self, c, now):
+        return asyncio.run(kraken_rates._unit_rates(c, "P", "T", period_from="2026-12-09T00:00:00Z", now=now))
+
+    def test_the_second_asks_from_the_newest_and_merges(self):
+        c = self.Client()
+        self.assertEqual(len(self._ask(c, 1000)), 2)
+        c.data.append({"valid_from": "2026-12-10T01:00:00Z", "valid_to": "2026-12-10T01:30:00Z",
+                       "value_inc_vat": 17.0, "value_exc_vat": 17.0, "payment_method": None})
+        got = self._ask(c, 2000)
+        self.assertEqual(c.asked, ["2026-12-09T00:00:00Z", "2026-12-10T00:30:00Z"])
+        self.assertEqual(sorted(r["value_inc_vat"] for r in got), [15.0, 16.0, 17.0])
+
+    def test_whole_once_a_day(self):
+        c = self.Client()
+        self._ask(c, 1000)
+        self._ask(c, 1000 + kraken_rates._RATES_WHOLE_S + 1)
+        self.assertEqual(c.asked, ["2026-12-09T00:00:00Z", "2026-12-09T00:00:00Z"])
+
+    def test_a_new_client_asks_whole(self):
+        a, b = self.Client(), self.Client()
+        self._ask(a, 1000)
+        self._ask(b, 1001)
+        self.assertEqual(b.asked, ["2026-12-09T00:00:00Z"])
+
+    def test_the_schedule_builder_uses_it(self):
+        c = self.Client()
+        for _ in range(2):
+            asyncio.run(kraken_rates.build_rate_schedule(c, "P", "E-1R-AGILE-OUTGOING-19-05-13-B",
+                                                         vat=kraken_rates.NO_VAT, period_from="2026-12-09T00:00:00Z"))
+        self.assertEqual(c.asked, ["2026-12-09T00:00:00Z", "2026-12-10T00:30:00Z"])
 
 
 if __name__ == "__main__":
