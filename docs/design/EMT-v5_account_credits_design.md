@@ -48,6 +48,11 @@ it the same way. It can change without notice (§7).
   credits are what Octopus gave back.
 - **Saving Sessions are shown, not netted**: they pay in Octopoints, not money. The points become money only
   when the user turns them into a credit, which then appears as a credit.
+- **Credits are any Kraken supplier's; the events are Octopus's** (the user, 10 Dec 2026: "do we need to
+  consider EDF who may do similar things?"). `account.transactions` is Kraken's own, so the fetch and the
+  section are written for any supplier, behind a switch per supplier (§7a): **on for Octopus, off for EDF**
+  until an EDF account's answer has been seen. The joined events are Octopus's app backend, with no EDF
+  counterpart known: Octopus only.
 - **Not on the half-hours.** A Weekend Happy Hour's import is still priced and settled as Octopus billed it;
   the credit is a separate line. Marking the hours on the day charts is later (§9).
 
@@ -107,7 +112,7 @@ Saving Sessions in this period: 6 · 1,520 Octopoints   (11,532 held, worth £14
 
 ## 7. Fetching, sparingly
 
-Octopus only (`suppliers.py`): an EDF account has no Octoplus, and its Kraken may not answer the same way.
+What is asked of whom is §7a's switch; for Octopus, all three below.
 
 - **Once a day**, in the poll cycle after the agreements' daily check — never on the live path.
   1. `account.transactions` from 31 days before the latest `posted_date` held (a credit is posted back up to
@@ -124,6 +129,27 @@ Octopus only (`suppliers.py`): an EDF account has no Octoplus, and its Kraken ma
   retried within the day.
 - **The GraphQL watches**: the fields read go into `_EMT_GRAPHQL_FIELDS` / the field watch baseline, so a
   deprecation is caught — the backend's too, its schema being public.
+
+## 7a. Suppliers
+
+Two capabilities in `suppliers.py`, beside the others there:
+
+| Capability | Octopus | EDF |
+|---|---|---|
+| `account_credits` — the transactions fetch and the Bill Summary's credits | on | **off** until seen |
+| `octoplus_events` — the backend's joined events and the points balance | on | off |
+
+- **Why EDF waits.** Its Kraken very likely answers `account.transactions` the same way — the transaction types
+  and their fields are Kraken's — but it has not been seen: whether an EDF login (email and password) may
+  read it, what its credits are titled and coded, and what its re-bill entries look like. A wrong guess at
+  the last would put money on the bill that never came back.
+- **Nothing Octopus-specific in the credits.** A credit is shown by its title, paid date and amount
+  whatever its reason; only `WEEKEND_HAPPY_HOUR` is matched to an hour (§5), and the re-bill rule (§6:
+  negative or reversed) reads no reason code. An EDF credit would read "Goodwill credit · 4 Feb · £5.00" with
+  no EDF code written.
+- **Turning EDF on** is the switch, after one run of `.build/probe_account_credits.py` against an EDF account
+  (its `--host` for EDF's Kraken, added when that run is due) — from any EDF user willing, not asked of the
+  current tester.
 
 ## 8. Not done, and why
 
@@ -149,9 +175,12 @@ drops `note`, as it drops other free text; the account number never enters eithe
 
 1. This design, and the probe kept as `.build/probe_account_credits.py`.
 2. The fetch and the two tables (with tests on fake clients: the bare token, the quiet failure, the
-   31-day window, the credits kept), the matching (§5, tests), the Bill Summary section, the help page.
+   31-day window, the credits kept), the two capabilities (§7a: EDF asked nothing), the matching (§5,
+   tests), the Bill Summary section, the help page.
 
 ## 12. Open
+
+- **EDF's credits**: switched on once an EDF account's answer is seen (§7a).
 
 - **Where in the Bill Summary**: under its total as sketched, or a card of its own beside it — decided on a
   first build with the user's data.
