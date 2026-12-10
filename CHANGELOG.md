@@ -5,7 +5,7 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
-## [Unreleased]
+## [2026.12.7] — 2026-12-10
 
 - **Your Octopus credits on the bill.** Under the Total Bill, the Billing tab's bill card now lists the
   credits on your statement for the period — as the statement lists them — with their total and the bill
@@ -13,7 +13,6 @@ internal name for everything before the first public release and never appears i
   says which hour it was for — "Sun 6 Dec, 11:00–12:00 · 10.0 kWh" — and Saving Sessions and Power Ups you
   took part in are listed with the Octopoints they earned, beside the points you hold. Corrections a statement
   lists are shown but not counted. EMT asks Octopus once a day.
-
 - **An export switch reprices the export since it.** EMT checks your agreements once a day, so a new
   export tariff can be seen hours after it starts. The export in between kept the old tariff's rate —
   and, as export has no bill from your supplier to settle it, kept it for good. Those half-hours are
@@ -23,6 +22,8 @@ internal name for everything before the first public release and never appears i
 - **Fewer calls to your supplier for prices.** Each refresh asked for a tariff's whole price history —
   an Agile Outgoing tariff's back to the first day EMT holds, 42 requests every six hours. A refresh
   now asks only for prices it doesn't hold yet, and the current export tariff only from when it began.
+- **Your home's eras are always in Span's list on Tariffs.** Refreshing the page while on the Tariffs view left
+  them out until you opened another view.
 
 ## [2026.12.6] — 2026-12-10
 

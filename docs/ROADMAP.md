@@ -1,6 +1,6 @@
 # Roadmap
 
-*What is open, as of 2026.12.6 (10 Dec 2026). Each item says what is wrong or
+*What is open, as of 2026.12.7 (10 Dec 2026). Each item says what is wrong or
 missing and where it stands; the done history, with every decision's story, is in
 [history/ROADMAP-done.md](history/ROADMAP-done.md), and what users see is in the
 [changelog](../CHANGELOG.md). Numbers like BL-80 carry over from that record. A PR number written
@@ -30,6 +30,10 @@ missing and where it stands; the done history, with every decision's story, is i
   `auth.oegb-kraken.energy`) offering the device-code grant, which would let EMT sign in without the
   password — but it is not self-serve: the supplier issues the `client_id`. A request to EDF is drafted;
   nothing to build until one is issued.
+- **Credits for EDF, and the hours on the charts.** The bill card's credits (2026.12.7) are Octopus's alone: EDF's
+  are very likely read the same way, but stay off (`suppliers.offers`) until one EDF account's answer has been seen
+  (`.build/probe_account_credits.py`). And Weekend Happy Hours and Saving Sessions, whose hours EMT now holds,
+  could be marked on the day charts ([design](design/EMT-v5_account_credits_design.md) §7a, §9).
 - **Comparing eras.** Home eras mark the home's changes on the charts; usage, cost and carbon *per
   era*, compared like for like, is not built (history G.1). It needs a design first: what like for like
   means across eras of different lengths and seasons.
