@@ -457,7 +457,7 @@ def _clip_periods(periods, ag_vf, ag_vt):
 
 
 async def agreement_schedules(client, agreements, *, kind: str = "rate", product_of=None,
-                              on_built=None) -> list:
+                              on_built=None, reuse=None) -> list:
     """Each agreement's schedule AS PUBLISHED (no VAT applied), in agreement order — the one place
     an agreement's rates are fetched (engine step 5c, 27 Oct 2026: the API import fetched every
     agreement again for itself). [(valid_from, valid_to, RateSchedule)], naive UTC, None where open.
@@ -471,7 +471,10 @@ async def agreement_schedules(client, agreements, *, kind: str = "rate", product
     fetch fails or comes back empty is left out. `product_of(tariff_code)`: the product code;
     the client's own lookup by default. `on_built(tariff_code, valid_from_raw, kind, sched, valid_to_raw)`: told of
     each schedule fetched this call (not a cached one) — G2's price periods are summarised from it;
-    its failure is logged and never stops the fetch."""
+    its failure is logged and never stops the fetch. `reuse` {tariff_code: RateSchedule}: a running
+    agreement's schedule the caller already fetched this cycle, as published — taken in place of a
+    second fetch (the export stitch, 10 Dec 2026: the current export tariff is fetched every refresh
+    anyway), and not told to `on_built`."""
     if not agreements:
         return []
     ttp = product_of or getattr(client, "_tariff_to_product_code", None)
@@ -498,7 +501,10 @@ async def agreement_schedules(client, agreements, *, kind: str = "rate", product
         is_open = not _agreement_ended(ag_vt)        # running, or open-ended: fetched every call
         ckey = (tc, vf_raw, vt_raw) if kind == "rate" else (kind, tc, vf_raw, vt_raw)
         sched = None if is_open else _AGREEMENT_SCHED_CACHE.get(ckey)
-        if sched is None:
+        if sched is None and is_open and reuse and reuse.get(tc) is not None \
+                and not reuse[tc].is_empty():
+            sched = reuse[tc]
+        elif sched is None:
             pc = ttp(tc) if ttp else None
             if not pc:
                 logger.warning("agreement_schedules: no product for tariff %s — skipped", tc)
@@ -535,13 +541,14 @@ async def agreement_schedules(client, agreements, *, kind: str = "rate", product
     return out
 
 
-async def build_agreement_stitched_schedule(client, agreements, *, vat, on_built=None) -> "RateSchedule":
-    """Stitch a single import RateSchedule across ALL agreements so resolve(ts)
+async def build_agreement_stitched_schedule(client, agreements, *, vat, on_built=None,
+                                            reuse=None) -> "RateSchedule":
+    """Stitch a single RateSchedule (import, or export since 10 Dec 2026) across ALL agreements so resolve(ts)
     prices ts on the tariff that applied then: each agreement's rates
     (agreement_schedules — closed ones cached by (tariff, from, to)) clipped to its window.
     On total failure returns an empty schedule (caller keeps its last-known). Each agreement is
     built (and cached) as published; `vat` is applied once, to the stitch."""
-    segs = await agreement_schedules(client, agreements, kind="rate", on_built=on_built)
+    segs = await agreement_schedules(client, agreements, kind="rate", on_built=on_built, reuse=reuse)
     inc, exc = [], []
     for ag_vf, ag_vt, ag_sched in segs:
         inc.extend(_clip_periods(ag_sched._periods, ag_vf, ag_vt))
@@ -695,6 +702,50 @@ def _flag_unreadable(kind: str, product_code: str, tariff_code: str, records, sc
                      tariff_code, len(records), sorted(first) or type(records[0]).__name__)
 
 
+# The rates a refresh already holds (10 Dec 2026, the user: "why do we need to refetch each time? we only
+# need to refetch for periods that are missing"). A published period does not change; only the newest can
+# — a running price is given its end when the next is published, and new ones follow. So a refresh asks
+# from the start of the newest period held and merges the answer in: Agile Outgoing's 61,680 half-hours
+# were 42 requests and ~28 s at every refresh. Held on the client (a new client — a reconnect — starts
+# afresh), and asked whole once a day, so a rare restatement is still taken.
+_RATES_WHOLE_S = 24 * 3600
+_RATE_KEYS = ("valid_from", "valid_to", "value_inc_vat", "value_exc_vat", "payment_method")
+
+
+def _rate_key(r) -> tuple:
+    return (r.get("valid_from") or "", r.get("payment_method"))
+
+
+async def _unit_rates(client, product_code, tariff_code, *, rate_type="standard-unit-rates",
+                      period_from=None, period_to=None, now=None) -> list:
+    """client.get_unit_rates, asked only from the newest period held where this client asked the same
+    before, within the day; raises as it does."""
+    import time as _time
+    now = _time.time() if now is None else now
+    try:
+        held_all = client.__dict__.setdefault("_emt_unit_rates", {})
+    except Exception:
+        held_all = None                                  # a client that keeps nothing: asked whole
+    key = (product_code, tariff_code, rate_type, period_from, period_to)
+    held = held_all.get(key) if held_all is not None else None
+    # the standard rates asked as they always were, without a rate type
+    kw = {} if rate_type == "standard-unit-rates" else {"rate_type": rate_type}
+    if held and held["records"] and now - held["at"] < _RATES_WHOLE_S:
+        since = max(r["valid_from"] for r in held["records"] if r.get("valid_from"))
+        fresh = await client.get_unit_rates(product_code, tariff_code, period_from=since,
+                                            period_to=period_to, **kw)
+        merged = {_rate_key(r): r for r in held["records"] if (r.get("valid_from") or "") < since}
+        for r in fresh or []:
+            merged[_rate_key(r)] = {k: r.get(k) for k in _RATE_KEYS}
+        held["records"] = list(merged.values())
+        return list(held["records"])
+    records = await client.get_unit_rates(product_code, tariff_code, period_from=period_from,
+                                          period_to=period_to, **kw)
+    if held_all is not None and records:
+        held_all[key] = {"at": now, "records": [{k: r.get(k) for k in _RATE_KEYS} for r in records]}
+    return records
+
+
 async def build_rate_schedule(
     client, product_code: str, tariff_code: str,
     *, vat, period_from: Optional[str] = None, period_to: Optional[str] = None,
@@ -720,8 +771,8 @@ async def build_rate_schedule(
     records = None
     if not two_rate:
         try:
-            records = await client.get_unit_rates(
-                product_code, tariff_code,
+            records = await _unit_rates(
+                client, product_code, tariff_code,
                 period_from=period_from, period_to=period_to)
         except Exception as e:
             if _day_and_night_refused(e):
@@ -742,11 +793,11 @@ async def build_rate_schedule(
         # BL-102: Economy 7 has no standard rates (Octopus answers 400); its day and night rates,
         # placed by Octopus's smart-meter rule — night 00:30-07:30 UTC
         try:
-            day = await client.get_unit_rates(
-                product_code, tariff_code, rate_type="day-unit-rates",
+            day = await _unit_rates(
+                client, product_code, tariff_code, rate_type="day-unit-rates",
                 period_from=period_from, period_to=period_to)
-            night = await client.get_unit_rates(
-                product_code, tariff_code, rate_type="night-unit-rates",
+            night = await _unit_rates(
+                client, product_code, tariff_code, rate_type="night-unit-rates",
                 period_from=period_from, period_to=period_to)
         except Exception as e:
             _msg = str(e) or type(e).__name__
@@ -778,11 +829,11 @@ async def build_rate_schedule(
         # fetches the EV buckets and iog_cap classifies against the cap
         # (docs/reference/pricing-and-settlement.md, *The 6-hour cap*).
         try:
-            day = await client.get_unit_rates(
-                product_code, tariff_code, rate_type="day-unit-rates",
+            day = await _unit_rates(
+                client, product_code, tariff_code, rate_type="day-unit-rates",
                 period_from=period_from, period_to=period_to)
-            night = await client.get_unit_rates(
-                product_code, tariff_code, rate_type="night-unit-rates",
+            night = await _unit_rates(
+                client, product_code, tariff_code, rate_type="night-unit-rates",
                 period_from=period_from, period_to=period_to)
             _is_iog = "IOG" in (tariff_code or "").upper()
             if (day or night) and _is_iog:
