@@ -253,21 +253,32 @@ rows are the meter's, shows a **?** on Agile ([api.md](api.md)); Today and This 
 
 ### Credits and Octoplus events on the bill card
 
-Under the Total Bill, the bill card lists what the supplier credited the account in the period
-(`account_credits.card_rows`, added in `billing_view.credit_rows`; the account credits design, 10 Dec 2026):
-each credit by the local date it was **paid** (`posted_date`), its total, and the bill after credits. The
-Total Bill itself is unchanged — it is what EMT settles against the supplier's bill. A Weekend Happy Hour
-credit names its hour: matched, oldest first, to the oldest joined `WEEKEND_HAPPY_HOUR` event not yet paid
-with the same reward that ended before the credit was made (`match_happy_hours`); no match, "hour not
-found", never a guess. Re-bill entries — `REVERSED_ACCOUNT_CHARGE`, a negative or reversed credit — are left
-out. Saving Sessions and Power Ups that took place in the period are listed with their Octopoints, not netted;
-the points held now beneath. The figures are the supplier's, fetched once a day (`engine._maybe_fetch_credits`,
-after the agreements' daily check) into `account_credits` and `octoplus_events` and the points into
-`store_meta` `octoplus_points`: the credits from `account.transactions` (from a month before the latest held;
-the first fetch from the first agreement), the events from Octopus's app backend
-(`kraken_api_client.BACKEND_GRAPHQL_URL`, the Kraken token sent bare). Each is asked only where the supplier
-offers it (`suppliers.offers`: Octopus both, EDF neither until an EDF account's answer is seen). A failure keeps
-what is held and warns once until it answers again. A support file drops a credit's `note`.
+Under the Total Bill, the bill card lists the supplier's credits (`account_credits.card_rows`, added in
+`billing_view.credit_rows`; the account credits design, 10 Dec 2026) **as the statements list them**: a
+statement lists the credits made since the one before, each with a posted date that can be back-dated, so a
+credit is placed on the statement it was issued on — the transaction's `billingDocumentIdentifier` where it
+names a statement held, else the first statement issued on or after the day it was made
+(`statement_of`; this matched every statement it was tried on) — and the statement in the bill period its own
+period ends in, headed with its issue date and dates. Credits on no statement yet sit in the bill period holding
+today. With no statement held yet, by posted date. Their total and the bill after credits follow; the Total Bill
+itself is unchanged — it is what EMT settles against the supplier's bill. **Corrections** a statement lists —
+`REVERSED_ACCOUNT_CHARGE`, a negative or reversed credit — are shown with their sign and not counted: they
+correct an earlier statement, and EMT's bill for that period is already right. Titles are the statement's where
+Octopus's own differ (`STATEMENT_TITLES`: "Referral reward", "Reversed account charge"), and no account number
+is stored (a referral title names the other customer's; `without_account_numbers`, also applied to a database
+from 2026.12.7b1 when it is opened). A Weekend Happy Hour credit names its hour: matched, oldest first, to the
+oldest joined `WEEKEND_HAPPY_HOUR` event not yet paid with the same reward that ended before the credit was made
+(`match_happy_hours`); no match, "hour not found", never a guess. Saving Sessions and Power Ups that took place
+in the period are listed with their Octopoints, not netted; the points held now beneath.
+
+Fetched once a day (`engine._maybe_fetch_credits`, after the agreements' daily check) into `account_credits`,
+`account_statements` and `octoplus_events`, the points into `store_meta` `octoplus_points`: the credits from
+`account.transactions` (from a month before the latest held; the first fetch from the first agreement), the
+statements from `account.bills` (`STATEMENT`s only; the latest page first, then from a month before the latest
+issued), the events from Octopus's app backend (`kraken_api_client.BACKEND_GRAPHQL_URL`, the Kraken token sent
+bare). Each is asked only where the supplier offers it (`suppliers.offers`: Octopus both, EDF neither until an
+EDF account's answer is seen). A failure keeps what is held and warns once until it answers again. A support
+file drops a credit's `note`.
 
 ## The car's share on the charts
 

@@ -242,7 +242,9 @@ _EMT_GRAPHQL_FIELDS = {
     # design, 10 Dec 2026). The joined events are read from Octopus's app backend, whose schema this
     # watch does not introspect: a change there shows as get_joined_events' warning instead.
     "transactions", "postedDate", "createdAt", "reasonCode", "isReversed", "amounts",
-    "netDetails", "taxDetails", "grossDetails", "amountAsMinorUnits",
+    "netDetails", "taxDetails", "grossDetails", "amountAsMinorUnits", "billingDocumentIdentifier",
+    # the statements a credit is placed on (get_statements; the design §4a)
+    "bills", "billType", "fromDate", "toDate", "issuedDate",
     "loyaltyPointsBalance", "loyaltyPoints", "totalMonetaryAmountDetails",
     # the joined events (get_joined_events), on Octopus's app backend: listed so every field EMT selects is
     # named here; the weekly watch introspects Kraken's schema, where these names do not match anything
@@ -1540,6 +1542,7 @@ class KrakenAPIClient:
         "    transactions(fromDate: $from, first: 100, after: $after) {"
         "      pageInfo { hasNextPage endCursor }"
         "      edges { node { __typename id postedDate createdAt title note reasonCode isReversed"
+        "        billingDocumentIdentifier"
         "        amounts { netDetails { amountAsMinorUnits } taxDetails { amountAsMinorUnits }"
         "                  grossDetails { amountAsMinorUnits } } } }"
         "    }"
@@ -1571,8 +1574,43 @@ class KrakenAPIClient:
                 out.append({"id": str(n["id"]), "posted_date": n["postedDate"], "created_at": n.get("createdAt"),
                             "title": n.get("title"), "note": n.get("note"), "reason_code": n.get("reasonCode"),
                             "is_reversed": bool(n.get("isReversed")), "net_p": p(n, "netDetails"),
-                            "tax_p": p(n, "taxDetails"), "gross_p": p(n, "grossDetails")})
+                            "tax_p": p(n, "taxDetails"), "gross_p": p(n, "grossDetails"),
+                            "billing_document_id": n.get("billingDocumentIdentifier")})
             info = t.get("pageInfo") or {}
+            if not info.get("hasNextPage") or not info.get("endCursor"):
+                break
+            after = info["endCursor"]
+        return out
+
+    _STATEMENTS_QUERY = (
+        "query accountStatements($acc: String!, $from: Date, $after: String) {"
+        "  account(accountNumber: $acc) {"
+        "    bills(issuedFromDate: $from, first: 24, after: $after) {"
+        "      pageInfo { hasNextPage endCursor }"
+        "      edges { node { id billType fromDate toDate issuedDate } }"
+        "    }"
+        "  }"
+        "}")
+
+    async def get_statements(self, issued_from: Optional[str] = None, account_number: Optional[str] = None,
+                             *, max_pages: int = 4) -> list:
+        """The statements issued on or after `issued_from` (YYYY-MM-DD; None: the latest 24, a page) — the
+        account credits design §4a: a credit is placed on the statement it was issued on.
+        [{id, from_date, to_date, issued_date}], statements only."""
+        acct = account_number or self.account_number
+        if not acct:
+            raise ValueError("account_number required for get_statements")
+        out, after = [], None
+        for _ in range(max_pages if issued_from else 1):
+            data = await self._graphql(self._STATEMENTS_QUERY, {"acc": acct, "from": issued_from, "after": after})
+            b = ((data.get("account") or {}).get("bills")) or {}
+            for e in b.get("edges") or []:
+                n = (e or {}).get("node") or {}
+                if n.get("billType") != "STATEMENT" or not n.get("id") or not n.get("issuedDate"):
+                    continue
+                out.append({"id": str(n["id"]), "from_date": n.get("fromDate"), "to_date": n.get("toDate"),
+                            "issued_date": n["issuedDate"]})
+            info = b.get("pageInfo") or {}
             if not info.get("hasNextPage") or not info.get("endCursor"):
                 break
             after = info["endCursor"]

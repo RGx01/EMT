@@ -454,6 +454,17 @@ CREATE TABLE IF NOT EXISTS account_credits (
     gross_p      INTEGER,
     note         TEXT,
     is_reversed  INTEGER NOT NULL DEFAULT 0,
+    fetched_at   TEXT    NOT NULL,
+    billing_document_id TEXT                      -- the latest statement it is on (the design §4a)
+);
+
+-- The statements issued (the account credits design §4a, revised 10 Dec 2026): a credit is placed on the
+-- statement it was issued on, and the statement in the bill period its own period ends in.
+CREATE TABLE IF NOT EXISTS account_statements (
+    id           TEXT    PRIMARY KEY,             -- the supplier's bill id
+    from_date    TEXT,                            -- YYYY-MM-DD, local
+    to_date      TEXT,                            -- YYYY-MM-DD, local, the end inclusive
+    issued_date  TEXT    NOT NULL,
     fetched_at   TEXT    NOT NULL
 );
 
@@ -1628,6 +1639,7 @@ class BlockStore:
         _smh_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(sub_meter_history)").fetchall()} if self._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='sub_meter_history'").fetchone() else set()
         _mc_cost_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(measured_cost)").fetchall()} if self._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='measured_cost'").fetchone() else set()
         _sa_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(solar_arrays)").fetchall()} if self._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='solar_arrays'").fetchone() else set()
+        _ac_cols = {r[1] for r in self._conn.execute("PRAGMA table_info(account_credits)").fetchall()} if self._conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='account_credits'").fetchone() else set()
 
         for _col, _tbl, _defn, _col_set in [
             ("protected",            "meters",         "INTEGER DEFAULT 0",  _m_cols),
@@ -1720,6 +1732,8 @@ class BlockStore:
             ("home_rate",        "measured_cost",  "REAL",  _mc_cost_cols),
             ("ev_kwh",           "measured_cost",  "REAL",  _mc_cost_cols),
             ("ev_rate",          "measured_cost",  "REAL",  _mc_cost_cols),
+            # ── a credit's statement (the account credits design §4a, 10 Dec 2026); 2026.12.7b1 had none
+            ("billing_document_id", "account_credits", "TEXT", _ac_cols),
         ]:
             if _col not in _col_set:
                 try:
@@ -1730,6 +1744,7 @@ class BlockStore:
 
         self._pv_power_to_site()
         self._solar_to_arrays()
+        self._credits_without_account_numbers()
 
         # ── BL-53: backfill rate_source from the existing flags (pure derivation,
         # no data invented). corrected > reconciled > schedule. One-shot: only
@@ -3129,19 +3144,37 @@ class BlockStore:
 
     # ── the account's credits and Octoplus events (the account credits design, 10 Dec 2026) ──
 
+    def _credits_without_account_numbers(self) -> None:
+        """A credit's title or note naming an account (a referral credit names the other customer's) is
+        stored without it (the account credits design §4a); 2026.12.7b1 stored them as given. Idempotent."""
+        try:
+            import account_credits as _ac
+            rows = self._conn.execute(
+                "SELECT id, title, note FROM account_credits WHERE title LIKE '%A-%' OR note LIKE '%A-%'").fetchall()
+            for r in rows:
+                t, n = _ac.without_account_numbers(r["title"]), _ac.without_account_numbers(r["note"])
+                if (t, n) != (r["title"], r["note"]):
+                    self._conn.execute("UPDATE account_credits SET title = ?, note = ? WHERE id = ?", (t, n, r["id"]))
+            self._conn.commit()
+        except Exception:
+            pass
+
     def upsert_account_credits(self, rows: list) -> int:
-        """Store the supplier's Credit transactions, each replacing its own row by id. The rows
-        written."""
+        """Store the supplier's Credit transactions, each replacing its own row by id, without any account
+        number in a title or note. The rows written."""
+        import account_credits as _ac
         n = 0
         for r in rows or []:
             if not r.get("id") or not r.get("posted_date"):
                 continue
             self._conn.execute(
                 "INSERT OR REPLACE INTO account_credits (id, posted_date, created_at, title, reason_code, "
-                "net_p, tax_p, gross_p, note, is_reversed, fetched_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                (str(r["id"]), r["posted_date"], r.get("created_at"), r.get("title"), r.get("reason_code"),
-                 r.get("net_p"), r.get("tax_p"), r.get("gross_p"), r.get("note"),
-                 1 if r.get("is_reversed") else 0, r["fetched_at"]))
+                "net_p, tax_p, gross_p, note, is_reversed, fetched_at, billing_document_id) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                (str(r["id"]), r["posted_date"], r.get("created_at"), _ac.without_account_numbers(r.get("title")),
+                 r.get("reason_code"), r.get("net_p"), r.get("tax_p"), r.get("gross_p"),
+                 _ac.without_account_numbers(r.get("note")), 1 if r.get("is_reversed") else 0, r["fetched_at"],
+                 (str(r["billing_document_id"]) if r.get("billing_document_id") is not None else None)))
             n += 1
         if n:
             self._commit()
@@ -3167,10 +3200,35 @@ class BlockStore:
 
     def get_account_credits(self) -> list:
         """Every credit held, oldest first: [{id, posted_date, created_at, title, reason_code, net_p,
-        tax_p, gross_p, note, is_reversed}]."""
+        tax_p, gross_p, note, is_reversed, billing_document_id}]."""
         return [dict(r) for r in self._conn.execute(
-            "SELECT id, posted_date, created_at, title, reason_code, net_p, tax_p, gross_p, note, is_reversed "
-            "FROM account_credits ORDER BY posted_date, created_at, id")]
+            "SELECT id, posted_date, created_at, title, reason_code, net_p, tax_p, gross_p, note, is_reversed, "
+            "billing_document_id FROM account_credits ORDER BY posted_date, created_at, id")]
+
+    def upsert_account_statements(self, rows: list) -> int:
+        """Store the statements issued, each replacing its own row by id. The rows written."""
+        n = 0
+        for r in rows or []:
+            if not r.get("id") or not r.get("issued_date"):
+                continue
+            self._conn.execute(
+                "INSERT OR REPLACE INTO account_statements (id, from_date, to_date, issued_date, fetched_at) "
+                "VALUES (?,?,?,?,?)",
+                (str(r["id"]), r.get("from_date"), r.get("to_date"), r["issued_date"], r["fetched_at"]))
+            n += 1
+        if n:
+            self._commit()
+        return n
+
+    def get_account_statements(self) -> list:
+        """Every statement held, oldest issued first: [{id, from_date, to_date, issued_date}]."""
+        return [dict(r) for r in self._conn.execute(
+            "SELECT id, from_date, to_date, issued_date FROM account_statements ORDER BY issued_date, id")]
+
+    def latest_statement_issued(self):
+        """The latest `issued_date` held, or None."""
+        r = self._conn.execute("SELECT MAX(issued_date) FROM account_statements").fetchone()
+        return r[0] if r else None
 
     def latest_credit_posted(self):
         """The latest `posted_date` held, or None."""
@@ -3194,8 +3252,10 @@ class BlockStore:
                 "SELECT (SELECT COUNT(*) FROM account_credits), (SELECT COALESCE(SUM(gross_p), 0) FROM account_credits), "
                 "(SELECT COALESCE(SUM(is_reversed), 0) FROM account_credits), (SELECT COUNT(*) FROM octoplus_events), "
                 "(SELECT COALESCE(SUM(reward_pence), 0) FROM octoplus_events), "
-                "(SELECT COALESCE(SUM(reward_points), 0) FROM octoplus_events)").fetchone()
-            return "%s:%s:%s:%s:%s:%s" % tuple(r)
+                "(SELECT COALESCE(SUM(reward_points), 0) FROM octoplus_events), "
+                "(SELECT COUNT(*) FROM account_statements), "
+                "(SELECT COUNT(billing_document_id) FROM account_credits)").fetchone()
+            return ":".join(str(v) for v in r)
         except Exception:
             return "0"
 

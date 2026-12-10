@@ -234,7 +234,9 @@ def credit_rows(store, tz, ps, pe, utc_start, utc_end, currency, summary):
             return []
         return _credits.card_rows(credits, events, store.get_meta("octoplus_points"),
                                   ps.date().isoformat(), pe.date().isoformat(), utc_start, utc_end, tz,
-                                  currency=currency, bill_total=_card.bill_total(summary) if summary else None)
+                                  currency=currency, bill_total=_card.bill_total(summary) if summary else None,
+                                  statements=store.get_account_statements(),
+                                  today=datetime.now(timezone.utc).astimezone(tz).date().isoformat())
     except Exception:
         return []
 

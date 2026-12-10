@@ -76,7 +76,7 @@ How the coordinator came to be, and the figures as they stood then:
 | `device_sensors` | Each device's primary sensor and its history sensors. |
 | `tariff_agreements`, `tariff_prices` | The account's agreements as Octopus states them; their prices, for display. |
 | `deleted_ranges` | Tombstones over deleted spans, so nothing refills them unasked. |
-| `account_credits`, `octoplus_events` | The supplier's credits to the account, and the Octoplus events it joined (Saving Sessions, Power Ups, Weekend Happy Hours), fetched once a day — shown under the bill card's Total Bill, never in a half-hour's cost. |
+| `account_credits`, `account_statements`, `octoplus_events` | The supplier's credits to the account, the statements they were issued on, and the Octoplus events it joined (Saving Sessions, Power Ups, Weekend Happy Hours), fetched once a day — shown under the bill card's Total Bill as the statements list them, never in a half-hour's cost. |
 | `solar_yield` | The panels' yield each half-hour, each sensor's kept apart, from Home Assistant's statistics — read by Usage Stats alone, never consumption. |
 | `solar_arrays`, `solar_sensors` | The Site's panels as inverters and their strings, each with its yield sensor, history sensors (newest first, an optional use-until) and PV power sensor; an inverter's battery for Live Power, and an archived inverter's date and reason. |
 | `config_periods`, `meters`, `meter_channels` | The configuration over time: the site, billing day, timezone, supplier; the meters and their channels, each channel with its chart style (bar colour, rate line, and whether the line starts hidden on the Billing charts). |
@@ -91,7 +91,7 @@ query budgets, reachability (`check_reachability.py`, whose headline the archite
 the GraphQL deprecation and field watch. A change that moves one of these updates its baseline in the
 same PR.
 
-**Reachability today: 10 of 1,772 definitions unreachable** (`check_reachability.py`). The suite
+**Reachability today: 10 of 1,782 definitions unreachable** (`check_reachability.py`). The suite
 asserts this line (`tests/test_b_design_figures.py`): a PR that adds or removes a definition updates it.
 The history of the figure is in the [architecture record](../history/design/EMT-v5_architecture.md) §4.
 

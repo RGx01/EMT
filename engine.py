@@ -10227,7 +10227,8 @@ def _agreement_priced_ok(block_start: str) -> bool:
 
 # ── The account's credits and Octoplus events (docs/design/EMT-v5_account_credits_design.md, 10 Dec 2026) ──
 # Once a day, in the poll cycle: the credits posted since a month before the latest held (a credit is posted
-# back up to two weeks), the events joined (Octopus's app backend) and the Octopoints held. Each asked only
+# back up to two weeks), the statements issued since a month before the latest held (a credit is placed on
+# its statement, the design §4a), the events joined (Octopus's app backend) and the Octopoints held. Each asked only
 # where the supplier offers it (suppliers.offers). A failure keeps what is held and warns once per kind until
 # it answers again; nothing is retried within the day.
 _CREDITS_FETCHED_KEY = "account_credits_fetched_at"
@@ -10295,6 +10296,17 @@ async def _maybe_fetch_credits(now: float = None) -> dict:
             _credits_answered("credits")
         except Exception as e:
             _credits_failed("credits", e)
+        try:
+            latest = _store.latest_statement_issued()
+            frm = ((datetime.fromisoformat(latest[:10]) - timedelta(days=_CREDITS_BACK_DAYS)).date().isoformat()
+                   if latest else None)
+            st = await _kraken_client.get_statements(frm, acct)
+            for r in st:
+                r["fetched_at"] = at
+            _store.upsert_account_statements(st)
+            _credits_answered("statements")
+        except Exception as e:
+            _credits_failed("statements", e)
     if want_e:
         try:
             ev = await _kraken_client.get_joined_events(acct)
