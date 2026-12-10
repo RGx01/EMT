@@ -261,7 +261,8 @@ names a statement held, else the first statement issued on or after the day it w
 (`statement_of`; right for 45 of the 46 credits it was tried on, the other made when two were issued on one day) —
 and the statement in the bill it **charges for** (`charged_day`, from its `consumptionStartDate` and
 `consumptionEndDate`), headed with its issue date. Not by its own `fromDate` and `toDate`: those run from the
-last statement to this one and end a few days into the next bill. Credits on no statement yet sit in the bill
+last statement to this one and end a few days into the next bill. Octopus leaves the charged dates out of most
+statements, so the own dates then stand in, taken the same way: a fortnight before the last day, or the first. Credits on no statement yet sit in the bill
 period holding today; one older than every statement held, by its posted date; and with no statement held, all by
 posted date, which the heading says. Their total and the bill after credits follow; the Total Bill
 itself is unchanged — it is what EMT settles against the supplier's bill. **Corrections** a statement lists —

@@ -130,6 +130,17 @@ class TheStatement(unittest.TestCase):
         self.assertEqual(len(self._bill(cr, self.ST, "2026-10-03", "2026-11-03")[0]), 1)
         self.assertEqual(self._bill(cr, self.ST, "2026-11-03", "2026-12-03")[1], [])
 
+    def test_its_own_days_stand_in_where_the_charged_ones_are_not_given(self):
+        """Octopus leaves them out of most statements (10 Dec 2026), so this is the usual way."""
+        st = [dict(x, charged_from=None, charged_to=None) for x in self.ST]
+        cr = [_c("x", "2026-10-14", 70, created="2026-11-08T04:00:00+00:00", doc="s10")]
+        self.assertEqual(len(self._bill(cr, st, "2026-10-03", "2026-11-03")[0]), 1)
+        self.assertEqual(self._bill(cr, st, "2026-11-03", "2026-12-03")[1], [])
+        # a long one, closed late: six weeks from 4 Apr is still April's
+        late = [dict(id="l", from_date="2026-04-04", to_date="2026-05-14", issued_date="2026-05-15")]
+        cr = [_c("y", "2026-04-20", 70, created="2026-05-15T04:00:00+00:00", doc="l")]
+        self.assertEqual(len(self._bill(cr, late, "2026-04-03", "2026-05-03")[0]), 1)
+
     def test_by_months_and_years_too(self):
         cr = [_c("x", "2026-10-14", 70, created="2026-11-08T04:00:00+00:00")]
         self.assertEqual(len(self._bill(cr, self.ST, "2026-10-01", "2026-11-01")[0]), 1)

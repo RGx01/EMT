@@ -82,7 +82,7 @@ def charged_day(st: dict) -> str:
     or its first where that is later — inside the bill's own days, whether the page shows bills, months or
     years, and not moved by an earlier month billed again on it. A statement's own days run from the last
     statement to this one, a few days into the next bill, so they cannot say it (10 Dec 2026); they stand in,
-    taken the same way, only where what it charges for is not held."""
+    taken the same way, where what it charges for is not given — which is most statements."""
     first, last = (st.get("charged_from"), st.get("charged_to"))
     if not last:
         first, last = st.get("from_date"), st.get("to_date") or st["issued_date"]

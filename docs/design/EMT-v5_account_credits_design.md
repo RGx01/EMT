@@ -80,6 +80,13 @@ every statement from September 2024 to November 2026, with both pairs of dates a
 date rule for the statement itself right for 45 of 46 credits (the other: two statements issued on one day, which
 `billing_document_id` is for).
 
+**Against the real answers** (the probe's `--statements`, the same evening): every credit names its statement, so the
+date rule is only a fallback; `toDate` is the statement's own close, as feared; and the charged dates are **null on
+most statements** (given on 4 of 36), so the statement's own days usually place it. With the API's dates exactly as
+given, 26 of the 28 bills from August 2024 match the printed statements. The two that do not are one event: a bill
+charged again in September 2024, whose correction (listed, not counted) shows in September rather than August, and a
+credit on a short statement between the two that there is no PDF for.
+
 ## 3. Decided
 
 - **Credits are placed on the statement they were issued on** (revised, §2a — first built by `postedDate`),
