@@ -2,7 +2,8 @@
 
 *Design — 10 Dec 2026, decided with the user the same day. A Usage Stats view beside Flow and Running
 total. First built the same day as a stepped line of each stretch's net a day (#323); revised the same
-day to months (§2a), and rebuilt the same day.*
+day to months (§2a), and rebuilt the same day (#325); then the order named Date | Month, a p/kWh measure,
+eras and the table's alignment (§2b).*
 
 ## 1. Why
 
@@ -38,7 +39,7 @@ said little:
 - **Within a tariff it hid them.** A tariff held ten months was one flat step, a summer and a winter
   averaged together.
 
-So the chart is now **months** (§3), with a **Same months** view laying the years over one another (§4).
+So the chart is now **months** (§3), with a **Month** order laying the years over one another (§4).
 The table keeps the tariffs and their stretches (§6): it is where a tariff's own totals are read. The
 stepped line is rejected for the reasons above.
 
@@ -47,7 +48,19 @@ the tariff with changes in the household — a battery, a car, a heat pump. Only
 half-hours on each tariff answers "was this tariff better?"; that is the ROADMAP's *comparing eras*, with
 its own design to come, and Agile needs Octopus's past rates fetched for it (sparingly).
 
-## 3. The chart: months along the tariffs
+## 2b. Seen in use (10 Dec 2026)
+
+The user, on #325: the table's figures did not sit under their left-aligned headers; the toggle should read
+as the bars' own order, *Date | Month*; the Date view wants a grid line at each month and the eras marked,
+and could be cut to one era; and "it would also make sense to view net price per kWh". Decided:
+
+- **Date | Month** replaces *Along the tariffs | Same months* (§3, §4).
+- **A measure: £ a day | p/kWh** (§3a).
+- **Eras**: the bars' markers on Date, under Usage Stats' own *Eras* box; and a picker cutting the view to one
+  era (§3b).
+- **Every column of the table left-aligned**, so the figures sit under their headers (§6).
+
+## 3. The chart: Date, the months along the tariffs
 
 ```
            Mar 2025        Oct 2025           Mar 2026     Aug 2026      Dec
@@ -68,6 +81,10 @@ All of history on one time axis — a day axis, so the lanes and the bars line u
 - **A month that straddles a boundary is split at it.** A bar is a month's piece within one segment
   (§5), its width its days, so every bar lies under exactly one band in each lane. A switch on the 26th
   makes a wide bar and a narrow one.
+- **A grid line at each month's start**, a stronger one at each year's; a label every month, three, six or
+  twelve, by how many show.
+- **The eras**, where the *Eras* box is ticked and there are eras: the bars' own markers (`barErasPlugin`),
+  a dashed line at each start and its icon, on this view's day axis.
 - **The zoom** — the bar views' (`barZoom`): drag its ends to zoom, its middle to pan. It narrows the
   bars and the lanes together; the table keeps every row.
 - **Hover a band** for the tariff's name, dates and the prices in force where the pointer is — the
@@ -78,11 +95,28 @@ All of history on one time axis — a day axis, so the lanes and the bars line u
 - **Click a band, a bar or a table row** to open that tariff or stretch in Span (`barSetSpan` with its
   id), where the bars, Flow and the rest show it day by day. A bar opens the import stretch it lies in.
 
-## 4. Same months
+## 3a. The measure: £ a day | p/kWh
 
-A toggle on the view, *Along the tariffs* | *Same months*:
+- **£ a day**: each figure ÷ the days with data.
+- **p/kWh**: import £, standing charge and export credit each ÷ the **kWh imported** in the same days, in
+  pence, so the three still stack to the net: what each kWh taken from the grid cost once export is taken
+  off. One denominator for all three is what lets them stack; the import and export rates themselves
+  (import £ ÷ import kWh, export £ ÷ export kWh) are in the hover. A bar or month with under
+  `BAR_TRF_MIN_KWH` (0.5 kWh) imported has none: a price a kWh of nothing says nothing.
+- The table's last column follows it: *Net a day* or *Net p/kWh*. Remembered.
 
-- **January to December across the bottom, one line per year**, each month's net £ a day — the year
+## 3b. An era
+
+- **A picker**, *All of history* or one of the home's eras (oldest first, as Span names them). The days are
+  cut to the era's dates (its end exclusive, as Span's), and each tariff to the era's start — a tariff keeps
+  its own id, so a click still opens it in Span. Each lane then sums to the era's total (§5).
+- An era since deleted falls back to all of history. Remembered.
+
+## 4. Month, the years over one another
+
+The order on the view, *Date* | *Month*, as the bars name theirs:
+
+- **January to December across the bottom, one line per year**, each month's net in the measure shown — the year
   colours of Running total's Year by year, so the same year is the same colour in both.
 - **A dot where a tariff started**, on its year's line at that month, as Year by year marks them
   (`barAccTariffDays`, with its Agile/Tracker rule); hover it for the tariff.
@@ -124,8 +158,8 @@ export:
 
 - **It fits the width** (the user, 10 Dec 2026: #323's table scrolled sideways on a laptop, with dead
   space between the dates and the days): the tariff column wraps to up to three lines, the dates to two
-  (from, then → to), and the **headers are left-aligned**; the figures stay right-aligned. A phone may
-  still scroll sideways.
+  (from, then → to), and **every column is left-aligned**, so the figures sit under their headers (§2b). A
+  phone may still scroll sideways.
 - **p/kWh** is import £ ÷ import kWh: the stretch's average, what Agile and Tracker need in place of their
   prices.
 - **Agile and Tracker** have one row each and no stretches (§3).
@@ -168,9 +202,10 @@ export:
 3. The view by month: the segment and month functions (with node tests, including that each lane and the
    bars sum to the grand total over a crossover, and that a Tracker tariff makes no stretches), the
    chart along the tariffs with the zoom, Same months, the table's width and the hover that scrolls it;
-   the help page. For 2026.12.6b1, with #322 and #323.
+   the help page (#325).
+4. Date | Month, the p/kWh measure, the eras' markers and picker, the month grid and the table's alignment
+   (§2b). For 2026.12.6b1, with #322, #323 and #325.
 
 ## 10. Open
 
-- **Same months' measure.** Net £ a day, as decided. Import p/kWh is less seasonal and would show a tariff's
-  price more plainly; a second measure waits until the view has been used.
+Nothing.

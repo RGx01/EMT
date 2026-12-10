@@ -9,9 +9,10 @@ internal name for everything before the first public release and never appears i
 
 - **Tariffs, a new Usage Stats view.** Every tariff you've had on one timeline — import above export, with
   a line where each one's prices changed — and under them a bar a month in £ a day: import and the standing
-  charge up, export down, the net a dot. A month in which a tariff changed is split at the change. Same
-  months lays the years over January to December, so June sits over June: the seasons move the figures more
-  than most tariff changes do. The table lists what each tariff, and each stretch between its price changes,
+  charge up, export down, the net a dot — or in pence a kWh imported. A month in which a tariff changed is
+  split at the change. By Month the years lie over January to December, so June sits over June: the seasons
+  move the figures more than most tariff changes do. Your home's eras can be marked along the dates, and the
+  view cut to one era. The table lists what each tariff, and each stretch between its price changes,
   cost and paid, with its average price per kWh and its net a day, so tariffs that ran for different lengths
   compare; hover the chart and it lights and scrolls to the rows. Each row is worked out over its own dates,
   so the import tariffs and the export tariffs add up to the same total. Click a tariff or a bar to open it
