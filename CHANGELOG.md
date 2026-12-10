@@ -5,6 +5,14 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **A tariff switch is taken without asking.** EMT holds back an answer from Octopus that rewrites an
+  agreement which ended long ago, and asks you to accept it. A running tariff has no end date, and it
+  was read as one that had ended long ago — so switching from a variable tariff, such as Agile or
+  Flexible, waited for you to accept it, and was priced at the old tariff until you did. A switch is
+  now taken at the next daily check, and the half-hours since it are priced again at the new rates.
+
 ## [2026.12.5] — 2026-12-09
 
 - **Usage Stats shows every day as the new version works it out.** Usage Stats keeps each day's figures in

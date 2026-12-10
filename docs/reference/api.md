@@ -137,7 +137,10 @@ redirect to where their tools now are.
 - `tariff_agreements` is Octopus's answer for the account, replaced whole on each discovery (dropped
   rows kept as superseded). Read before discovery, so a restart with Octopus down still knows them.
 - A changed answer that drops or moves an agreement that started and ended over 30 days ago is not
-  taken: it is kept for the user to accept. A taken change re-settles the spans it moved.
+  taken: it is kept for the user to accept. A running agreement (no end) is held the same way where
+  the answer drops it, moves its start, or ends it over 30 days ago; a switch — the answer ending it
+  within the 30 days, at its same start — is taken (10 Dec 2026). A taken change re-settles the spans
+  it moved.
 - Every reader that needs "which agreement covers this half-hour" asks the agreements, and a half-hour
   outside them is `no_agreement`.
 - `tariff_prices` holds each agreement's price periods ex-VAT, for the Usage Stats tariff overlay's
