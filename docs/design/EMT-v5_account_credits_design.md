@@ -1,8 +1,9 @@
 # Credits and Octoplus events on the bill
 
-*Design — 10 Dec 2026, asked for by the user the same day, and built the same day. The Billing tab's Bill Summary shows the credits
-Octopus paid in each bill period, each Weekend Happy Hour credit with the weekend hour it was for, and the
-Saving Sessions taken part in.*
+*Design — 10 Dec 2026, asked for by the user the same day, and built the same day (#332). Revised the same
+evening against the user's statements (§2a): a credit is placed on the **statement** it was issued on, not by
+the date it was posted. The Billing tab's Bill Summary shows the credits Octopus gave in each bill period,
+each Weekend Happy Hour credit with the weekend hour it was for, and the Saving Sessions taken part in.*
 
 ## 1. Why
 
@@ -39,10 +40,37 @@ be earlier than `createdAt`), sometimes two on one date.
 The backend is Octopus's app API, not its documented one — the Home Assistant integration and Predbat read
 it the same way. It can change without notice (§7).
 
+## 2a. Seen against the statements (10 Dec 2026)
+
+The first beta fetch (2026.12.7b1) read 47 credits back to September 2024 and the 80 events. The user: "we need
+to compare the credits with bills as they don't match". Their statements (Aug 2024 – Nov 2026, kept locally)
+showed why:
+
+- **A statement lists the credits made since the last one**, under "We have credited you", each with its posted
+  date — and a posted date is often back-dated. The Sept 2026 statement, issued 8 Oct, lists six Weekend Happy
+  Hour credits posted 8 Sep – 4 Oct: the two posted 4 Oct were made on 8 Oct, the statement's day. Placed by
+  posted date (§3 as first built), those two fell in October's bill period instead.
+- **The rule that matches every statement**: a credit is on the first statement issued on or after the day it
+  was made. Tried on the four statements Aug – Nov 2026, it gives each one's credits exactly — 2, 6, 6 and 2
+  Weekend Happy Hour credits, to the penny.
+- **Statements list corrections among the credits.** A "Reversed account charge" with a plus, and a "Reversed
+  electricity charge" with a minus — an earlier month's export credit, reversed and billed again:
+  `REVERSED_ACCOUNT_CHARGE`, which the first build left out entirely.
+- **A referral credit's title carries the other customer's account number** ("Credit for referring A-…"); the
+  statement prints "Referral reward".
+- **Free electricity sessions are not in the joined events** (no `TURN_UP` on this account): their 22
+  `FREE_ELECTRICITY_REWARD` credits show by date, without an hour.
+
 ## 3. Decided
 
-- **Credits are placed by the date they were paid** (`postedDate`), in the bill period holding it — the
-  user's "the period for which they were paid". Not by the hour they were for: that hour is shown beside it.
+- **Credits are placed on the statement they were issued on** (revised, §2a — first built by `postedDate`),
+  and the statement in the bill period holding its end date: so the bill card's credits are the statement's.
+  A credit not on a statement yet sits in the bill period holding today, "not on a statement yet". Not by the
+  hour it was for: that hour is shown beside it.
+- **Corrections are listed, not counted**: a `REVERSED_ACCOUNT_CHARGE` (or any negative or reversed credit) is
+  shown as the statement shows it, under "Corrections on this statement", and kept out of the credits' total
+  and the bill after credits — it corrects an earlier statement, and EMT's own bill for that period is already
+  the corrected one.
 - **A Weekend Happy Hour credit names its hour** — matched to a joined `WEEKEND_HAPPY_HOUR` event (§5).
 - **The bill is shown net of credits** as well as before them: the bill EMT settles is Octopus's charge; the
   credits are what Octopus gave back.
@@ -72,6 +100,24 @@ restore; both are Octopus's answers, written only by the fetch.
 
 **The points balance** — `store_meta` `octoplus_points`: `{points, worth_p, at}`.
 
+### 4a. Statements (revised, §2a)
+
+**`account_statements`** — one row per statement: `id` (Octopus's), `from_date`, `to_date` (the statement's
+period, local, the end inclusive), `issued_date`, `fetched_at`. And `account_credits` gains
+`billing_document_id` — the transaction's `billingDocumentIdentifier`, the latest document it is on — added to
+a database from the first build when it is opened.
+
+**A credit's statement**: the one its `billing_document_id` names, where it is a statement held; else the first
+statement issued on or after the day the credit was made (`created_at`, else `posted_date`) — the rule that
+matched every statement (§2a); else none: not on a statement yet. **A statement's bill period**: the one holding
+its `to_date`. On an account whose billing day is not the statements' own, a statement's credits still sit in
+one bill period, the one its period ends in, and the section names the statement's own dates (§6).
+
+**A title is written as the statement prints it** where Octopus's title differs or names someone else:
+`REFERRAL_REWARD` → "Referral reward" (the title names the other customer's account number, which is never
+stored), `REVERSED_ACCOUNT_CHARGE` → "Reversed account charge". And any `A-` account number left in a title or
+note is replaced before it is stored.
+
 ## 5. Matching a Weekend Happy Hour credit to its hour
 
 Each `WEEKEND_HAPPY_HOUR` credit, oldest first (`created_at`, then `posted_date`, then id), takes the
@@ -87,24 +133,31 @@ or credit re-pairs by itself.
 
 ## 6. What the Bill Summary shows
 
-Under the bill's own total, for the bill period (billing day to billing day, as the summary is):
+Under the bill's own total, for the bill period (billing day to billing day, as the summary is) — revised (§2a):
 
 ```
-Credits paid in this period
-  Weekend Happy Hour   Sun 29 Nov, 12:00–13:00 · 12.4 kWh            £0.65
-  Weekend Happy Hour   Sun 1 Nov, 11:00–12:00 · 13.0 kWh             £0.69
-  Customer service gesture   4 Feb — "charged at peak rate …"         £1.00
-                                                     Credits          £2.34
+Credits on your statement of 7 Dec (3 Nov – 2 Dec)
+  Weekend Happy Hour   Sun 1 Nov, 11:00–12:00 · 12.0 kWh             £0.60
+  Weekend Happy Hour   Sun 29 Nov, 12:00–13:00 · 11.0 kWh            £0.55
+                                                     Credits          £1.15
                                          Bill after credits         £xx.xx
-Saving Sessions in this period: 6 · 1,520 Octopoints   (11,532 held, worth £14.41)
+Corrections on this statement
+  Reversed electricity charge · 21 Nov                              −£40.00
+Not on a statement yet                       (the bill period holding today only)
+  Free Electricity Reward · 9 Dec                                     £0.40
+Saving Sessions in this period: 6 · 1,500 Octopoints   (1,234 held, worth £1.54)
 ```
+
+- **The statement's own dates** head the section: its issue date and its period, so a credit dated outside the
+  bill period reads as Octopus put it. More than one statement ending in a bill period: a heading each.
+- **Corrections** are listed with their sign and not counted (§3). **Not on a statement yet**: credits with no
+  statement, in the bill period holding today, counted with the rest — they will be on the next statement.
 
 - **Times are local** (the event's UTC start, shown in the site's timezone), with the weekday.
 - **A credit's gross** (with VAT, as the bill's total is). The VAT calendar is Octopus's own here: its credits
   carry the tax they were posted with.
-- **Shown:** credits with a positive gross that are not reversed. **Left out:** re-bill entries —
-  `REVERSED_ACCOUNT_CHARGE`, and any negative or reversed credit — which correct the bill rather than give
-  anything back; logged once each.
+- **Counted:** credits with a positive gross that are not reversed and are not `REVERSED_ACCOUNT_CHARGE`.
+  **Listed, not counted:** those — under Corrections (revised, §2a; first built, they were left out).
 - **Saving Sessions** by the date they took place, with their points; still calculating ones counted, their
   points "to come". The balance is today's, not the period's.
 - **No credits and no sessions in the period:** the section is not drawn.
@@ -121,7 +174,9 @@ What is asked of whom is §7a's switch; for Octopus, all three below.
      Only `Credit` nodes are kept.
   2. `savingSessions.account.joinedEvents` on the backend: the whole list in one answer (80 events here).
   3. `loyaltyPointsBalance`.
-  Three requests a day; the first fetch a few more.
+  4. `account.bills` (revised, §2a): the statements issued, their periods and issue dates — the last 24 the first
+     time, then those issued since a month before the latest held.
+  Four requests a day; the first fetch a few more. The credits ask also reads `billingDocumentIdentifier`.
 - **The backend's token**: the Kraken token the client already holds, sent bare. Its URL beside the client's
   own, not configurable.
 - **Failures are quiet and kept apart.** A refused or changed backend answer (`OE-…`, a missing field) keeps
@@ -170,14 +225,20 @@ Two capabilities in `suppliers.py`, beside the others there:
 ## 10. Privacy and support files
 
 A credit's `note` is free text from Octopus's staff. A support file keeps the tables' figures and dates and
-drops `note`, as it drops other free text; the account number never enters either table.
+drops `note`, as it drops other free text; the account number never enters either table. **Another customer's
+account number** (a referral credit's title, §4a) is replaced before it is stored, so it reaches neither the
+page nor a support file.
 
 ## 11. PRs
 
 1. This design, and the probe kept as `.build/probe_account_credits.py`.
 2. The fetch and the two tables (with tests on fake clients: the bare token, the quiet failure, the
    31-day window, the credits kept), the two capabilities (§7a: EDF asked nothing), the matching (§5,
-   tests), the Bill Summary section, the help page.
+   tests), the Bill Summary section, the help page (#332).
+3. By statement (§2a, §4a): the statements fetched and stored, `billing_document_id`, a credit's statement and
+   its bill period, corrections listed not counted, "not on a statement yet", the statement-printed titles
+   and the masked account number. Tested against the four statements Aug – Nov 2026 (their credits, invented
+   amounts in the suite). For 2026.12.7b2.
 
 ## 12. Open
 
