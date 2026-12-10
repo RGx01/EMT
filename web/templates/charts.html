@@ -258,6 +258,8 @@
     white-space: nowrap;
   }
   #bar-table th:first-child, #bar-table td:first-child { text-align: left; }
+  /* Tariffs: every column left-aligned, its figures under their headers (10 Dec 2026, the user) */
+  #bar-table.trf th, #bar-table.trf td { text-align: left; }
   #bar-table th {
     font-size: 11px;
     color: var(--muted);
@@ -707,9 +709,18 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
           <button class="bar-seg-btn"        onclick="barSetAccMode('year',this)">Year by year</button>
         </span>
       </span>
-      <span class="bar-seg" id="bar-trf-mode" style="display:none;" title="The months along the tariffs, or the years laid over January to December">
-        <button class="bar-seg-btn active" onclick="barSetTrfMode('along',this)" data-mode="along">Along the tariffs</button>
-        <button class="bar-seg-btn"        onclick="barSetTrfMode('months',this)" data-mode="months">Same months</button>
+      <!-- The Tariffs view's own (10 Dec 2026, the user): the order, as the bars' Date | Month; the measure; an era -->
+      <span id="bar-trf-wrap" style="display:none; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="bar-seg" id="bar-trf-mode" title="The months along the tariffs by date, or the years laid over January to December">
+          <button class="bar-seg-btn active" onclick="barSetTrfMode('date',this)" data-v="date">Date</button>
+          <button class="bar-seg-btn"        onclick="barSetTrfMode('month',this)" data-v="month">Month</button>
+        </span>
+        <span class="bar-seg" id="bar-trf-metric" title="£ a day, or pence for each kWh imported: import, standing charge and export each over the same kWh">
+          <button class="bar-seg-btn active" onclick="barSetTrfMetric('day',this)" data-v="day">£ a day</button>
+          <button class="bar-seg-btn"        onclick="barSetTrfMetric('kwh',this)" data-v="kwh">p/kWh</button>
+        </span>
+        <select id="bar-trf-era" onchange="barSetTrfEra(this.value)" style="display:none;"
+                title="All of history, or one of your home's eras (the ⚙︎ menu)" aria-label="Era"></select>
       </span>
       <span class="bar-tb-sep" aria-hidden="true"></span>
       <span id="bar-br-wrap" style="display:none; align-items:center; gap:8px; font-size:12px; color:var(--muted);">
@@ -1767,6 +1778,8 @@ function barSaveState() {
       accSeries:   barAccSeries,
       accMode:     barAccMode,
       trfMode:     barTrfMode,
+      trfMetric:   barTrfMetric,
+      trfEra:      barTrfEra,
       accView:     barAccView,
       accStart:    barAccStart,
       accStanding: barAccIncStanding,
@@ -1837,7 +1850,9 @@ function barLoadState(availableYears) {
     if (_sb) _sb.value = (st.solarBy === 'inverters' || st.solarBy === 'total') ? st.solarBy : 'strings';
     if (typeof st.accSeries === 'string') barAccSeries = st.accSeries;
     if (st.accMode === 'lifetime' || st.accMode === 'year') barAccMode = st.accMode;
-    if (st.trfMode === 'along' || st.trfMode === 'months') barTrfMode = st.trfMode;
+    if (st.trfMode === 'date' || st.trfMode === 'month') barTrfMode = st.trfMode;
+    if (st.trfMetric === 'day' || st.trfMetric === 'kwh') barTrfMetric = st.trfMetric;
+    if (typeof st.trfEra === 'string') barTrfEra = st.trfEra;
     if (st.accView === 'line' || st.accView === 'spiral') barAccView = st.accView;
     if (typeof st.accStart === 'string') barAccStart = st.accStart;
     barAccIncStanding = st.accStanding === true;
@@ -2471,13 +2486,15 @@ function barShowEras() {
   return barErasAvailable() && !!cb && cb.checked;
 }
 // The markers in view, each {e, x, end, cy}: the chips stepped down where two would touch
-function barEraMarks(chart, ranges, lanes) {
+// `xOf` (chart, iso) where the axis is days, not bars (the Tariffs view); else barTariffX.
+function barEraMarks(chart, ranges, lanes, xOf) {
   var ca = chart.chartArea, lo = ranges[0].from, hi = ranges[ranges.length - 1].to, out = [];
+  var X = xOf || barTariffX;
   var top = ca.top + 2 + (lanes && lanes.imp ? 8 + BAR_TARIFF_LANE + 4 : 0);
   (barEras || []).slice().sort(function(a, b) { return a.start < b.start ? -1 : 1; }).forEach(function(e) {
     var inS = e.start >= lo && e.start < hi, inE = e.end && e.end >= lo && e.end < hi;
     if (!inS && !inE) return;
-    var m = { e: e, x: inS ? barTariffX(chart, ranges, e.start) : null, end: inE ? barTariffX(chart, ranges, e.end) : null };
+    var m = { e: e, x: inS ? X(chart, ranges, e.start) : null, end: inE ? X(chart, ranges, e.end) : null };
     if (m.x != null) {
       var row = 0;
       while (out.some(function(o) { return o.x != null && o.row === row && Math.abs(o.x - m.x) < BAR_ERA_CHIP + 2; })) row++;
@@ -2520,12 +2537,12 @@ function barNowX(chart, pd) {
   return null;
 }
 
-function barErasPlugin(ranges, lanes) {
+function barErasPlugin(ranges, lanes, xOf) {
   return {
     id: 'emtEras',
     afterDatasetsDraw: function(chart) {
       var c = chart.ctx, ca = chart.chartArea, th = barGetTheme(), dark = barIsDark();
-      var marks = barEraMarks(chart, ranges, lanes);
+      var marks = barEraMarks(chart, ranges, lanes, xOf);
       chart._emtEraMarks = marks;
       c.save();
       c.strokeStyle = th.tooltipTitle; c.lineWidth = 1;
@@ -4037,6 +4054,8 @@ function barRender() {
   if (!barData) return;
   _setBarLoading(false);   // data's here — clear any "Loading…" overlay
   barAccSyncUI();
+  var _tb = document.getElementById('bar-table');
+  if (_tb && !barTrf()) _tb.classList.remove('trf');  // the Tariffs table's alignment (barTrfTable)
   barZoomSync();                                      // hidden on Running total, Flow and HH
   if (barRunning()) { barAccRender(); return; }      // BL-104: the Running total view
   if (barTrf()) { barTrfRender(); return; }          // the tariff timeline (its design)
@@ -4275,8 +4294,8 @@ function barZoomMoved(z, what, f, minW) {
 function barZoomSync() {
   var el = document.getElementById('bar-zoom'), win = document.getElementById('bar-zoom-win');
   if (!el || !win) return;
-  // on Tariffs, along the tariffs only: its window is on the days, not bars (barTrfRenderAlong)
-  var on = barTrf() ? barTrfMode === 'along' && barZoomN >= 3
+  // on Tariffs, by Date only: its window is on the days, not bars (barTrfRenderAlong)
+  var on = barTrf() ? barTrfMode === 'date' && barZoomN >= 3
                     : !barRunning() && !barFlow() && barPeriod !== 'hh' && barZoomN >= 3;
   el.style.display = on ? 'flex' : 'none';
   win.style.left = (barZoom[0] * 100) + '%';
@@ -5125,7 +5144,7 @@ function barAccYearsApply(on) {
 // ── Tariffs (docs/design/EMT-v5_tariff_timeline_design.md, 10 Dec 2026, the user) ─────────────────
 // Each tariff, and the stretches between its price changes, on one time axis: import and export as two lanes
 // above a bar a month of £ a day (import and standing up, export down, net a dot), each month split where either
-// lane changes; or the years laid over January to December (Same months); and a table of what each tariff and
+// lane changes (Date); or the years laid over January to December (Month); and a table of what each tariff and
 // stretch cost and paid. Every figure is over its own row's dates (design §5): an import row carries the export
 // earned on its dates, whichever tariff paid it, and an export row the import and standing charge on its, so each
 // lane adds up to the same total and no day is split. Built from the day rows and the stored agreements alone
@@ -5136,7 +5155,9 @@ var BAR_TRF_COL = {imp: '#ef4444', sc: '#4b5563', exp: '#22c55e'};
 var _barTrfModel = null;               // what is drawn, for the hovers
 var _barTrfKept = null;                // the model and what it was made from: a zoom's drag redraws every frame
 var _barTrfRow = null;                 // the row the table was last scrolled to
-var barTrfMode = 'along';              // 'along' the tariffs | 'months', the years over January to December
+var barTrfMode = 'date';               // 'date': along the tariffs | 'month': the years over January to December
+var barTrfMetric = 'day';              // 'day': £ a day | 'kwh': pence a kWh imported
+var barTrfEra = '';                    // the era the view is cut to (barTrfEraKey), '' all of history
 function barTrf() { return barShow === 'tariffs'; }
 
 // The day rows as the view reads them, sorted by day: [{d, ik, ic, ek, ec, sc}]. The standing charge is the
@@ -5175,24 +5196,25 @@ function barTrfMonthStarts(from, to) {
 // A tariff whose prices move by the half-hour or the day (Agile, Tracker — barTariffPricesMove) is one stretch:
 // a stretch a day says nothing (design §3).
 // [{lane, a, name, from, to, running, id, stretches: [{from, to, label, id}]}] by lane. Pure.
-function barTrfLanes(tariffs, days, today, end) {
+// `lo`, an era's start where the view is cut to one: a tariff is clipped to it, its ids kept (Span knows them).
+function barTrfLanes(tariffs, days, today, end, lo) {
   var out = {import: [], export: []};
   ['import', 'export'].forEach(function(lane) {
     var exp = lane === 'export', key = exp ? 'tariff-exp:' : 'tariff:', list = out[lane];
     (tariffs || []).filter(function(a) { return (a.direction === 'export') === exp && a.from && a.from < end; })
       .sort(function(a, b) { return a.from < b.from ? -1 : a.from > b.from ? 1 : 0; })
       .forEach(function(a) {
-        var to = a.to && a.to < end ? a.to : end;
-        if (to <= a.from) return;
+        var to = a.to && a.to < end ? a.to : end, from = lo && a.from < lo ? lo : a.from;
+        if (to <= from) return;
         var cuts = barTariffPricesMove(a) ? [] :
-          barTariffChangeDays(a, today).filter(function(d) { return d > a.from && d < to; });
-        var bounds = [a.from].concat(cuts).concat([to]), st = [];
+          barTariffChangeDays(a, today).filter(function(d) { return d > from && d < to; });
+        var bounds = [from].concat(cuts).concat([to]), st = [];
         for (var i = 0; i < bounds.length - 1; i++) {
-          st.push({from: bounds[i], to: bounds[i + 1], id: key + a.from + '@' + bounds[i],
+          st.push({from: bounds[i], to: bounds[i + 1], id: key + a.from + '@' + (i === 0 ? a.from : bounds[i]),
                    label: i === 0 ? 'from its start' :
                      (barTariffVatOnly(a, bounds[i]) ? 'VAT' : 'price') + ' change ' + barAccDateLabel(bounds[i])});
         }
-        list.push({lane: lane, a: a, name: a.name, from: a.from, to: to, running: !a.to || a.to >= end,
+        list.push({lane: lane, a: a, name: a.name, from: from, to: to, running: !a.to || a.to >= end,
                    id: key + a.from, stretches: st});
       });
     if (!list.length) return;
@@ -5212,13 +5234,14 @@ function barTrfLanes(tariffs, days, today, end) {
 }
 // What the view draws (design §3–§6): the lanes; each tariff's and stretch's figures, with the other lane's
 // tariffs its dates cross (`across`); the segments — every boundary in either lane, and every month's start —
-// a bar each, with the tariffs over it; the months with data, for Same months; the whole data's total. Null
-// with no data. Pure.
-function barTrfModel(tariffs, rows, today) {
+// a bar each, with the tariffs over it; the months with data, for Month; the whole data's total. Null
+// with no data. `win` {from, to}, an era's dates, cuts the days and the tariffs to it (design §3). Pure.
+function barTrfModel(tariffs, rows, today, win) {
   var days = barTrfDays(rows);
+  if (win) days = days.filter(function(r) { return r.d >= win.from && (!win.to || r.d < win.to); });
   if (!days.length) return null;
   var first = days[0].d, end = barAddDay(days[days.length - 1].d);
-  var lanes = barTrfLanes(tariffs, days, today, end);
+  var lanes = barTrfLanes(tariffs, days, today, end, win ? win.from : null);
   function over(lane, from, to) {
     return lanes[lane].filter(function(t) { return t.a && t.from < to && t.to > from; });
   }
@@ -5290,6 +5313,33 @@ function barTrfRowKeys(m, from, to, lane) {
   });
   return keys;
 }
+// A bar's or a month's figures in the measure shown (design §3): £ a day, or pence a kWh imported — import,
+// standing and export each over the same kWh, so the three still add up to the net. None where under half a kWh
+// came in: a price a kWh of nothing says nothing. {imp, sc, exp, net} or null. Pure.
+var BAR_TRF_MIN_KWH = 0.5;
+function barTrfPer(o, metric) {
+  if (!o || !o.days) return null;
+  if (metric === 'kwh') {
+    if (!(o.ik >= BAR_TRF_MIN_KWH)) return null;
+    var k = 100 / o.ik;
+    return {imp: o.ic * k, sc: o.sc * k, exp: o.ec * k, net: o.net * k};
+  }
+  return {imp: o.ic / o.days, sc: o.sc / o.days, exp: o.ec / o.days, net: o.net / o.days};
+}
+function barTrfUnit(v, metric) {
+  if (v == null) return '—';
+  return metric === 'kwh' ? (Math.abs(v) < 0.005 ? 0 : v).toFixed(2) + 'p' : barTrfMoney(v);
+}
+// The eras the view can be cut to, oldest first: [{key, e, from, to}]; an era's end is exclusive
+function barTrfEraKey(e) { return e.id != null ? String(e.id) : e.start + ':' + e.label; }
+function barTrfEras() {
+  return (barEras || []).filter(function(e) { return e.start; })
+    .slice().sort(function(a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; })
+    .map(function(e) { return {key: barTrfEraKey(e), e: e, from: e.start, to: e.end || null}; });
+}
+function barTrfEraNow() {
+  return barTrfEra ? barTrfEras().filter(function(x) { return x.key === barTrfEra; })[0] || null : null;
+}
 function barTrfIso(n) { return new Date(Math.round(n) * 864e5).toISOString().slice(0, 10); }
 function barTrfMoney(v) {
   if (v == null) return '—';
@@ -5299,7 +5349,7 @@ function barTrfMoney(v) {
 function barTrfLastDay(to) { return barTrfIso(barDayNo(to) - 1); }
 
 // The controls the view has none of: the period, resolution, metric, order and the toggles (design §7: the
-// whole meter, all of history, £); its own, Along the tariffs | Same months. Each other view shows its own again
+// whole meter, £); its own: Date | Month, £ a day | p/kWh, and an era. Each other view shows its own again
 // on its way in, and hides this one (barAccSyncUI).
 function barTrfSyncUI() {
   function vis(id, show, how) { var e = document.getElementById(id); if (e) e.style.display = show ? (how || '') : 'none'; }
@@ -5309,16 +5359,37 @@ function barTrfSyncUI() {
    'bar-br-note', 'bar-series-slot', 'bar-acc-wrap'].forEach(function(id) { vis(id, false); });
   vis('barChart', true, '');
   vis('bar-acc', false);
-  vis('bar-trf-mode', true, '');
-  document.querySelectorAll('#bar-trf-mode .bar-seg-btn').forEach(function(b) {
-    b.classList.toggle('active', b.getAttribute('data-mode') === barTrfMode);
+  vis('bar-trf-wrap', true, 'flex');
+  // the Eras markers along the dates, where there are eras (design §3)
+  vis('bar-eras-wrap', barTrfMode === 'date' && !!(barEras && barEras.length), 'flex');
+  [['bar-trf-mode', barTrfMode], ['bar-trf-metric', barTrfMetric]].forEach(function(g) {
+    document.querySelectorAll('#' + g[0] + ' .bar-seg-btn').forEach(function(b) {
+      b.classList.toggle('active', b.getAttribute('data-v') === g[1]);
+    });
   });
+  var sel = document.getElementById('bar-trf-era'), eras = barTrfEras();
+  if (sel) {
+    if (barTrfEra && !barSpansPending() && !barTrfEraNow()) barTrfEra = '';     // an era since deleted
+    var esc = function(v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); };
+    sel.innerHTML = '<option value="">All of history</option>' + eras.map(function(x) {
+      return '<option value="' + esc(x.key) + '"' + (x.key === barTrfEra ? ' selected' : '') + '>' +
+        esc(barEraLabel(x.e) + ' (' + barAccDateLabel(x.from) + ')') + '</option>';
+    }).join('');
+    sel.value = barTrfEra;
+    sel.style.display = eras.length ? '' : 'none';
+  }
 }
 function barSetTrfMode(v, el) {
-  barTrfMode = v === 'months' ? 'months' : 'along';
+  barTrfMode = v === 'month' ? 'month' : 'date';
   barSetActive('bar-trf-mode', el);
   barSaveState(); barRender();
 }
+function barSetTrfMetric(v, el) {
+  barTrfMetric = v === 'kwh' ? 'kwh' : 'day';
+  barSetActive('bar-trf-metric', el);
+  barSaveState(); barRender();
+}
+function barSetTrfEra(v) { barTrfEra = v || ''; barSaveState(); barRender(); }
 // The Tariffs button, once the agreements are known: shown where there are any
 function barTrfBtnSync() {
   var b = document.getElementById('bar-trf-btn');
@@ -5366,12 +5437,12 @@ function barTrfPlugin(m) {
       c.beginPath(); c.rect(a.left, a.top, a.right - a.left, a.bottom - a.top); c.clip();
       var y0 = ys.getPixelForValue(0);
       m.segs.forEach(function(sg) {
-        if (!sg.days) return;
+        var v = barTrfPer(sg, barTrfMetric);
+        if (!v) return;
         var x0 = xs.getPixelForValue(barDayNo(sg.from)), x1 = xs.getPixelForValue(barDayNo(sg.to));
         if (x1 < a.left || x0 > a.right) return;
         if (x1 - x0 > 3) { x0 += 0.5; x1 -= 0.5; }
-        var n = sg.days, yi = ys.getPixelForValue(sg.ic / n), ys2 = ys.getPixelForValue((sg.ic + sg.sc) / n),
-            ye = ys.getPixelForValue(-sg.ec / n);
+        var yi = ys.getPixelForValue(v.imp), ys2 = ys.getPixelForValue(v.imp + v.sc), ye = ys.getPixelForValue(-v.exp);
         c.globalAlpha = 0.75;
         c.fillStyle = BAR_TRF_COL.imp; c.fillRect(x0, yi, x1 - x0, y0 - yi);
         c.fillStyle = BAR_TRF_COL.sc;  c.fillRect(x0, ys2, x1 - x0, yi - ys2);
@@ -5457,10 +5528,13 @@ function barTrfMarkRows(from, to, lane) {
 // A bar's or a month's tooltip lines, all £ a day
 function barTrfTipLines(sg) {
   if (!sg || !sg.days) return ['No days held'];
-  var n = sg.days;
-  var out = ['Import ' + barTrfMoney(sg.ic / n) + ' + standing ' + barTrfMoney(sg.sc / n) + ' − export ' +
-             barTrfMoney(sg.ec / n) + ' a day',
-             'Net ' + barTrfMoney(sg.perDay) + ' a day · ' + barTrfMoney(sg.net) + ' over ' + n + ' day' + (n === 1 ? '' : 's')];
+  var n = sg.days, mt = barTrfMetric, v = barTrfPer(sg, mt), per = mt === 'kwh' ? ' a kWh imported' : ' a day';
+  var out = v ? ['Import ' + barTrfUnit(v.imp, mt) + ' + standing ' + barTrfUnit(v.sc, mt) + ' − export ' +
+                 barTrfUnit(v.exp, mt) + per, 'Net ' + barTrfUnit(v.net, mt) + per]
+              : ['Under ' + BAR_TRF_MIN_KWH + ' kWh imported: no price a kWh'];
+  out.push(barTrfMoney(sg.net) + ' net over ' + n + ' day' + (n === 1 ? '' : 's') + ' · ' + sg.ik.toFixed(1) +
+           ' kWh in at ' + (sg.ik > 1e-9 ? (sg.ic / sg.ik * 100).toFixed(2) + 'p' : '—') + ', ' + sg.ek.toFixed(1) +
+           ' kWh out at ' + (sg.ek > 1e-9 ? (sg.ec / sg.ek * 100).toFixed(2) + 'p' : '—'));
   if (sg.imp.length) out.push('Import: ' + sg.imp.join(', '));
   if (sg.exp.length) out.push('Export: ' + sg.exp.join(', '));
   if (sg.started && sg.started.length) out.push('Started: ' + sg.started.join(', '));
@@ -5475,15 +5549,19 @@ function barTrfRender() {
       leg = document.getElementById('bar-legend');
   if (!barZoomDragging) { barHoverClear(); _barTrfRow = null; }
   if (barChartInstance) { barChartInstance.destroy(); barChartInstance = null; }
-  var today = barTodayStr(), k = _barTrfKept, m = null;
+  var today = barTodayStr(), k = _barTrfKept, m = null, era = barTrfEraNow();
+  var win = era ? {from: era.from, to: era.to} : null, wk = win ? win.from + '|' + win.to : '';
   if (barTariffs) {
-    if (k && k.tariffs === barTariffs && k.data === barData && k.today === today) m = k.m;
-    else { m = barTrfModel(barTariffs, barData, today); _barTrfKept = {tariffs: barTariffs, data: barData, today: today, m: m}; }
+    if (k && k.tariffs === barTariffs && k.data === barData && k.today === today && k.win === wk) m = k.m;
+    else {
+      m = barTrfModel(barTariffs, barData, today, win);
+      _barTrfKept = {tariffs: barTariffs, data: barData, today: today, win: wk, m: m};
+    }
   }
   _barTrfModel = m;
   var msg = barTariffs === null ? 'Reading the tariffs…'
     : !barTariffs.length ? 'No tariffs held: they come from your supplier’s API.'
-    : !m ? 'No days held yet.' : '';
+    : !m ? (era ? 'No days held in this era.' : 'No days held yet.') : '';
   if (sub) sub.innerHTML = '';
   if (leg) leg.innerHTML = '';
   if (msg) {
@@ -5494,19 +5572,22 @@ function barTrfRender() {
   }
   if (sub) {
     var tt = m.total;
-    sub.innerHTML = '<span class="bar-period-label">' + barFmtDate(m.first) + ' → ' + barFmtDate(barTrfLastDay(m.end)) +
+    var pk = barTrfPer(tt, 'kwh');
+    sub.innerHTML = '<span class="bar-period-label">' + (era ? barEraLabel(era.e).replace(/&/g, '&amp;').replace(/</g, '&lt;') + ': ' : '') +
+      barFmtDate(m.first) + ' → ' + barFmtDate(barTrfLastDay(m.end)) +
       '</span><span style="font-size:12px;color:var(--muted);">' + tt.days + ' days · net ' + barTrfMoney(tt.net) +
-      ' (' + barTrfMoney(tt.perDay) + ' a day)</span>';
+      ' (' + barTrfMoney(tt.perDay) + ' a day' + (pk ? ', ' + barTrfUnit(pk.net, 'kwh') + ' a kWh imported' : '') + ')</span>';
   }
   var ctx = document.getElementById('barChart');
   ctx.style.width = ''; ctx.style.height = '';
   ctx.removeAttribute('width'); ctx.removeAttribute('height');
-  if (barTrfMode === 'months') barTrfRenderMonths(m, ctx, leg);
+  if (barTrfMode === 'month') barTrfRenderMonths(m, ctx, leg);
   else barTrfRenderAlong(m, ctx, leg);
   if (!barZoomDragging) barTrfTable(m);        // the table keeps every row: not rebuilt while the zoom is dragged
 }
 
-// Along the tariffs (design §3): the lanes, and a bar a segment under them; the zoom narrows both.
+// Date (design §3): the lanes, and a bar a segment under them, in the measure shown; the zoom narrows both; the
+// eras' markers where asked for (the bars' own, on this view's day axis).
 function barTrfRenderAlong(m, ctx, leg) {
   var zk = 'trf|' + m.from + '|' + m.end;
   if (zk !== barZoomKey) { barZoomKey = zk; barZoom = [0, 1]; }
@@ -5515,25 +5596,35 @@ function barTrfRenderAlong(m, ctx, leg) {
   if (leg) leg.innerHTML = ['imp', 'sc', 'exp'].map(function(k) {
     return '<span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px;"><span class="bar-legend-dot" style="background:' +
       BAR_TRF_COL[k] + ';"></span>' + {imp: 'Import', sc: 'Standing charge', exp: 'Export'}[k] + '</span>';
-  }).join('') + '<span>● Net a day. A bar a month, split where a tariff changed; hover a tariff for its prices, ' +
-    'click a bar or a tariff to open it in Span.</span>';
-  var th = barGetTheme(), lanesN = (m.lanes.import.length ? 1 : 0) + (m.lanes.export.length ? 1 : 0);
+  }).join('') + '<span>● Net ' + (barTrfMetric === 'kwh' ? 'a kWh imported' : 'a day') +
+    '. A bar a month, split where a tariff changed; hover a tariff for its prices, click a bar or a tariff to open it in Span.</span>';
+  var th = barGetTheme(), lanesN = (m.lanes.import.length ? 1 : 0) + (m.lanes.export.length ? 1 : 0), mt = barTrfMetric;
   var lo = barDayNo(m.from), hi = barDayNo(m.end), w = hi - lo;
   var xmin = lo + barZoom[0] * w, xmax = lo + barZoom[1] * w;
-  var shown = m.segs.filter(function(sg) { return sg.days && barDayNo(sg.to) > xmin && barDayNo(sg.from) < xmax; });
+  var shown = m.segs.filter(function(sg) {
+    return barTrfPer(sg, mt) && barDayNo(sg.to) > xmin && barDayNo(sg.from) < xmax;
+  });
   var ymax = 0, ymin = 0;
-  shown.forEach(function(sg) {
-    ymax = Math.max(ymax, (sg.ic + sg.sc) / sg.days, sg.perDay);
-    ymin = Math.min(ymin, -sg.ec / sg.days, sg.perDay);
-  });
   var pts = shown.map(function(sg) {
-    return {x: (barDayNo(sg.from) + barDayNo(sg.to)) / 2, y: Math.round(sg.perDay * 100) / 100, sg: sg};
+    var v = barTrfPer(sg, mt);
+    ymax = Math.max(ymax, v.imp + v.sc, v.net);
+    ymin = Math.min(ymin, -v.exp, v.net);
+    return {x: (barDayNo(sg.from) + barDayNo(sg.to)) / 2, y: Math.round(v.net * 100) / 100, sg: sg};
   });
+  // a grid line at each month's start, a stronger one at each year's; a label every `step` months, by how many show
+  var step = 1;
+  var plugins = [barTrfPlugin(m)];
+  var eb = document.getElementById('bar-eras-cb');
+  if (barEras && barEras.length && eb && eb.checked) {
+    plugins.push(barErasPlugin([{from: m.from, to: m.end}], null, function(chart, ranges, iso) {
+      return chart.scales.x.getPixelForValue(barDayNo(iso));
+    }));
+  }
   barChartInstance = new Chart(ctx, {
     type: 'line',
-    data: {datasets: [{label: 'Net a day', data: pts, showLine: false, pointRadius: 3, pointHoverRadius: 5,
+    data: {datasets: [{label: 'Net', data: pts, showLine: false, pointRadius: 3, pointHoverRadius: 5,
                        pointBackgroundColor: th.tooltipTitle, pointBorderColor: th.tooltipTitle}]},
-    plugins: [barTrfPlugin(m)],
+    plugins: plugins,
     options: {
       responsive: true, maintainAspectRatio: false, parsing: false,
       animation: barPdfLight || barZoomDragging ? false : undefined,
@@ -5559,27 +5650,43 @@ function barTrfRenderAlong(m, ctx, leg) {
                     label: function(it) { return barTrfTipLines(it.raw.sg); }}}
       },
       scales: {
-        x: {type: 'linear', min: xmin, max: xmax, grid: {display: false},
-            ticks: {color: th.axisC, font: {size: 11}, maxTicksLimit: 10,
-                    callback: function(v) { var d = barTrfIso(v); return BAR_ACC_MON[+d.slice(5, 7) - 1] + ' ' + d.slice(0, 4); }}},
+        x: {type: 'linear', min: xmin, max: xmax,
+            afterBuildTicks: function(ax) {
+              var ms = barTrfMonthStarts(barTrfIso(Math.floor(ax.min) - 1), barTrfIso(Math.ceil(ax.max) + 1))
+                .map(function(d) { return {value: barDayNo(d)}; })
+                .filter(function(t) { return t.value >= ax.min && t.value <= ax.max; });
+              step = ms.length > 48 ? 12 : ms.length > 24 ? 6 : ms.length > 12 ? 3 : 1;
+              ax.ticks = ms;
+            },
+            grid: {color: function(c) {
+              var d = c.tick ? barTrfIso(c.tick.value) : '';
+              return d.slice(5, 7) === '01' ? th.gridC : 'rgba(127,127,127,0.1)';
+            }},
+            ticks: {color: th.axisC, font: {size: 11}, autoSkip: false, maxRotation: 0,
+                    callback: function(v, i) {
+                      var d = barTrfIso(v), mo = +d.slice(5, 7);
+                      if ((mo - 1) % step) return '';
+                      return step === 12 ? d.slice(0, 4) : BAR_ACC_MON[mo - 1] + (mo === 1 || i === 0 ? ' ' + d.slice(0, 4) : '');
+                    }}},
         y: {suggestedMin: ymin, suggestedMax: ymax, grid: {color: th.gridC},
-            title: {display: true, text: 'A day', color: th.axisC, font: {size: 11}},
-            ticks: {color: th.axisC, font: {size: 11}, callback: function(v) { return barTrfMoney(v); }}}
+            title: {display: true, text: mt === 'kwh' ? 'A kWh imported' : 'A day', color: th.axisC, font: {size: 11}},
+            ticks: {color: th.axisC, font: {size: 11}, callback: function(v) { return barTrfUnit(v, mt); }}}
       }
     }
   });
 }
 
-// Same months (design §4): January to December, a line a year of net £ a day, in Running total's year colours;
+// Month (design §4): January to December, a line a year of the net in the measure shown, in Running total's year colours;
 // a hollow, larger point where a tariff started that month. No lanes, no zoom.
 function barTrfRenderMonths(m, ctx, leg) {
   barZoomN = 0; barZoomSync();
-  var th = barGetTheme(), years = [];
+  var th = barGetTheme(), years = [], mt = barTrfMetric;
   m.months.forEach(function(o) { if (years.indexOf(o.y) === -1) years.push(o.y); });
   var sets = years.map(function(y) {
     var col = barAccYearColor(y), data = BAR_ACC_MON.map(function(_, i) {
       var o = m.months.filter(function(x) { return x.y === y && x.mo === i + 1; })[0];
-      return {x: i, y: o ? Math.round(o.perDay * 100) / 100 : null, o: o || null};
+      var v = barTrfPer(o, mt);
+      return {x: i, y: v ? Math.round(v.net * 100) / 100 : null, o: o || null};
     });
     return {label: String(y), data: data, borderColor: col, backgroundColor: col, borderWidth: 2, spanGaps: false,
             pointRadius: function(c) { var o = c.raw && c.raw.o; return o && o.started.length ? 5 : 2.5; },
@@ -5590,7 +5697,8 @@ function barTrfRenderMonths(m, ctx, leg) {
   if (leg) leg.innerHTML = years.map(function(y) {
     return '<span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px;"><span class="bar-legend-dot" style="background:' +
       barAccYearColor(y) + ';"></span>' + y + '</span>';
-  }).join('') + '<span>Net a day each month: import + standing charge − export. ○ a tariff started that month.</span>';
+  }).join('') + '<span>Net ' + (mt === 'kwh' ? 'a kWh imported' : 'a day') +
+    ' each month: import + standing charge − export. ○ a tariff started that month.</span>';
   function at(els) {
     if (!els.length) return null;
     var d = barChartInstance && barChartInstance.data.datasets[els[0].datasetIndex];
@@ -5618,8 +5726,9 @@ function barTrfRenderMonths(m, ctx, leg) {
             afterBuildTicks: function(ax) { ax.ticks = BAR_ACC_MON.map(function(_, i) { return {value: i}; }); },
             ticks: {color: th.axisC, font: {size: 11}, autoSkip: false,
                     callback: function(v) { return BAR_ACC_MON[v] || ''; }}},
-        y: {grid: {color: th.gridC}, title: {display: true, text: 'Net a day', color: th.axisC, font: {size: 11}},
-            ticks: {color: th.axisC, font: {size: 11}, callback: function(v) { return barTrfMoney(v); }}}
+        y: {grid: {color: th.gridC},
+            title: {display: true, text: mt === 'kwh' ? 'Net a kWh imported' : 'Net a day', color: th.axisC, font: {size: 11}},
+            ticks: {color: th.axisC, font: {size: 11}, callback: function(v) { return barTrfUnit(v, mt); }}}
       }
     }
   });
@@ -5628,10 +5737,12 @@ function barTrfRenderMonths(m, ctx, leg) {
 // The table (design §6): a section a lane, newest first, each tariff then its stretches; the whole data's total
 // in the sticky header. A row's net is over its own dates (§5); where the other lane changed inside them, it says
 // which tariffs it crossed. It fits the width (10 Dec 2026, the user): a tariff's name wraps to three lines, the
-// dates to two, the headers are left-aligned. Click a row for Span.
+// dates to two; every column left-aligned, figures under their headers (`#bar-table.trf`). Its last column is
+// the net in the measure shown. Click a row for Span.
 function barTrfTable(m) {
   var tbl = document.getElementById('bar-table');
   if (!tbl) return;
+  tbl.classList.add('trf');
   barHoverClear(); _barTrfRow = null;
   function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
   function cells(f) {
@@ -5639,11 +5750,13 @@ function barTrfTable(m) {
     var days = f.calDays <= 0 ? 'before the data' : f.days < f.calDays ? f.days + ' of ' + f.calDays : String(f.days);
     return '<td>' + days + '</td><td>' + f.ik.toFixed(1) + ' kWh</td><td>' + barTrfMoney(f.ic) + '</td><td>' + p +
       '</td><td>' + barTrfMoney(f.sc) + '</td><td>' + f.ek.toFixed(1) + ' kWh</td><td>' + barTrfMoney(f.ec) +
-      '</td><td class="col-total">' + barTrfMoney(f.net) + '</td><td>' + barTrfMoney(f.perDay) + '</td>';
+      '</td><td class="col-total">' + barTrfMoney(f.net) + '</td><td>' + barTrfUnit(last(f), mt) + '</td>';
   }
+  var mt = barTrfMetric;
+  function last(f) { if (mt !== 'kwh') return f.perDay; var v = barTrfPer(f, 'kwh'); return v ? v.net : null; }
   // two lines, read as one when copied: the space between the two blocks is the copy's
   function when(f) {
-    return '<td style="white-space:normal;text-align:left;"><span style="display:block;white-space:nowrap;">' + barFmtDate(f.from) +
+    return '<td style="white-space:normal;"><span style="display:block;white-space:nowrap;">' + barFmtDate(f.from) +
       ' →</span> <span style="display:block;white-space:nowrap;">' + barFmtDate(barTrfLastDay(f.to)) + '</span></td>';
   }
   var clamp = 'display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;';
@@ -5652,10 +5765,10 @@ function barTrfTable(m) {
       text + '</div>' + note + '</td>';
   }
   var head = ['Tariff / stretch', 'Dates', 'Days', 'Import', 'Import £', 'p/kWh', 'Standing', 'Export', 'Export £',
-              'Net £', 'Net a day'];
+              'Net £', mt === 'kwh' ? 'Net p/kWh' : 'Net a day'];
   var t = m.total;
   var html = '<thead><tr>' + head.map(function(h, i) {
-    return '<th' + (i === 9 ? ' class="col-total"' : '') + ' style="text-align:left;">' + h.replace('£', barCurrency) + '</th>'; }).join('') + '</tr>' +
+    return '<th' + (i === 9 ? ' class="col-total"' : '') + '>' + h.replace('£', barCurrency) + '</th>'; }).join('') + '</tr>' +
     '<tr class="totals-row"><td style="font-weight:600;">All days</td>' + when({from: m.first, to: m.end}) +
     cells(Object.assign({calDays: t.days}, t)) + '</tr></thead><tbody>';
   ['import', 'export'].forEach(function(lane) {
@@ -5686,7 +5799,7 @@ function barAccSyncUI() {
   var on = barRunning();
   barAccYearsApply(on);
   function vis(id, show, how) { var e = document.getElementById(id); if (e) e.style.display = show ? (how || '') : 'none'; }
-  vis('bar-trf-mode', barTrf(), '');        // the Tariffs view's own (barTrfSyncUI)
+  vis('bar-trf-wrap', barTrf(), 'flex');    // the Tariffs view's own (barTrfSyncUI)
   vis('bar-acc-wrap', on, 'flex');
   vis('bar-acc-series', on, '');
   vis('bar-series-slot', on || barBrackets(), 'flex');
