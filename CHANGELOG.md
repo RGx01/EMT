@@ -8,11 +8,14 @@ internal name for everything before the first public release and never appears i
 ## [Unreleased]
 
 - **Tariffs, a new Usage Stats view.** Every tariff you've had on one timeline — import above export, with
-  a line where each one's prices changed — and under them the net a day: import plus the standing charge,
-  less export. The table lists what each tariff, and each stretch between its price changes, cost and paid,
-  with its average price per kWh and its net a day, so tariffs that ran for different lengths compare. Each
-  row is worked out over its own dates, so the import tariffs and the export tariffs add up to the same
-  total. Click a tariff to open it in Span.
+  a line where each one's prices changed — and under them a bar a month in £ a day: import and the standing
+  charge up, export down, the net a dot. A month in which a tariff changed is split at the change. Same
+  months lays the years over January to December, so June sits over June: the seasons move the figures more
+  than most tariff changes do. The table lists what each tariff, and each stretch between its price changes,
+  cost and paid, with its average price per kWh and its net a day, so tariffs that ran for different lengths
+  compare; hover the chart and it lights and scrolls to the rows. Each row is worked out over its own dates,
+  so the import tariffs and the export tariffs add up to the same total. Click a tariff or a bar to open it
+  in Span.
 - **A tariff switch is taken without asking.** EMT holds back an answer from Octopus that rewrites an
   agreement which ended long ago, and asks you to accept it. A running tariff has no end date, and it
   was read as one that had ended long ago — so switching from a variable tariff, such as Agile or

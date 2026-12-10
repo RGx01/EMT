@@ -2,7 +2,7 @@
 
 *Design — 10 Dec 2026, decided with the user the same day. A Usage Stats view beside Flow and Running
 total. First built the same day as a stepped line of each stretch's net a day (#323); revised the same
-day to months (§2a), to be rebuilt in a PR of its own.*
+day to months (§2a), and rebuilt the same day.*
 
 ## 1. Why
 
