@@ -66,13 +66,15 @@ class WhereItStarts(_Base):
         self._block("2022-06-01T00:00:00")          # a CAD history from before Octopus
         self.assertEqual(engine._rate_history_from("export"), "2022-05-31T00:00:00Z")
 
-    def test_the_earliest_of_several_agreements(self):
+    def test_several_export_agreements_from_the_running_one(self):
+        """10 Dec 2026: export with more than one agreement is stitched, so its running tariff's rates are
+        fetched from that agreement's start (tests/test_export_switch_reprice.py) — not the earliest's."""
         older = dict(EXP, agreements=[{"tariff_code": "E-1R-OUTGOING-FIX-12M-19-05-13-N",
                                        "valid_from": "2021-01-15T00:00:00Z",
                                        "valid_to": "2024-03-01T00:00:00Z"}] + EXP["agreements"])
         with mock.patch.object(engine, "_kraken_discovery", {"import": IMP, "export": older}):
             engine._AGREEMENT_WINDOWS.clear()
-            self.assertEqual(engine._rate_history_from("export"), "2021-01-14T00:00:00Z")
+            self.assertEqual(engine._rate_history_from("export"), "2024-02-29T00:00:00Z")
 
     def test_GUARD_neither_known_asks_the_whole_history(self):
         with mock.patch.object(engine, "_kraken_discovery", {}):

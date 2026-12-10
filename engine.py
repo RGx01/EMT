@@ -216,6 +216,10 @@ _kraken_rate_schedules: dict = {}   # {"import": RateSchedule, "export": RateSch
 # NOT be repriced from it (it would get the current tariff's rate). Drives _agreement_priced_ok.
 _import_schedule_covers_history = True
 _kraken_current_agreement_from = None   # current import agreement valid_from (naive-UTC)
+# The export schedule's own (10 Dec 2026): stitched across the export agreements as import's is, so an
+# export half-hour re-priced after a switch takes the tariff of its own date (`_export_priced_ok`)
+_export_schedule_covers_history = True
+_kraken_current_export_from = None      # current export agreement valid_from (naive-UTC)
 # Standing-charge schedule (single, import-side — the daily standing charge).
 # Stored as £/day after conversion at resolve time, like rates.
 _kraken_standing_schedule = None    # RateSchedule | None
@@ -4522,8 +4526,8 @@ def _rerun_pass2_for_settled_block(block: dict, main_meter_id: str = "electricit
         dcc_exp = main.get("exp_kwh_api")
         chosen_exp = dcc_exp if (use_dcc and dcc_exp is not None) else cad_exp
         if chosen_exp is not None:
-            exp_rate, rep = _resolve_block_rate(exp_ch, block.get("start", ""),
-                                                "export", rate_resolver)
+            exp_rate, rep = _export_rate_at_reconcile(exp_ch, main, block.get("start", ""),
+                                                      rate_resolver)
             _rate_repaired = _rate_repaired or rep
             if rep:
                 exp_ch["rate"] = exp_rate
@@ -8658,6 +8662,13 @@ async def _settle_spans_pass(max_days: int = 100000) -> int:
                 written += settle_range(_store, lo, nxt)["written"]
             except Exception as e:
                 logger.warning("settle spans: %s to %s failed (skipped): %s", lo, nxt, e)
+            try:
+                n = _reprice_export(lo, nxt)
+                if n:
+                    logger.info("settle spans: %d export half-hour(s) re-priced, %s to %s", n, lo, nxt)
+                written += n
+            except Exception as e:
+                logger.warning("settle spans: export %s to %s not re-priced: %s", lo, nxt, e)
             _store.set_meta(_SETTLE_SPANS_KEY, ([[nxt, hi]] if nxt < hi else []) + list(spans[1:]))
         if nxt >= hi and len(spans) == 1:
             logger.info("settle spans: the queue re-settled")
@@ -10214,6 +10225,240 @@ def _agreement_priced_ok(block_start: str) -> bool:
     return str(block_start) >= caf
 
 
+# ── The account's credits and Octoplus events (docs/design/EMT-v5_account_credits_design.md, 10 Dec 2026) ──
+# Once a day, in the poll cycle: the credits posted since a month before the latest held (a credit is posted
+# back up to two weeks), the statements issued since a month before the latest held (a credit is placed on
+# its statement, the design §4a), the events joined (Octopus's app backend) and the Octopoints held. Each asked only
+# where the supplier offers it (suppliers.offers). A failure keeps what is held and warns once per kind until
+# it answers again; nothing is retried within the day.
+_CREDITS_FETCHED_KEY = "account_credits_fetched_at"
+_CREDITS_EVERY_S = 24 * 3600
+# What the fetch asks, as a number: raised when an update asks for more, and then everything is asked at
+# once and in full. 2026.12.7b2 asked for the statements but waited out the day 7b1 had already used, so
+# credits sat in the wrong bill meanwhile; and a credit 7b1 stored never got its statement's id, as the
+# daily ask reaches back a month. 3: what each statement charges for (10 Dec 2026).
+_CREDITS_ASK = 3
+_CREDITS_ASK_KEY = "account_credits_ask"
+_CREDITS_BACK_DAYS = 31
+_CREDITS_FIRST_DAYS = 400               # with no agreement known, the first fetch's reach
+_POINTS_KEY = "octoplus_points"
+_credits_warned: set = set()
+
+
+def _credits_failed(kind: str, e) -> None:
+    if kind not in _credits_warned:
+        _credits_warned.add(kind)
+        logger.warning("account credits: %s not read (%s) — what is held stays; asked again tomorrow", kind, e)
+
+
+def _credits_answered(kind: str) -> None:
+    if kind in _credits_warned:
+        _credits_warned.discard(kind)
+        logger.info("account credits: %s read again", kind)
+
+
+def _credits_from_date(today=None, full: bool = False) -> str:
+    """Where the credits fetch starts: a month before the latest credit held, else (or with `full`) the
+    account's first agreement, else `_CREDITS_FIRST_DAYS` back."""
+    today = today or datetime.utcnow().date()
+    latest = _store.latest_credit_posted() if _store is not None and not full else None
+    if latest:
+        try:
+            return (datetime.fromisoformat(latest[:10]) - timedelta(days=_CREDITS_BACK_DAYS)).date().isoformat()
+        except ValueError:
+            pass
+    first = _first_agreement_start("import")
+    if first:
+        return first[:10]
+    return (today - timedelta(days=_CREDITS_FIRST_DAYS)).isoformat()
+
+
+async def _maybe_fetch_credits(now: float = None) -> dict:
+    """The daily fetch. {credits, events} written, or {} where nothing was asked."""
+    import suppliers as _sup
+    if _store is None or _kraken_client is None or _kraken_account_mismatch:
+        return {}
+    sup = _api_supplier()
+    want_c, want_e = _sup.offers(sup, "account_credits"), _sup.offers(sup, "octoplus_events")
+    acct = _kraken_account_number or get_db_account()
+    if not (want_c or want_e) or not acct:
+        return {}
+    now = time.time() if now is None else now
+    try:
+        last = float(_store.get_meta(_CREDITS_FETCHED_KEY) or 0)
+    except (TypeError, ValueError):
+        last = 0.0
+    full = _store.get_meta(_CREDITS_ASK_KEY) != _CREDITS_ASK       # this version asks for more than the last
+    if now - last < _CREDITS_EVERY_S and not full:
+        return {}
+    _store.set_meta(_CREDITS_FETCHED_KEY, now)          # asked once a day, answered or not
+    _store.set_meta(_CREDITS_ASK_KEY, _CREDITS_ASK)
+    at = datetime.utcnow().replace(microsecond=0).isoformat()
+    out = {"credits": 0, "events": 0}
+    if want_c:
+        try:
+            rows = await _kraken_client.get_account_credits(_credits_from_date(full=full), acct)
+            for r in rows:
+                r["fetched_at"] = at
+            out["credits"] = _store.upsert_account_credits(rows)
+            _credits_answered("credits")
+        except Exception as e:
+            _credits_failed("credits", e)
+        try:
+            # from a month before the latest held; in full, before the first credit, so that every credit has
+            # its statement and none falls on the oldest one held
+            latest = None if full else _store.latest_statement_issued()
+            latest = latest or _store.earliest_credit_posted()
+            frm = ((datetime.fromisoformat(latest[:10]) - timedelta(days=_CREDITS_BACK_DAYS)).date().isoformat()
+                   if latest else None)
+            st = await _kraken_client.get_statements(frm, acct)
+            for r in st:
+                r["fetched_at"] = at
+            _store.upsert_account_statements(st)
+            _credits_answered("statements")
+        except Exception as e:
+            _credits_failed("statements", e)
+    if want_e:
+        try:
+            ev = await _kraken_client.get_joined_events(acct)
+            for r in ev:
+                r["fetched_at"] = at
+            out["events"] = _store.upsert_octoplus_events(ev)
+            _credits_answered("events")
+        except Exception as e:
+            _credits_failed("events", e)
+        try:
+            b = await _kraken_client.get_points_balance(acct)
+            if b is not None:
+                _store.set_meta(_POINTS_KEY, dict(b, at=at))
+            _credits_answered("points")
+        except Exception as e:
+            _credits_failed("points", e)
+    if out["credits"] or out["events"]:
+        logger.info("account credits: %d credit(s), %d event(s) read", out["credits"], out["events"])
+    return out
+
+
+def _running_export_start():
+    """The running export agreement's start (naive-UTC ISO) where export has more than one agreement —
+    the one its own rates are fetched from (`_rate_history_from`) — else None."""
+    _ags = _agreement_info("export").get("agreements") or []
+    if len(_ags) < 2:
+        return None
+    try:
+        from kraken_api_client import KrakenAPIClient as _KC
+        from kraken_ingester import normalise_to_naive_utc as _nn
+        _cur = _KC._current_agreement(_ags)
+        return _nn(_cur["valid_from"]) if _cur and _cur.get("valid_from") else None
+    except Exception:
+        return None
+
+
+def _export_rate_at_reconcile(exp_ch: dict, main: dict, block_start: str, rate_resolver):
+    """(rate, repaired) for a settling export half-hour (10 Dec 2026, the user: "won't it get fixed at
+    reconcile time?"): the schedule's rate looked up again where export is priced from the supplier and
+    the schedule covers the half-hour — a switch seen after the half-hour was written had left the old
+    tariff's rate, and export has no bill to settle it. Elsewhere, and for an imported or corrected
+    half-hour, the stored rate as before (`_resolve_block_rate`, which repairs only a zero)."""
+    if rate_resolver is not None and not main.get("rate_corrected") \
+            and not str(main.get("source") or "").startswith("imported") \
+            and _export_priced_by_api() and _export_priced_ok(block_start):
+        try:
+            r = rate_resolver("export", block_start)
+        except Exception:
+            r = None
+        if r is not None and -1.0 <= r <= 2.0:
+            return r, abs(r - float(exp_ch.get("rate") or 0.0)) > 1e-9
+    return _resolve_block_rate(exp_ch, block_start, "export", rate_resolver)
+
+
+def _note_export_agreements(stitched: bool) -> None:
+    """The export guard's facts (`_export_priced_ok`): whether the schedule covers every export agreement,
+    and the running export agreement's start."""
+    global _export_schedule_covers_history, _kraken_current_export_from
+    _ags = _agreement_info("export").get("agreements") or []
+    _export_schedule_covers_history = stitched or len(_ags) <= 1
+    _kraken_current_export_from = None
+    try:
+        from kraken_api_client import KrakenAPIClient as _KC
+        from kraken_ingester import normalise_to_naive_utc as _nn
+        _cur = _KC._current_agreement(_ags)
+        if _cur and _cur.get("valid_from"):
+            _kraken_current_export_from = _nn(_cur["valid_from"])
+    except Exception:
+        pass
+
+
+async def _stitch_export(new_cache: dict) -> None:
+    """`new_cache["export"]` stitched across the export agreements; the current tariff's alone kept
+    where the stitch fails or comes back empty (and the guard then holds older half-hours back)."""
+    _ags = _agreement_info("export").get("agreements") or []
+    cur = (_kraken_discovery.get("export") or {}).get("tariff_code")
+    stitched = False
+    try:
+        from kraken_rates import build_agreement_stitched_schedule
+        s = await build_agreement_stitched_schedule(
+            _kraken_client, _ags, vat=_vat_context("export"), on_built=_keep_tariff_prices,
+            reuse={cur: new_cache["export"]} if cur and new_cache.get("export") is not None else None)
+        if not s.is_empty():
+            new_cache["export"] = s
+            stitched = True
+            logger.info("_refresh_kraken_rate_schedules: export stitched across %d agreement(s) "
+                        "→ %d periods", len(_ags), len(s))
+        else:
+            logger.warning("_refresh_kraken_rate_schedules: export stitch empty — keeping the "
+                           "current export tariff's; older export half-hours are not re-priced")
+    except Exception as e:
+        logger.warning("_refresh_kraken_rate_schedules: export stitch failed (%s) — keeping the "
+                       "current export tariff's", e)
+    _note_export_agreements(stitched)
+
+
+def _export_priced_ok(block_start: str) -> bool:
+    """`_agreement_priced_ok` for export: safe to re-price an export half-hour from the schedule when
+    it covers every export agreement, or the half-hour is within the running one."""
+    if _export_schedule_covers_history:
+        return True
+    caf = _kraken_current_export_from
+    if not caf or not block_start:
+        return True
+    return str(block_start) >= caf
+
+
+def _export_priced_by_api() -> bool:
+    """Whether the main meter's export is priced from the supplier's rates, as the live path prices it
+    (finalise_block): the API mode, and the channel's "use the supplier API" choice or no rate sensor
+    mapped. An export priced from a sensor in Home Assistant keeps the rate it was given."""
+    try:
+        if not mode_uses_api():
+            return False
+        config = load_json(CONFIG_PATH, {"meters": {}})
+        for m in (config.get("meters") or {}).values():
+            if (m.get("meta") or {}).get("sub_meter"):
+                continue
+            ch = (m.get("channels") or {}).get("export")
+            if ch is None:
+                continue
+            return ch.get("rate_source") == "api" or not (ch.get("rate") or "").strip()
+        return True
+    except Exception:
+        return False
+
+
+def _reprice_export(utc_start: str, utc_end: str) -> int:
+    """The export of [utc_start, utc_end) re-priced at the stitched schedule's rate (10 Dec 2026): a
+    change of agreements' re-settle, beside settle()'s import. Export has no bill to settle it, so a
+    rate written before the switch was seen stood for good. Only where export is priced from the
+    supplier (`_export_priced_by_api`) and the schedule covers the half-hour (`_export_priced_ok`);
+    the store keeps an imported or corrected half-hour as it is. The half-hours written."""
+    if _store is None or not _export_priced_by_api():
+        return 0
+
+    def _rate(bs):
+        return _kraken_rate_resolver("export", bs) if _export_priced_ok(bs) else None
+    return _store.reprice_export(utc_start, utc_end, _rate)
+
+
 def _vat_context(channel: str):
     """What a rate-schedule builder takes as `vat` (C rule 2) for `channel`: the
     store's learned VAT calendar for import (the statutory seed always applies, so
@@ -10256,7 +10501,19 @@ def _rate_history_from(channel: str) -> "str | None":
     day before the earlier of the channel's first agreement and the first half-hour stored, so every
     half-hour EMT holds is covered as it was. It fetched the product's whole price history — a beta
     tester's Agile Outgoing from 2018, 137,588 half-hours, ~92 requests at every refresh. None (the
-    whole history, as before) where neither is known."""
+    whole history, as before) where neither is known.
+
+    Export with more than one agreement starts at its running agreement (10 Dec 2026): its schedule is
+    stitched, each agreement's own dates from its own rates (`_stitch_export`), so the current tariff's
+    are needed for its own dates alone — prod's Agile Outgoing was fetched from 2023, 61,680 half-hours
+    (42 requests) at every refresh, to price a tariff that began that morning."""
+    if channel == "export":
+        cur = _running_export_start()
+        if cur:
+            try:
+                return (datetime.fromisoformat(cur[:19]) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            except ValueError:
+                pass
     starts = [vf for _tc, vf, _vt in _agreement_windows(channel) if vf]
     try:
         first, _last = _reader().block_span("electricity_main")
@@ -10410,6 +10667,7 @@ async def _refresh_kraken_rate_schedules() -> None:
     except Exception:
         pass
     _import_schedule_covers_history = (len(_ags) <= 1)
+    _stitch_export_schedule = len(_agreement_info("export").get("agreements") or []) > 1
     if len(_ags) > 1:
         try:
             from kraken_rates import build_agreement_stitched_schedule
@@ -10428,6 +10686,16 @@ async def _refresh_kraken_rate_schedules() -> None:
             logger.warning("_refresh_kraken_rate_schedules: agreement stitch failed (%s) "
                            "— keeping single-tariff import; pre-migration blocks "
                            "guarded from reprice", e)
+
+    # The export schedule stitched across the export agreements, as import's above (10 Dec 2026, the
+    # user: a switch to Agile Outgoing at midnight, seen at 13:00, left the morning's export at the
+    # old Outgoing rate for good — export has no bill to settle it, and its schedule was the current
+    # tariff's alone, whose published rates reach back before the switch). The running agreement's
+    # rates are the ones just fetched (`reuse`): the closed ones cost a fetch each, once a process.
+    if _stitch_export_schedule:
+        await _stitch_export(new_cache)
+    else:
+        _note_export_agreements(False)
 
     # IOG-SMB-TOU EV-device buckets (6-hour cap). Additive: only the capped tariff
     # exposes these, so gate on the IOG signature and keep only non-empty results;
@@ -13980,6 +14248,8 @@ async def kraken_poll_task(ha: HAClient):
             # The account's agreements, once a day (17 Oct 2026): before the rate refresh,
             # so a new agreement's rates are built in this same cycle.
             await _maybe_rediscover()
+            # the account's credits and Octoplus events, once a day (the account credits design §7)
+            await _maybe_fetch_credits()
             # Chunk 5: refresh rate schedules once per cycle (cheap — fixed
             # tariffs return ~1 record). The sync drain reads these via
             # _kraken_rate_resolver to repair zero/missing rates at reconcile.

@@ -259,6 +259,11 @@ class TheView(unittest.TestCase):
         self.assertIn("if (st.trfMode === 'date' || st.trfMode === 'month') barTrfMode = st.trfMode;", CHARTS)
         self.assertIn("if (st.trfMetric === 'day' || st.trfMetric === 'kwh') barTrfMetric = st.trfMetric;", CHARTS)
 
+    def test_the_eras_are_asked_for_on_this_view(self):
+        """10 Dec 2026, the user: a refresh on Tariffs left the eras out of Span's picker — only the other
+        views asked for them."""
+        self.assertIn("barLoadEras();", _js_fn(CHARTS, "barTrfRender"))
+
     def test_span_cuts_it_as_it_does_every_chart(self):
         """10 Dec 2026, the user: the era filter as on the other charts — Period | Span, and Span's own picker in
         the row below — not a box of its own."""

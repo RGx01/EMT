@@ -68,10 +68,18 @@ half-hour you corrected is skipped.
   fit on one page (`get_consumption`, `_CONSUMPTION_CHUNK`), each half-hour kept once: EDF's second page
   repeated half-hours and left others out. A piece whose answer still repeats a half-hour is asked
   again a day at a time (`_CONSUMPTION_RETRY_CHUNK`), with a warning: a supplier paging smaller than
-  asked would lose rows inside a piece too. Rates come from the stitched schedule of each agreement. The current tariff's own schedule
-  (an account with one agreement, the standing charge, export) is fetched from a day before the earlier
+  asked would lose rows inside a piece too. Rates come from the stitched schedule of each agreement —
+  import's, and export's where it has more than one agreement (`_stitch_export`: the running agreement
+  takes the schedule just fetched, `agreement_schedules(reuse=…)`, so only a closed one is a fetch, once a
+  process). An export half-hour is re-priced from it only where the schedule covers it
+  (`_export_priced_ok`, as `_agreement_priced_ok` for import). The current tariff's own schedule
+  (an account with one agreement, the standing charge) is fetched from a day before the earlier
   of the channel's first agreement and the first half-hour stored (`_rate_history_from`) — not from the
-  product's launch, which on Agile is years of half-hours.
+  product's launch, which on Agile is years of half-hours. Export with more than one agreement fetches
+  its running tariff's rates from that agreement's start: the stitch has the rest. A refresh asks a
+  tariff's unit rates only from the start of the newest period it holds and merges the answer in
+  (`kraken_rates._unit_rates`), asking whole once a day and on a new client: a published period does
+  not change, only the newest takes its end.
 - **Fetching an agreement's rates** (`kraken_rates.agreement_schedules`): a closed agreement is cached
   for the process once fetched, and so is one Octopus **refuses** with a 4xx (not 401/403 or 429) — an
   empty schedule, not asked again until a restart. The running agreement
@@ -188,7 +196,14 @@ From `settlement_state.classify`, drawn by `heatmap_module.html`:
 | `imported`, `no_agreement`, `none` | grey | imported history (or past Octopus's two years); no Octopus agreement; nothing imported |
 | missing | black, hatched | no block for the half-hour, or one with no `imp_kwh` (`block_store._HAS_IMPORT`) |
 
-**Export** has no bill: kWh × the export rate is final once the export kWh settles — `applied`,
+**Export** has no bill: kWh × the export rate is final once the export kWh settles. A change of
+agreements' re-settle re-prices the export of its spans beside settle()'s import (`_reprice_export` →
+`BlockStore.reprice_export`, 10 Dec 2026): a switch seen hours after it starts left the export
+between at the old tariff's rate for good. Only where export is priced from the supplier
+(`_export_priced_by_api`: the API mode, and the channel's "use the supplier API" choice or no rate
+sensor); not an imported or corrected half-hour. A settling export half-hour looks its rate up again
+on the same terms (`_export_rate_at_reconcile`): elsewhere its stored rate stands, repaired only where
+zero. Its states — `applied`,
 `waiting`, `overdue`, `no_data` (no export figure, hatched), `no_agreement`, `none`. An imported
 half-hour with no export figure is `waiting` until a live one would be `overdue` (7 days + the 2-day
 lag), then `no_data`: an import run before Octopus settles the latest export brings those days in with
@@ -235,6 +250,40 @@ user's own Mar–Aug 2026 statements match EMT's stored costs within 1p a month,
 them away. The help page *How EMT counts* explains the difference to users (`#kept-and-billed`).
 The Billing tab's picker labels take the same rounding by the day, and the Overview's This Bill, whose
 rows are the meter's, shows a **?** on Agile ([api.md](api.md)); Today and This Year are what was used.
+
+### Credits and Octoplus events on the bill card
+
+Under the Total Bill, the bill card lists the supplier's credits (`account_credits.card_rows`, added in
+`billing_view.credit_rows`; the account credits design, 10 Dec 2026) **as the statements list them**: a
+statement lists the credits made since the one before, each with a posted date that can be back-dated, so a
+credit is placed on the statement it was issued on — the transaction's `billingDocumentIdentifier` where it
+names a statement held, else the first statement issued on or after the day it was made
+(`statement_of`; right for 45 of the 46 credits it was tried on, the other made when two were issued on one day) —
+and the statement in the bill it **charges for** (`charged_day`, from its `consumptionStartDate` and
+`consumptionEndDate`), headed with its issue date. Not by its own `fromDate` and `toDate`: those run from the
+last statement to this one and end a few days into the next bill. Octopus leaves the charged dates out of most
+statements, so the own dates then stand in, taken the same way: a fortnight before the last day, or the first. Credits on no statement yet sit in the bill
+period holding today; one older than every statement held, by its posted date; and with no statement held, all by
+posted date, which the heading says. Their total and the bill after credits follow; the Total Bill
+itself is unchanged — it is what EMT settles against the supplier's bill. **Corrections** a statement lists —
+`REVERSED_ACCOUNT_CHARGE`, a negative or reversed credit — are shown with their sign and not counted: they
+correct an earlier statement, and EMT's bill for that period is already right. Titles are the statement's where
+Octopus's own differ (`STATEMENT_TITLES`: "Referral reward", "Reversed account charge"), and no account number
+is stored (a referral title names the other customer's; `without_account_numbers`, also applied to a database
+from 2026.12.7b1 when it is opened). A Weekend Happy Hour credit names its hour: matched, oldest first, to the
+oldest joined `WEEKEND_HAPPY_HOUR` event not yet paid with the same reward that ended before the credit was made
+(`match_happy_hours`); no match, "hour not found", never a guess. Saving Sessions and Power Ups that took place
+in the period are listed with their Octopoints, not netted; the points held now beneath.
+
+Fetched once a day (`engine._maybe_fetch_credits`, after the agreements' daily check) into `account_credits`,
+`account_statements` and `octoplus_events`, the points into `store_meta` `octoplus_points`: the credits from
+`account.transactions` (from a month before the latest held; the first fetch from the first agreement), the
+statements from `account.bills` (`STATEMENT`s only; from a month before the first credit held, then from a month
+before the latest issued), the events from Octopus's app backend (`kraken_api_client.BACKEND_GRAPHQL_URL`, the Kraken token sent
+bare). Each is asked only where the supplier offers it (`suppliers.offers`: Octopus both, EDF neither until an
+EDF account's answer is seen). An update that asks for more (`_CREDITS_ASK`) asks at once and in full, not a day later. A
+failure keeps what is held and warns once until it answers again. A support
+file drops a credit's `note`.
 
 ## The car's share on the charts
 

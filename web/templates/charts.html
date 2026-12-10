@@ -5519,6 +5519,9 @@ function barTrfTipLines(sg) {
 function barTrfRender() {
   barTrfSyncUI();
   barLoadTariffs();
+  // the eras too: Span's picker lists them, and the Eras markers draw them (10 Dec 2026, the user: after an
+  // update, a refresh on this view left them out — the other views asked for them, this one did not)
+  barLoadEras();
   barTariffHide();
   var tbl = document.getElementById('bar-table'), sub = document.getElementById('bar-sub-bar'),
       leg = document.getElementById('bar-legend');

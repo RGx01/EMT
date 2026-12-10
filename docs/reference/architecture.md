@@ -10,7 +10,7 @@ fixed.*
 |---|---|---|
 | Entry | `main.py`, `run.sh` | `run.sh` picks the mode — supervised when a Supervisor token is present, else standalone (`HA_URL`, `HA_TOKEN` required) — and starts `main.py`, which opens the store, binds the readers (`store_access.bind`), and starts the engine loop and the web server. |
 | Engine | `engine.py` | One asyncio loop: Home Assistant's WebSocket, finalising half-hours, the Octopus calls, the settle sweep, the asker, backups. |
-| Domain | `settle.py`, `settlement_state.py`, `billing.py`, `iog_cap.py`, `kraken_rates.py`, `vat_calendar.py`, `pricing_segments.py`, `direct_import.py`, `statement_kwh.py`, `agile_bill.py`, `ev_split.py`, `car_first.py`, `carbon.py`, `overview_days.py` | Pure rules: pricing a half-hour, its settlement state, the bill, the 6-hour cap, rate schedules, VAT, the house's Direct import, an Agile statement's kWh and which half-hours take it, the EV split and the car's share on the charts, carbon, the Overview's today-against-yesterday lines. No store, no clock. |
+| Domain | `settle.py`, `settlement_state.py`, `billing.py`, `iog_cap.py`, `kraken_rates.py`, `vat_calendar.py`, `pricing_segments.py`, `direct_import.py`, `statement_kwh.py`, `agile_bill.py`, `ev_split.py`, `car_first.py`, `carbon.py`, `overview_days.py`, `account_credits.py` | Pure rules: pricing a half-hour, its settlement state, the bill, the 6-hour cap, rate schedules, VAT, the house's Direct import, an Agile statement's kWh and which half-hours take it, the EV split and the car's share on the charts, carbon, the Overview's today-against-yesterday lines, the account's credits on the bill card. No store, no clock. |
 | Storage | `block_store.py`, `store_access.py`, `store_types.py` | One SQLite database, `blocks.db`; the schema (`EMT_SCHEMA = 5`); typed readers. |
 | Suppliers | `kraken_api_client.py`, `kraken_ingester.py`, `kraken_mini.py`, `agile_public.py`, `suppliers.py` | Kraken's GraphQL and REST APIs — Octopus with an API key, EDF with an email and password, each on its own host (`suppliers.py`); the Home Mini; public Agile prices. |
 | Import | `v4import/` | Bringing a v4 database across: the gate, the carry, the transforms, the checks. See [v4-import-and-first-run.md](v4-import-and-first-run.md). |
@@ -76,6 +76,7 @@ How the coordinator came to be, and the figures as they stood then:
 | `device_sensors` | Each device's primary sensor and its history sensors. |
 | `tariff_agreements`, `tariff_prices` | The account's agreements as Octopus states them; their prices, for display. |
 | `deleted_ranges` | Tombstones over deleted spans, so nothing refills them unasked. |
+| `account_credits`, `account_statements`, `octoplus_events` | The supplier's credits to the account, the statements they were issued on, and the Octoplus events it joined (Saving Sessions, Power Ups, Weekend Happy Hours), fetched once a day — shown under the bill card's Total Bill as the statements list them, never in a half-hour's cost. |
 | `solar_yield` | The panels' yield each half-hour, each sensor's kept apart, from Home Assistant's statistics — read by Usage Stats alone, never consumption. |
 | `solar_arrays`, `solar_sensors` | The Site's panels as inverters and their strings, each with its yield sensor, history sensors (newest first, an optional use-until) and PV power sensor; an inverter's battery for Live Power, and an archived inverter's date and reason. |
 | `config_periods`, `meters`, `meter_channels` | The configuration over time: the site, billing day, timezone, supplier; the meters and their channels, each channel with its chart style (bar colour, rate line, and whether the line starts hidden on the Billing charts). |
@@ -90,7 +91,7 @@ query budgets, reachability (`check_reachability.py`, whose headline the archite
 the GraphQL deprecation and field watch. A change that moves one of these updates its baseline in the
 same PR.
 
-**Reachability today: 10 of 1,735 definitions unreachable** (`check_reachability.py`). The suite
+**Reachability today: 10 of 1,786 definitions unreachable** (`check_reachability.py`). The suite
 asserts this line (`tests/test_b_design_figures.py`): a PR that adds or removes a definition updates it.
 The history of the figure is in the [architecture record](../history/design/EMT-v5_architecture.md) §4.
 

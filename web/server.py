@@ -2646,7 +2646,9 @@ def _blocks_data_version(store) -> str:
         # Octopus's view of the devices (the car's share stored design): the settle sweep fills it
         # without moving anything else
         "ROUND(COALESCE(SUM(imp_kwh_grid_oct), 0), 4) AS xo, "
-        "ROUND(COALESCE(SUM(imp_cost_oct), 0), 4) AS xp "
+        "ROUND(COALESCE(SUM(imp_cost_oct), 0), 4) AS xp, "
+        # the export rate (10 Dec 2026): an export switch's re-price can move it and not the cost
+        "ROUND(COALESCE(SUM(exp_rate), 0), 4) AS xr "
         "FROM blocks").fetchone()
     # The settlement state and the cached bills (18 Oct 2026, the Pi): a bill that agrees with
     # EMT's estimate moves the cost by under a penny but turns the half-hour settled; nothing
@@ -2666,6 +2668,12 @@ def _blocks_data_version(store) -> str:
     # The panels' yield (the solar yield design, 29 Nov 2026): synced from HA apart from any block
     try:
         _bf += "|" + store.solar_yield_token()
+    except Exception:
+        pass
+    # the account's credits and Octoplus events (the account credits design, 10 Dec 2026): fetched apart
+    # from any block, shown on the Bill Summary
+    try:
+        _bf += "|" + store.credits_token()
     except Exception:
         pass
     # What the Billing tab shows beyond the blocks: the billing periods (a billing-day
@@ -2703,7 +2711,7 @@ def _blocks_data_version(store) -> str:
         _sf = "0"
     return (f"{row['c']}:{row['m'] or ''}:"
             f"{row['ik']}:{row['ic']}:{row['ek']}:{row['ec']}:{row['cg']}:"
-            f"{row['xx']}:{row['xg']}:{row['xs']}:{row['xo']}:{row['xp']}:"
+            f"{row['xx']}:{row['xg']}:{row['xs']}:{row['xo']}:{row['xp']}:{row['xr']}:"
             f"{_cfgf}:{_epoch}:{_sf}:{_bf}")
 
 
