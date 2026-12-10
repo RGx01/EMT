@@ -2670,6 +2670,12 @@ def _blocks_data_version(store) -> str:
         _bf += "|" + store.solar_yield_token()
     except Exception:
         pass
+    # the account's credits and Octoplus events (the account credits design, 10 Dec 2026): fetched apart
+    # from any block, shown on the Bill Summary
+    try:
+        _bf += "|" + store.credits_token()
+    except Exception:
+        pass
     # What the Billing tab shows beyond the blocks: the billing periods (a billing-day
     # change or an added/removed meter re-cuts them) and the bulk epoch (an import, delete
     # or restore — C §2a). (The bill-rounding option was here until it was retired, 28 Oct 2026.)

@@ -243,6 +243,8 @@ def cut(src_path: str, dst_path: str, lo=None, hi=None, mapping=None, sites=None
                     kept[t] = db.execute('SELECT COUNT(*) FROM "%s"' % t).fetchone()[0]
             if "generation_mix" in _tables(db):            # keyed to blocks by id, not by time
                 db.execute("DELETE FROM generation_mix WHERE block_id NOT IN (SELECT id FROM blocks)")
+            if "account_credits" in _tables(db):           # a credit's note: the supplier's staff's free text
+                db.execute("UPDATE account_credits SET note = NULL")
             for v, ph in (mapping or {}).items():
                 for t in _tables(db):
                     for c, typ in _cols(db, t):

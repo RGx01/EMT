@@ -20,6 +20,7 @@ tests/test_billing_view.py holds it.
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
+import account_credits as _credits
 import bill_card as _card
 import energy_charts as _ec
 
@@ -216,9 +217,26 @@ def period_billing(store, cfg, tz_name, utc_start, utc_end, meta):
            "site": site,
            "currency": currency,
            "bill_rounding": ctx["bill_rounding"]}
+    if out["card"]:
+        out["card"]["rows"] += credit_rows(store, tz, ps, _local_naive(utc_end, tz), utc_start, utc_end,
+                                           currency, summary)
     if (meta or {}).get("kind") == "billing":
         out["is_config_change"] = _is_config_change(store, tz, ps, mm)
     return out
+
+
+def credit_rows(store, tz, ps, pe, utc_start, utc_end, currency, summary):
+    """The account's credits and Octoplus events for the period, as card rows (account_credits.card_rows);
+    [] where none are held or the store cannot say — the bill is drawn regardless."""
+    try:
+        credits, events = store.get_account_credits(), store.get_octoplus_events()
+        if not credits and not events:
+            return []
+        return _credits.card_rows(credits, events, store.get_meta("octoplus_points"),
+                                  ps.date().isoformat(), pe.date().isoformat(), utc_start, utc_end, tz,
+                                  currency=currency, bill_total=_card.bill_total(summary) if summary else None)
+    except Exception:
+        return []
 
 
 def _is_config_change(store, tz, ps, mm):

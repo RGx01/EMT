@@ -1,6 +1,6 @@
 # Credits and Octoplus events on the bill
 
-*Design — 10 Dec 2026, asked for by the user the same day. The Billing tab's Bill Summary shows the credits
+*Design — 10 Dec 2026, asked for by the user the same day, and built the same day. The Billing tab's Bill Summary shows the credits
 Octopus paid in each bill period, each Weekend Happy Hour credit with the weekend hour it was for, and the
 Saving Sessions taken part in.*
 
@@ -76,7 +76,8 @@ restore; both are Octopus's answers, written only by the fetch.
 
 Each `WEEKEND_HAPPY_HOUR` credit, oldest first (`created_at`, then `posted_date`, then id), takes the
 **unmatched** event with the same `reward_pence`, ending before the credit was created, and of those the
-latest. A pure function of the two tables, worked out when the page asks — nothing stored, so a late event
+oldest — Octopus pays them in order. (Written "the latest" at first; changed when built, as the latest
+could take a newer hour's place from an older credit.) A pure function of the two tables, worked out when the page asks — nothing stored, so a late event
 or credit re-pairs by itself.
 
 - No event matches (the backend not answering, an event older than its answers, a reward restated): the

@@ -21,7 +21,7 @@ __all__ = ["ReadStore"]
 
 
 class ReadStore:
-    """150 read-only methods of BlockStore, and nothing else.
+    """154 read-only methods of BlockStore, and nothing else.
 
     No `__getattr__`: a catch-all would restore every attribute this type exists
     to remove. No fallback to a writable store either — see the generator's
@@ -128,6 +128,7 @@ class ReadStore:
     count_mix_history = _BS.count_mix_history
     count_recorder_attributed = _BS.count_recorder_attributed
     count_unsettled_blocks = _BS.count_unsettled_blocks
+    credits_token = _BS.credits_token
     day_fingerprints = _BS.day_fingerprints
     delete_span_preview = _BS.delete_span_preview
     device_history_sources = _BS.device_history_sources
@@ -139,6 +140,7 @@ class ReadStore:
     find_block_gaps = _BS.find_block_gaps
     first_dispatch_record = _BS.first_dispatch_record
     first_live_read_start = _BS.first_live_read_start
+    get_account_credits = _BS.get_account_credits
     get_all_blocks = _BS.get_all_blocks
     get_attribution_runs = _BS.get_attribution_runs
     get_bill_ev_kwh = _BS.get_bill_ev_kwh
@@ -191,6 +193,7 @@ class ReadStore:
     get_mix_history = _BS.get_mix_history
     get_nearest_carbon_intensity = _BS.get_nearest_carbon_intensity
     get_neighbour_block_starts = _BS.get_neighbour_block_starts
+    get_octoplus_events = _BS.get_octoplus_events
     get_oldest_block_start = _BS.get_oldest_block_start
     get_oldest_gap_start = _BS.get_oldest_gap_start
     get_oldest_unsettled_block_start = _BS.get_oldest_unsettled_block_start
@@ -219,6 +222,7 @@ class ReadStore:
     is_slot_tombstoned = _BS.is_slot_tombstoned
     last_block_end = _BS.last_block_end
     last_standing_charge = _BS.last_standing_charge
+    latest_credit_posted = _BS.latest_credit_posted
     list_historical_derivations = _BS.list_historical_derivations
     load_current_block = _BS.load_current_block
     measured_slots_missing = _BS.measured_slots_missing
