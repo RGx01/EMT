@@ -32,7 +32,23 @@ def _js_fn(src, name):
 
 
 FNS = ["barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly",
-       "barAccDateLabel", "barTrfDays", "barTrfSum", "barTrfLanes", "barTrfModel"]
+       "barTariffPricesMove", "barAccDateLabel", "barTrfDays", "barTrfSum", "barTrfMonthStarts", "barTrfLanes",
+       "barTrfModel", "barTrfRowKeys"]
+PRELUDE = ("var BAR_ACC_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];"
+           "var BAR_TARIFF_MOVING_DAYS = 7;")
+
+
+def _run(lines):
+    src = "\n".join([PRELUDE] + [_js_fn(CHARTS, f) for f in FNS] + lines)
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+        f.write(src)
+    try:
+        r = subprocess.run(["node", f.name], capture_output=True, text=True, timeout=60)
+    finally:
+        os.unlink(f.name)
+    if r.returncode:
+        raise AssertionError(r.stderr)
+    return json.loads(r.stdout)
 ROWS = [{"year": 2026, "month": 1, "day": d, "imp_kwh": 4.0, "imp_cost": 1.0, "exp_kwh": 2.0, "exp_cost": 0.4,
          "standing": 0.5} for d in range(1, 11)]
 TARIFFS = [
@@ -50,8 +66,7 @@ class TheModel(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        src = "\n".join(["var BAR_ACC_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];"]
-                        + [_js_fn(CHARTS, f) for f in FNS] + [
+        cls.m = _run([
             "var m = barTrfModel(%s, %s, '2026-01-10');" % (json.dumps(TARIFFS), json.dumps(ROWS)),
             "function row(lane, name) { return m.rows[lane].filter(function (r) { return r.t.name === name; })[0]; }",
             "console.log(JSON.stringify({",
@@ -60,17 +75,12 @@ class TheModel(unittest.TestCase):
             "   r.fig.across, r.t.running, r.stretches.map(function (s) { return [s.s.from, s.s.to, s.s.label, s.fig.days]; })]; }),",
             " exp: m.rows.export.map(function (r) { return [r.t.name, r.t.from, r.t.to, r.fig.days, +r.fig.net.toFixed(4),"
             "   +r.fig.ec.toFixed(4), r.fig.across]; }),",
-            " segs: m.segs.map(function (s) { return [s.from, s.to, s.days, s.perDay == null ? null : +s.perDay.toFixed(4)]; })",
+            " segs: m.segs.map(function (s) { return [s.from, s.to, s.days, s.perDay == null ? null : +s.perDay.toFixed(4),"
+            "   s.imp, s.exp]; }),",
+            " keys4: barTrfRowKeys(m, '2026-01-04', '2026-01-05', null),",
+            " keysBandX: barTrfRowKeys(m, '2026-01-04', '2026-01-05', 'export'),",
+            " keysWide: barTrfRowKeys(m, '2026-01-01', '2026-01-11', 'import')",
             "}));"])
-        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
-            f.write(src)
-        try:
-            r = subprocess.run(["node", f.name], capture_output=True, text=True, timeout=60)
-        finally:
-            os.unlink(f.name)
-        if r.returncode:
-            raise AssertionError(r.stderr)
-        cls.m = json.loads(r.stdout)
 
     def test_each_lane_adds_up_to_the_total(self):
         """The crossover (design §4): rows never overlap within a lane, so each lane's nets and days sum to the
@@ -107,11 +117,20 @@ class TheModel(unittest.TestCase):
         self.assertEqual([s[3] for s in st], [2, 3])
         self.assertEqual(self.m["imp"][1][7], [])           # one stretch: no rows under it
 
-    def test_the_line_steps_at_every_boundary_in_either_lane(self):
+    def test_a_bar_at_every_boundary_in_either_lane(self):
         self.assertEqual([s[0] for s in self.m["segs"]],
                          ["2026-01-01", "2026-01-03", "2026-01-06", "2026-01-08"])
         self.assertEqual(self.m["segs"][-1][1], "2026-01-11")   # the running tariffs to the day after the last
         self.assertTrue(all(s[3] == 1.1 for s in self.m["segs"]))
+        self.assertEqual(self.m["segs"][1][4:], [["A"], ["X"]])  # the tariffs over each bar, for its hover
+        self.assertEqual(self.m["segs"][0][5], [])               # 1–2 Jan: no export tariff
+
+    def test_the_table_follows_a_bar(self):
+        """Design §3: a bar lights the tariff and the stretch holding it, in both lanes; a band its own lane's.
+        Keys as barTrfTable writes them: i<tariff>[.<stretch>], e<tariff>, the export lane's gap row e0."""
+        self.assertEqual(self.m["keys4"], ["i0", "i0.1", "e1"])
+        self.assertEqual(self.m["keysBandX"], ["e1"])
+        self.assertEqual(self.m["keysWide"], ["i0", "i0.0", "i0.1", "i1"])
 
 
 @unittest.skipUnless(shutil.which("node"), "node not available")
@@ -120,22 +139,64 @@ class BeforeTheData(unittest.TestCase):
     def test_a_tariff_before_the_data_counts_no_days(self):
         tariffs = [{"direction": "import", "name": "Old", "from": "2025-06-01", "to": "2026-01-01", "prices": []},
                    {"direction": "import", "name": "New", "from": "2026-01-01", "to": None, "prices": []}]
-        src = "\n".join(["var BAR_ACC_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];"]
-                        + [_js_fn(CHARTS, f) for f in FNS] + [
+        out = _run([
             "var m = barTrfModel(%s, %s, '2026-01-10');" % (json.dumps(tariffs), json.dumps(ROWS)),
             "var o = m.rows.import[0].fig;",
             "console.log(JSON.stringify({from: m.from, first: m.first, days: o.days, cal: o.calDays,"
-            " seg0: [m.segs[0].from, m.segs[0].perDay]}));"])
-        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
-            f.write(src)
-        try:
-            r = subprocess.run(["node", f.name], capture_output=True, text=True, timeout=60)
-        finally:
-            os.unlink(f.name)
-        out = json.loads(r.stdout)
+            " seg0: [m.segs[0].from, m.segs[0].to, m.segs[0].perDay], months: m.months.length}));"])
         self.assertEqual((out["from"], out["first"]), ("2025-06-01", "2026-01-01"))
         self.assertEqual((out["days"], out["cal"]), (0, 0))  # the table says "before the data"
-        self.assertEqual(out["seg0"], ["2025-06-01", None])  # no line where no day is held
+        self.assertEqual(out["seg0"], ["2025-06-01", "2025-07-01", None])  # no bar where no day is held
+        self.assertEqual(out["months"], 1)                   # Same months: only months with days
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class ByMonth(unittest.TestCase):
+    """Design §3–§4 (revised 10 Dec 2026): a bar a month, split where a tariff changed; the months for Same
+    months. 25 Jan – 5 Feb 2026, £1 import, £0.40 export, £0.50 standing a day; A to 28 Jan, B on."""
+
+    ROWS2 = [{"year": 2026, "month": mo, "day": d, "imp_kwh": 4.0, "imp_cost": 1.0, "exp_kwh": 2.0,
+              "exp_cost": 0.4, "standing": 0.5}
+             for mo, d in [(1, d) for d in range(25, 32)] + [(2, d) for d in range(1, 6)]]
+    T2 = [{"direction": "import", "name": "A", "from": "2025-11-01", "to": "2026-01-28", "prices": []},
+          {"direction": "import", "name": "B", "from": "2026-01-28", "to": None, "prices": []}]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.m = _run([
+            "var m = barTrfModel(%s, %s, '2026-02-05');" % (json.dumps(cls.T2), json.dumps(cls.ROWS2)),
+            "console.log(JSON.stringify({",
+            " segs: m.segs.filter(function (s) { return s.days; }).map(function (s) { return [s.from, s.to, s.days]; }),",
+            " months: m.months.map(function (o) { return [o.y, o.mo, o.days, +o.net.toFixed(4), o.imp, o.started]; }),",
+            " net: +m.total.net.toFixed(4)}));"])
+
+    def test_a_month_is_split_where_a_tariff_changed(self):
+        self.assertEqual(self.m["segs"], [["2026-01-25", "2026-01-28", 3], ["2026-01-28", "2026-02-01", 4],
+                                          ["2026-02-01", "2026-02-06", 5]])
+
+    def test_the_months_sum_to_the_total(self):
+        mo = self.m["months"]
+        self.assertEqual([o[:3] for o in mo], [[2026, 1, 7], [2026, 2, 5]])
+        self.assertAlmostEqual(sum(o[3] for o in mo), self.m["net"], places=6)
+        self.assertEqual(mo[0][4], ["A", "B"])               # a switch inside January: both tariffs
+        self.assertEqual(mo[0][5], ["B"])                    # B started in January: its ring
+        self.assertEqual(mo[1][5], [])
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class Tracker(unittest.TestCase):
+    """Design §3: a tariff whose price moves by the day is one stretch — the rule the tariff dots follow
+    (barTariffPricesMove). #323 made a stretch a day."""
+
+    def test_a_price_a_day_makes_no_stretches(self):
+        prices = [{"kind": "unit", "band": "day", "from": "2026-01-%02d" % d, "to": "2026-01-%02d" % (d + 1),
+                   "exc": 20 + d} for d in range(1, 11)]
+        tariffs = [{"direction": "import", "name": "Tracker", "from": "2026-01-01", "to": None, "prices": prices}]
+        out = _run([
+            "var m = barTrfModel(%s, %s, '2026-01-10');" % (json.dumps(tariffs), json.dumps(ROWS)),
+            "console.log(JSON.stringify({st: m.lanes.import[0].stretches.length, rows: m.rows.import[0].stretches.length,"
+            " segs: m.segs.length}));"])
+        self.assertEqual(out, {"st": 1, "rows": 0, "segs": 1})
 
 
 class TheView(unittest.TestCase):
@@ -146,8 +207,23 @@ class TheView(unittest.TestCase):
         self.assertIn("'devices','brackets','flow','running','tariffs'", CHARTS)
         self.assertIn("if (barTrf()) { barTrfRender(); return; }", _js_fn(CHARTS, "barRender"))
 
+    def test_same_months_is_remembered(self):
+        self.assertIn("trfMode:     barTrfMode,", CHARTS)
+        self.assertIn("if (st.trfMode === 'along' || st.trfMode === 'months') barTrfMode = st.trfMode;", CHARTS)
+        self.assertIn("barSetTrfMode('months',this)", CHARTS)
+
+    def test_the_zoom_is_offered_along_the_tariffs(self):
+        self.assertIn("barTrf() ? barTrfMode === 'along' && barZoomN >= 3", _js_fn(CHARTS, "barZoomSync"))
+
+    def test_the_table_fits_the_width(self):
+        """Design §6: headers left-aligned, the dates on two lines, a name clamped to three."""
+        t = _js_fn(CHARTS, "barTrfTable")
+        self.assertIn("style=\"text-align:left;\"", t)
+        self.assertIn("-webkit-line-clamp:3", t)
+        self.assertIn("' →</span> <span style=\"display:block;", t)
+
     def test_standing_is_the_rows_own(self):
-        """Design §6: not barStandingVal, which follows "Inc. standing charge"."""
+        """Design §7: not barStandingVal, which follows "Inc. standing charge"."""
         days = _js_fn(CHARTS, "barTrfDays")
         self.assertIn("sc: r.standing || 0", days)
         self.assertNotIn("barStandingVal", days)
