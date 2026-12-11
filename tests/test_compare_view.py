@@ -118,6 +118,12 @@ class TheChapters(unittest.TestCase):
             ["e:m", "start", False, ""], ["e:b2", "start", True, "in place of Small"],
             ["x:2025-07-10", "tariff", True, "export tariff, after Flat"]])     # no blip, no "Small ended", no solar
 
+    def test_a_tariff_renewed_under_its_name_is_offered_unticked(self):
+        renewed = TARIFFS + [dict(TARIFFS[3], **{"from": "2025-11-01"})]
+        renewed[3] = dict(TARIFFS[3], to="2025-11-01")
+        got = _run("M().changes.slice(-1).map(function(c) { return [c.key, c.ticked, c.note]; })", tariffs=renewed)
+        self.assertEqual(got, [["x:2025-11-01", False, "export tariff, renewed"]])
+
     def test_unticking_merges_the_chapters_either_side(self):
         self.assertEqual([c[1:3] for c in _run("M({'e:b2': false})" + CH)],
                          [["2024-01-01", "2024-07-01"], ["2024-07-01", "2025-07-10"], ["2025-07-10", "2026-01-01"]])
@@ -241,6 +247,9 @@ class ThePage(unittest.TestCase):
     def test_names_the_user_wrote_are_escaped(self):
         for f in ("barCmpCutsHtml", "barCmpStrip", "barCmpTable"):
             self.assertIn("_eraEsc(c.name)", _js_fn(CHARTS, f))
+
+    def test_no_line_joins_a_part_month(self):
+        self.assertIn("s.p0.raw.o.whole && s.p1.raw.o.whole ? undefined : 'transparent'", _js_fn(CHARTS, "barCmpChart"))
 
     def test_the_page_says_years_are_folded_and_what_a_tick_does(self):
         self.assertIn("folded onto one year", _js_fn(CHARTS, "barCmpStrip"))

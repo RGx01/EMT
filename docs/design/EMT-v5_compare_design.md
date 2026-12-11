@@ -39,7 +39,7 @@ holds both. It is the choice until a span is picked. Inside it:
 |---|---|
 | **What cuts it** | an era's start, or its end; an import or export tariff starting. An era replaced by another of its kind the same day is one change, "in place of" the old; a zero-length tariff is none |
 | **What does not** | anything already in place at the parent's start and not ending inside it: it is named once, as *throughout* |
-| **Offered, not ticked** | price changes inside a tariff (on Agile and Tracker there are none: their prices always move); a meter change |
+| **Offered, not ticked** | price changes inside a tariff (on Agile and Tracker there are none: their prices always move); a tariff renewed under the same name (the user, 11 Dec 2026); a meter change |
 
 - **A tick list of the changes**, all those above ticked unless noted. Unticking one merges the chapters either side.
   Only changes inside the parent are listed. Remembered for each parent.
@@ -69,7 +69,8 @@ Worked through, for the user's example:
   year, its part months are left out, and the hover says so. The first 19 days of an August are sunnier than its last
   12, and a chapter each side of the cut made the gap between them half what it was. Up to three days short is whole:
   a day lost to an outage, or a cut on the 3rd, skews little.
-- **A part month is a hollow dot**, where it is all the chapter has: a short chapter is not left blank. Its hover says how
+- **A part month is a hollow dot**, where it is all the chapter has: a short chapter is not left blank. No line joins
+  it (the user, 11 Dec 2026): seven days of a December read as a trend. Its hover says how
   many days.
 - **A month a chapter does not hold is a gap**, never nought and never joined across.
 - **Measures**: net cost, import cost, export credit, import kWh, export kWh, net p/kWh, CO₂, solar yield, and one

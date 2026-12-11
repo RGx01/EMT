@@ -5868,7 +5868,7 @@ function barCmp() { return barShow === 'compare'; }
 
 // The changes inside [win.from, win.to), oldest first: an era starting, or ending with none of its kind starting that
 // day (a battery replaced is one change, not two); a tariff starting (never a zero-length one); and, offered but not
-// ticked (`on` false), a price change inside a tariff and a meter change. What was in place at win.from is none.
+// ticked (`on` false), a tariff renewed under the same name, a price change inside a tariff and a meter change. What was in place at win.from is none.
 // [{key, date, type: 'start'|'end'|'tariff'|'price', icon, name, note, on}]. Pure.
 function barCmpChanges(win, eras, tariffs, today) {
   var out = [];
@@ -5891,8 +5891,9 @@ function barCmpChanges(win, eras, tariffs, today) {
     }).sort(function(a, b) { return a.from < b.from ? -1 : a.from > b.from ? 1 : 0; });
     list.forEach(function(a, i) {
       if (inside(a.from)) {
+        var again = !!i && list[i - 1].name === a.name;      // a renewal: the next agreement on the same tariff
         out.push({key: (exp ? 'x:' : 'i:') + a.from, date: a.from, type: 'tariff', icon: exp ? '↑' : '↓', name: a.name,
-                  note: (exp ? 'export' : 'import') + ' tariff' + (i ? ', after ' + list[i - 1].name : ''), on: true});
+                  note: (exp ? 'export' : 'import') + ' tariff' + (again ? ', renewed' : i ? ', after ' + list[i - 1].name : ''), on: !again});
       }
       if (barTariffPricesMove(a)) return;              // Agile, Tracker: a change a half-hour or a day
       barTariffChangeDays(a, today).filter(inside).forEach(function(d) {
@@ -6182,7 +6183,7 @@ function barCmpStrip(m) {
       '<span style="display:flex;flex-wrap:wrap;align-content:flex-start;height:14px;line-height:14px;overflow:hidden;font-size:11px;">' +
       '<span style="width:1px;height:14px;"></span><span style="white-space:nowrap;">' + barCmpDates(c) + '</span></span></button>';
   }).join('') + '</div><span>' + (n > 1 ? 'Each line is a chapter folded onto one year: a dot is its average ' + barCmpPer(barCmpMeasureNow().id) +
-    ' that month, over every year it holds the whole month. ○ it holds only part of one. ' +
+    ' that month, over every year it holds the whole month. ○ it holds only part of one, so no line joins it. ' +
     'Click a chapter to show or hide its line. A gap between two lines is prices, weather and habits too, not the change alone.' : '') + '</span>';
 }
 // Each line's number at its last point, so a line is never known by its shade alone; nudged apart where two meet
@@ -6239,7 +6240,9 @@ function barCmpChart(m, id) {
     var col = barCmpColor(c.n - 1, n, dark).line, w = c.n === n ? 3 : 2;
     return {label: c.name, cmp: c.n, cmpLine: col, cmpWidth: w, cmpFaint: col.replace('hsl(', 'hsla(').replace(')', ', 0.35)'),
             data: c.months.map(function(o, i) { return {x: i, y: o.v == null ? null : Math.round(o.v * 1000) / 1000, o: o, c: c}; }),
-            borderColor: col, backgroundColor: col, borderWidth: w, spanGaps: false, pointRadius: 3.5, pointHoverRadius: 6,
+            borderColor: col, backgroundColor: col, borderWidth: w, spanGaps: false, pointRadius: 3.5,
+            // a part month is a dot alone: a week of one must not read as the line's next step
+            segment: {borderColor: function(s) { return s.p0.raw.o.whole && s.p1.raw.o.whole ? undefined : 'transparent'; }}, pointHoverRadius: 6,
             pointBorderWidth: 2, pointBorderColor: col,
             pointBackgroundColor: function(x) { var o = x.raw && x.raw.o; return o && !o.whole ? th.tooltipBg : col; }};
   });
