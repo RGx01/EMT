@@ -320,18 +320,26 @@ class ALineAYear(unittest.TestCase):
 @unittest.skipUnless(shutil.which("node"), "node not available")
 class TheColours(unittest.TestCase):
 
-    def _light(self, n, dark):
-        got = _run("[%s].map(function(i) { return barCmpColor(i, %d, %s).line; })" % (",".join(map(str, range(n))), n, dark))
-        self.assertTrue(all(c.startswith("hsl(212,") for c in got))          # one hue
-        return [int(re.search(r"(\d+)%\)$", c).group(1)) for c in got]
+    def _lines(self, n, dark):
+        return _run("[%s].map(function(i) { return barCmpColor(i, %d, %s); })" % (",".join(map(str, range(n))), n, dark))
 
-    def test_pale_to_strong_in_either_theme(self):
-        self.assertEqual(self._light(4, "false"), sorted(self._light(4, "false"), reverse=True))
-        self.assertEqual(self._light(4, "true"), sorted(self._light(4, "true")))
-        self.assertEqual(len(set(self._light(5, "true"))), 5)
+    def test_a_hue_each_up_to_eight(self):
+        for dark in ("true", "false"):
+            for n in (1, 5, 8):
+                self.assertEqual(len({c["line"] for c in self._lines(n, dark)}), n)
 
-    def test_past_five_the_steps_go_to_the_newest(self):
-        self.assertEqual(self._light(8, "true")[3:], self._light(5, "true"))
+    def test_past_eight_the_newest_have_them_and_the_older_are_grey(self):
+        eight, ten = [c["line"] for c in self._lines(8, "true")], [c["line"] for c in self._lines(10, "true")]
+        self.assertEqual(ten, ["#8a8f98"] * 2 + eight)
+
+    def test_the_name_reads_on_its_colour(self):
+        def lum(h):
+            v = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            return sum(w * (x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4) for w, x in zip((0.2126, 0.7152, 0.0722), v))
+        for dark in ("true", "false"):
+            for c in self._lines(9, dark):
+                a, b = sorted((lum(c["line"]), lum(c["ink"])))
+                self.assertGreaterEqual((b + 0.05) / (a + 0.05), 4.5, c)
 
 
 class ThePage(unittest.TestCase):
@@ -356,7 +364,7 @@ class ThePage(unittest.TestCase):
             self.assertIn("_eraEsc(c.name)", _js_fn(CHARTS, f))
 
     def test_the_pdfs_table_is_read_light_as_its_chart_is(self):
-        # the shades run the other way in the dark: read after, chapter 1's dot was the strip's chapter 6's
+        # a chapter's colour differs in the dark: read after, the rows' dots were not their lines'
         f = _js_fn(CHARTS, "_doPdfExport")
         self.assertLess(f.index("barPdfLight = true"), f.index("tblHtml = tblEl.outerHTML"))
         self.assertLess(f.index("tblHtml = tblEl.outerHTML"), f.index("barPdfLight = false"))

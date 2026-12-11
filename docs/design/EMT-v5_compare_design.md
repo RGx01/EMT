@@ -92,11 +92,13 @@ difference, *Years* what each month cost:
 
 ## 5. Colour and legend
 
-- **One hue, pale for the oldest to strong for the newest**, in the light and the dark theme. Tariff or device
-  colours would clash: a chapter is a mix of both. The order is what the reader needs, and a ramp shows it.
+- **A hue a chapter, eight in a fixed order** (the user, 11 Dec 2026), stepped for each theme, neighbours apart for
+  colour-blind readers too. First built as one blue, pale for the oldest to strong for the newest: the order showed,
+  but past two or three the lines could not be told apart, and the numbers and the strip give the order anyway. Past
+  eight chapters the older are grey; a hue is never used twice.
 - **Never colour alone**: each line is numbered at its end, as the legend is, and the newest is drawn thicker.
 - **The legend is the parent as a strip above the chart**, cut into its chapters at their true widths, in their
-  shades, each with its number, its name and, where they fit, its dates. Hover one and its line stands out; click it to hide or show its line.
+  colours, each with its number, its name and, where they fit, its dates. Hover one and its line stands out; click it to hide or show its line.
   Hiding does not recolour the others. A chapter too narrow for its name shows its number alone.
 - **Five lines at most**: the newest five are drawn, and the rest stay in the strip, unfilled, to click on.
 
