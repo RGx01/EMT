@@ -5,6 +5,15 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **An expanded Overview card keeps up.** Opened large, a card kept the readings it had when you opened it:
+  a battery's level and gauges, the meter, the car, the heat pump, Carbon Intensity, the Agile cards'
+  prices and Smart Charging's list. They now update as the card does.
+- **A hidden Overview card stays hidden.** An Overview left open on another phone or computer, from before
+  you hid a card, brought it back the next time a card was hidden or shown there. Each change now touches
+  only its own card, and the Overview checks which cards are hidden when you return to it.
+
 ## [2026.12.7] — 2026-12-10
 
 - **Your Octopus credits on the bill.** Under the Total Bill, the Billing tab's bill card now lists the

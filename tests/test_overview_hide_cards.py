@@ -82,6 +82,45 @@ class TheSetting(unittest.TestCase):
         self.store.saved = {"overview_hidden": "mix"}
         self.assertEqual(self.client.get("/api/settings").get_json()["overview_hidden"], [])
 
+    # ── one card at a time (11 Dec 2026, the user: "where a card had been previously hidden it seems to reappear") ──
+
+    def _card(self, key, hidden):
+        return self.client.post("/api/settings", data=json.dumps({"overview_card": {"key": key, "hidden": hidden}}),
+                                content_type="application/json")
+
+    def test_hiding_one_card_keeps_those_hidden_elsewhere(self):
+        self.store.saved = {"overview_hidden": ["device-solar_1"], "ev_efficiency": 4.0}
+        self.assertEqual(self._card("mix", True).get_json(),
+                         {"ok": True, "overview_hidden": ["device-solar_1", "mix"]})
+        self.assertEqual(self._card("mix", False).get_json()["overview_hidden"], ["device-solar_1"])
+        self.assertEqual(self.store.saved, {"overview_hidden": ["device-solar_1"], "ev_efficiency": 4.0})
+
+    def test_hiding_a_hidden_card_lists_it_once(self):
+        self._card("mix", True)
+        self.assertEqual(self._card("mix", True).get_json()["overview_hidden"], ["mix"])
+
+    def test_a_malformed_card_is_refused(self):
+        for bad in ("mix", {"key": "mix"}, {"key": "a b", "hidden": True}, {"key": "mix", "hidden": "yes"}, {"key": 1, "hidden": True}):
+            with self.subTest(bad=bad):
+                r = self.client.post("/api/settings", data=json.dumps({"overview_card": bad}), content_type="application/json")
+                self.assertEqual(r.status_code, 400)
+                self.assertEqual(self.store.saved, {})
+
+    def test_the_list_has_its_limit_one_card_at_a_time_too(self):
+        self.store.saved = {"overview_hidden": ["k%d" % i for i in range(64)]}
+        self.assertEqual(self._card("one-more", True).status_code, 400)
+        self.assertEqual(len(self.store.saved["overview_hidden"]), 64)
+        self.assertEqual(self._card("k3", False).status_code, 200)
+
+    def test_two_saves_at_once_both_hold(self):
+        # another save lands between this one arriving and its turn on the engine thread
+        def late(f):
+            self.store.saved = dict(self.store.saved, overview_hidden=["device-solar_1"])
+            return f(self.store)
+        with mock.patch.object(self.srv, "_engine_write", side_effect=late):
+            self.client.post("/api/settings", data=json.dumps({"overview_rows": ["costs"]}), content_type="application/json")
+        self.assertEqual(self.store.saved, {"overview_rows": ["costs"], "overview_hidden": ["device-solar_1"]})
+
     def test_GUARD_the_agile_flags_still_save(self):
         self.client.post("/api/settings", data=json.dumps({"agile_hide_export": True}), content_type="application/json")
         self.assertTrue(self.store.saved["agile_hide_export"])
@@ -157,6 +196,17 @@ class ThePage(unittest.TestCase):
         self.assertIn("_ovLayoutNow();", PAGE[i:PAGE.index("\n}\n", i)])
         i = PAGE.index("function _agileApply(")
         self.assertIn("if (typeof _ovLayoutNow === 'function') _ovLayoutNow();", PAGE[i:PAGE.index("\n}\n", i)])
+
+    def test_the_page_sends_one_card_never_its_list(self):
+        i = PAGE.index("function _ovSet(")
+        body = PAGE[i:PAGE.index("\n}\n", i)]
+        self.assertIn("{overview_card: {key: key, hidden: hide}}", body)
+        self.assertNotIn("overview_hidden: next", body)
+
+    def test_the_page_asks_again_when_looked_at_or_drawn_without_the_list(self):
+        self.assertIn("document.addEventListener('visibilitychange', function(){ if (!document.hidden) _ovSync(); });", PAGE)
+        self.assertIn("if (!_ovHiddenRead) _ovSync();", PAGE)
+        self.assertIn("if (!_ovHiddenRead) setTimeout(_ovSync, 5000);", PAGE)
 
     def test_GUARD_an_expanded_card_leaves_the_button_out(self):
         # `_expandCard` clones the card's children but skips `.expand-btn`
