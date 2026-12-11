@@ -36,7 +36,7 @@ def _js_fn(src, name):
 
 FNS = ["barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly",
        "barTariffPricesMove", "barTariffPricesAt", "barTariffMoves", "barTariffMoveText", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal",
-       "barCmpSum", "barCmpMonths", "barCmpShared", "barCmpMonthNames", "barCmpCut", "barCmpModel", "barCmpColor"]
+       "barCmpSum", "barCmpMonths", "barCmpShared", "barCmpMonthNames", "barCmpCut", "barCmpYears", "barCmpStarts", "barCmpHolding", "barTrfLastDay", "barTrfIso", "barCmpModel", "barCmpColor"]
 
 
 def _prelude():
@@ -44,7 +44,7 @@ def _prelude():
     return (kinds[:kinds.index("};") + 2] +
             "var BAR_ACC_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];"
             "var BAR_TARIFF_MOVING_DAYS = 7; var BAR_TRF_MIN_KWH = 0.5;" +
-            "".join(re.findall(r"^var BAR_CMP_\w+ = \d+;", CHARTS, re.M)))
+            "".join(re.findall(r"^var BAR_CMP_\w+ = [^;]+;", CHARTS, re.M)))
 
 
 ERAS = [{"id": "s", "kind": "solar", "label": "Solar", "start": "2024-01-01"},
@@ -79,7 +79,7 @@ def _run(expr, rows=None, eras=None, tariffs=None):
     data = (_rows() if rows is None else rows, ERAS if eras is None else eras, TARIFFS if tariffs is None else tariffs, WIN)
     src = "\n".join([_prelude()] + [_js_fn(CHARTS, f) for f in FNS] + [
         "var rows = %s, eras = %s, tariffs = %s, win = %s;" % tuple(json.dumps(x) for x in data),
-        "function M(ticks, id) { return barCmpModel(win, rows, eras, tariffs, ticks || {}, id || 'net', '2026-01-01'); }",
+        "function M(ticks, id, by) { return barCmpModel(win, rows, eras, tariffs, ticks || {}, id || 'net', '2026-01-01', by); }",
         "console.log(JSON.stringify(%s));" % expr])
     with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
         f.write(src)
@@ -188,6 +188,10 @@ class ChaptersAsSpans(unittest.TestCase):
                        ticks={"own:s": {"e:b2": False}})
         self.assertEqual(got, ["2025-03-01", "2025-07-10"])
 
+    def test_a_year_opened_is_called_by_it(self):
+        for span, label in (("ch:2025-01-01:now", "2025"), ("ch:2024-01-01:2025-01-01", "2024"), ("ch:2025-03-05:2025-07-09", "Chapter")):
+            self.assertEqual(self._js("barSpanCurrent().label", span=span), label)
+
     def test_one_outside_the_data_is_not_shown(self):
         self.assertEqual(self._js("barSpanCurrent().id", span="ch:2019-01-01:2020-01-01"), self._js("barSpans()[0].id"))
 
@@ -234,8 +238,17 @@ class TheMonths(unittest.TestCase):
         self.assertEqual(both, [list(range(2, 12)), 2.4, 1.4])               # the second holds March to December
 
     def test_a_month_either_holds_only_part_of_does_not_count(self):
-        self.assertIsNone(_run("barCmpShared([{v: 1, whole: false}], [{v: 1, whole: true}])"))
-        self.assertEqual(_run("barCmpShared([{v: 1, whole: true}], [{v: 1, whole: true}])")["months"], [0])
+        self.assertIsNone(_run("barCmpShared([{v: 1, num: 30, den: 30, n: 30, of: 30, whole: false}], [{v: 1, num: 30, den: 30, n: 30, of: 30, whole: true}])"))
+        self.assertEqual(_run("barCmpShared([{v: 1, num: 30, den: 30, n: 30, of: 30, whole: true}], [{v: 1, num: 30, den: 30, n: 30, of: 30, whole: true}])")["months"], [0])
+
+    def test_a_price_a_kwh_over_several_months_is_pounds_over_kwh_too(self):
+        # January and March, 31 days each: £30 for 300 kWh (10p) and £30 for 30 (100p). £60 over 330 kWh, not the 55p between
+        a = ("[{v: 10, num: 3000, den: 300, n: 31, of: 31, whole: true}, {v: null},"
+             " {v: 100, num: 3000, den: 30, n: 31, of: 31, whole: true}]")
+        self.assertAlmostEqual(_run("barCmpShared(%s, %s).a" % (a, a)), 6000 / 330, places=6)
+        # a month held twice counts once: two Januaries are the same
+        b = a.replace("num: 3000, den: 300, n: 31,", "num: 6000, den: 600, n: 62,")
+        self.assertAlmostEqual(_run("barCmpShared(%s, %s).b" % (a, b)), 6000 / 330, places=6)
 
     def _march(self, upto):
         # March 2024 whole at £2.40 a day, March 2025 at £1.40 up to a day of it
@@ -262,20 +275,71 @@ class TheMonths(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "node not available")
+class ALineAYear(unittest.TestCase):
+    """11 Dec 2026, the user, of Tariffs' Month: what each month cost, year on year, and no month averaged with another."""
+
+    def test_each_month_is_its_own_years_alone(self):
+        got = _run("M({}, 'net', 'years').lines.map(function(c) { return [c.name, c.from, c.to, c.days,"
+                   " c.months.map(function(o) { return +o.v.toFixed(4); })]; })")
+        self.assertEqual(got, [["2024", "2024-01-01", "2025-01-01", 366, [2.4] * 12],
+                               ["2025", "2025-01-01", "2026-01-01", 365, [2.4] * 2 + [1.4] * 10]])
+        self.assertTrue(_run("M({}, 'net', 'years').lines.every(function(c) {"
+                             " return c.months.every(function(o) { return o.years.length === 1; }); })"))
+
+    def test_the_chapters_are_still_there_and_the_ticks_do_not_move_a_figure(self):
+        self.assertEqual(_run("M({}, 'net', 'years')" + CH), _run("M()" + CH))
+        one = "M(%s, 'pk', 'years').lines.map(function(c) { return c.months.map(function(o) { return o.v; }); })"
+        self.assertEqual(_run(one % "{}"), _run(one % "{'e:b1': false, 'e:b2': false}"))
+
+    def test_it_is_the_tariffs_views_month_to_the_penny(self):
+        # net a kWh imported: both the month's £ over its kWh
+        got = _run("M({}, 'pk', 'years').lines[0].months[5].v")
+        self.assertAlmostEqual(got, 30 * 2.4 * 100 / 225, places=6)
+
+    def test_a_span_starting_inside_a_year_has_its_part_of_it(self):
+        got = _run("barCmpYears({from: '2024-07-14', to: '2025-03-10'}, rows).map(function(c) { return [c.name, c.from, c.to]; })")
+        self.assertEqual(got, [["2024", "2024-07-14", "2025-01-01"], ["2025", "2025-01-01", "2025-03-10"]])
+
+    def test_against_the_year_before(self):
+        vs = _run("M({}, 'net', 'years').lines[1].vs")
+        self.assertEqual(vs["months"], list(range(12)))
+        self.assertAlmostEqual(vs["a"], 2.4, places=6)
+        # each month at its length: the year's own figure, a leap year's too
+        for id in ("net", "pk"):
+            got = _run("(function(l) { return [l[1].vs.a, l[0].all.v, l[1].vs.b, l[1].all.v]; })(M({}, '%s', 'years').lines)" % id)
+            self.assertAlmostEqual(got[0], got[1], places=6)
+            self.assertAlmostEqual(got[2], got[3], places=6)
+
+    def test_where_each_chapter_starts_and_what_a_month_holds(self):
+        f = "barCmp%s(M().chapters, %d, %d).map(function(c) { return c.n; })"
+        self.assertEqual([_run(f % ("Starts", 2025, m)) for m in (2, 3, 7)], [[], [3], [4]])
+        self.assertEqual(_run(f % ("Starts", 2024, 1)), [])                  # the first is how the span began
+        self.assertEqual([_run(f % ("Holding", 2025, m)) for m in (2, 3, 7, 8)], [[2], [3], [3, 4], [4]])
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
 class TheColours(unittest.TestCase):
 
-    def _light(self, n, dark):
-        got = _run("[%s].map(function(i) { return barCmpColor(i, %d, %s).line; })" % (",".join(map(str, range(n))), n, dark))
-        self.assertTrue(all(c.startswith("hsl(212,") for c in got))          # one hue
-        return [int(re.search(r"(\d+)%\)$", c).group(1)) for c in got]
+    def _lines(self, n, dark):
+        return _run("[%s].map(function(i) { return barCmpColor(i, %d, %s); })" % (",".join(map(str, range(n))), n, dark))
 
-    def test_pale_to_strong_in_either_theme(self):
-        self.assertEqual(self._light(4, "false"), sorted(self._light(4, "false"), reverse=True))
-        self.assertEqual(self._light(4, "true"), sorted(self._light(4, "true")))
-        self.assertEqual(len(set(self._light(5, "true"))), 5)
+    def test_a_hue_each_up_to_eight(self):
+        for dark in ("true", "false"):
+            for n in (1, 5, 8):
+                self.assertEqual(len({c["line"] for c in self._lines(n, dark)}), n)
 
-    def test_past_five_the_steps_go_to_the_newest(self):
-        self.assertEqual(self._light(8, "true")[3:], self._light(5, "true"))
+    def test_past_eight_the_newest_have_them_and_the_older_are_grey(self):
+        eight, ten = [c["line"] for c in self._lines(8, "true")], [c["line"] for c in self._lines(10, "true")]
+        self.assertEqual(ten, ["#8a8f98"] * 2 + eight)
+
+    def test_the_name_reads_on_its_colour(self):
+        def lum(h):
+            v = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            return sum(w * (x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4) for w, x in zip((0.2126, 0.7152, 0.0722), v))
+        for dark in ("true", "false"):
+            for c in self._lines(9, dark):
+                a, b = sorted((lum(c["line"]), lum(c["ink"])))
+                self.assertGreaterEqual((b + 0.05) / (a + 0.05), 4.5, c)
 
 
 class ThePage(unittest.TestCase):
@@ -291,7 +355,7 @@ class ThePage(unittest.TestCase):
             self.assertIn("barCmp())", _js_fn(CHARTS, f))
 
     def test_the_choices_are_remembered(self):
-        for k in ("cmpMeasure", "cmpAll", "cmpTicks", "cmpOf"):
+        for k in ("cmpMeasure", "cmpAll", "cmpTicks", "cmpOf", "cmpBy"):
             self.assertIn(k + ":", _js_fn(CHARTS, "barSaveState"))
             self.assertIn("st." + k, _js_fn(CHARTS, "barLoadState"))
 
@@ -300,13 +364,19 @@ class ThePage(unittest.TestCase):
             self.assertIn("_eraEsc(c.name)", _js_fn(CHARTS, f))
 
     def test_the_pdfs_table_is_read_light_as_its_chart_is(self):
-        # the shades run the other way in the dark: read after, chapter 1's dot was the strip's chapter 6's
+        # a chapter's colour differs in the dark: read after, the rows' dots were not their lines'
         f = _js_fn(CHARTS, "_doPdfExport")
         self.assertLess(f.index("barPdfLight = true"), f.index("tblHtml = tblEl.outerHTML"))
         self.assertLess(f.index("tblHtml = tblEl.outerHTML"), f.index("barPdfLight = false"))
 
-    def test_no_line_joins_a_part_month(self):
-        self.assertIn("s.p0.raw.o.whole && s.p1.raw.o.whole ? undefined : 'transparent'", _js_fn(CHARTS, "barCmpChart"))
+    def test_chapters_or_years_is_a_switch_on_the_page(self):
+        self.assertIn('data-v="years">Years</button>', CHARTS)
+        self.assertIn("barCmpBy);", _js_fn(CHARTS, "barCmpRender"))
+        self.assertIn("add('A line for'", _js_fn(CHARTS, "barPdfSettings"))
+
+    def test_a_part_month_is_joined_by_dots(self):
+        self.assertIn("borderDash: function(s) { return s.p0.raw.o.whole && s.p1.raw.o.whole ? undefined : [2, 4]; }",
+                      _js_fn(CHARTS, "barCmpChart"))
 
     def test_the_page_says_years_are_folded_and_what_a_tick_does(self):
         self.assertIn("folded onto one year", _js_fn(CHARTS, "barCmpStrip"))
@@ -316,7 +386,7 @@ class ThePage(unittest.TestCase):
         self.assertIn("left out", _js_fn(CHARTS, "barCmpChart"))
 
     def test_a_line_is_never_known_by_its_shade_alone(self):
-        self.assertIn("plugins: [barCmpEnds]", _js_fn(CHARTS, "barCmpChart"))
+        self.assertIn("plugins: yr ? [barCmpEnds, barCmpStartMarks] : [barCmpEnds]", _js_fn(CHARTS, "barCmpChart"))
         self.assertIn("<b>' + c.n + '</b>", _js_fn(CHARTS, "barCmpStrip"))
 
 
