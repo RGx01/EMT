@@ -115,6 +115,9 @@ All of history on one time axis — a day axis, so the lanes and the bars line u
 
 ## 4. Month, the years over one another
 
+*Removed, 11 Dec 2026 (the user): Compare's Years draws the same lines, for any span and measure, with every change at
+home marked and not the tariffs' alone (`EMT-v5_compare_design.md` §4). Date is the view; its switch went too.*
+
 The order on the view, *Date* | *Month*, as the bars name theirs:
 
 - **January to December across the bottom, one line per year**, each month's net in the measure shown — the year

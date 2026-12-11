@@ -150,17 +150,15 @@ class BeforeTheData(unittest.TestCase):
             "var m = barTrfModel(%s, %s, '2026-01-10');" % (json.dumps(tariffs), json.dumps(ROWS)),
             "var o = m.rows.import[0].fig;",
             "console.log(JSON.stringify({from: m.from, first: m.first, days: o.days, cal: o.calDays,"
-            " seg0: [m.segs[0].from, m.segs[0].to, m.segs[0].perDay], months: m.months.length}));"])
+            " seg0: [m.segs[0].from, m.segs[0].to, m.segs[0].perDay]}));"])
         self.assertEqual((out["from"], out["first"]), ("2025-06-01", "2026-01-01"))
         self.assertEqual((out["days"], out["cal"]), (0, 0))  # the table says "before the data"
         self.assertEqual(out["seg0"], ["2025-06-01", "2025-07-01", None])  # no bar where no day is held
-        self.assertEqual(out["months"], 1)                   # Month: only months with days
 
 
 @unittest.skipUnless(shutil.which("node"), "node not available")
 class ByMonth(unittest.TestCase):
-    """Design §3–§4 (revised 10 Dec 2026): a bar a month, split where a tariff changed; the months for the
-    Month order. 25 Jan – 5 Feb 2026, £1 import, £0.40 export, £0.50 standing a day; A to 28 Jan, B on."""
+    """Design §3–§4 (revised 10 Dec 2026): a bar a month, split where a tariff changed. 25 Jan – 5 Feb 2026, £1 import, £0.40 export, £0.50 standing a day; A to 28 Jan, B on."""
 
     ROWS2 = [{"year": 2026, "month": mo, "day": d, "imp_kwh": 4.0, "imp_cost": 1.0, "exp_kwh": 2.0,
               "exp_cost": 0.4, "standing": 0.5}
@@ -174,20 +172,11 @@ class ByMonth(unittest.TestCase):
             "var m = barTrfModel(%s, %s, '2026-02-05');" % (json.dumps(cls.T2), json.dumps(cls.ROWS2)),
             "console.log(JSON.stringify({",
             " segs: m.segs.filter(function (s) { return s.days; }).map(function (s) { return [s.from, s.to, s.days]; }),",
-            " months: m.months.map(function (o) { return [o.y, o.mo, o.days, +o.net.toFixed(4), o.imp, o.started]; }),",
-            " net: +m.total.net.toFixed(4)}));"])
+            "}));"])
 
     def test_a_month_is_split_where_a_tariff_changed(self):
         self.assertEqual(self.m["segs"], [["2026-01-25", "2026-01-28", 3], ["2026-01-28", "2026-02-01", 4],
                                           ["2026-02-01", "2026-02-06", 5]])
-
-    def test_the_months_sum_to_the_total(self):
-        mo = self.m["months"]
-        self.assertEqual([o[:3] for o in mo], [[2026, 1, 7], [2026, 2, 5]])
-        self.assertAlmostEqual(sum(o[3] for o in mo), self.m["net"], places=6)
-        self.assertEqual(mo[0][4], ["A", "B"])               # a switch inside January: both tariffs
-        self.assertEqual(mo[0][5], ["B"])                    # B started in January: its ring
-        self.assertEqual(mo[1][5], [])
 
 
 @unittest.skipUnless(shutil.which("node"), "node not available")
@@ -254,16 +243,13 @@ class TheView(unittest.TestCase):
         self.assertIn("'devices','brackets','flow','running','tariffs'", CHARTS)
         self.assertIn("if (barTrf()) { barTrfRender(); return; }", _js_fn(CHARTS, "barRender"))
 
-    def test_date_and_month_as_the_bars_order_them(self):
-        """10 Dec 2026, the user: the order reads Date | Month, as the bars' own."""
-        self.assertIn("barSetTrfMode('date',this)\" data-v=\"date\">Date</button>", CHARTS)
-        self.assertIn("barSetTrfMode('month',this)\" data-v=\"month\">Month</button>", CHARTS)
-        self.assertNotIn("Same months</button>", CHARTS)
+    def test_month_is_compares(self):
+        """11 Dec 2026, the user: the years over January to December are Compare's Years."""
+        for gone in ("bar-trf-mode", "barSetTrfMode", "barTrfRenderMonths"):
+            self.assertNotIn(gone, CHARTS)
 
     def test_the_choices_are_remembered(self):
-        for k in ("trfMode:     barTrfMode,", "trfMetric:   barTrfMetric,"):
-            self.assertIn(k, CHARTS)
-        self.assertIn("if (st.trfMode === 'date' || st.trfMode === 'month') barTrfMode = st.trfMode;", CHARTS)
+        self.assertIn("trfMetric:   barTrfMetric,", CHARTS)
         self.assertIn("if (st.trfMetric === 'day' || st.trfMetric === 'kwh') barTrfMetric = st.trfMetric;", CHARTS)
 
     def test_the_eras_are_asked_for_on_this_view(self):
@@ -281,15 +267,15 @@ class TheView(unittest.TestCase):
         self.assertNotIn("'bar-period-seg'", _js_fn(CHARTS, "barTrfSyncUI"))
         self.assertNotIn("bar-trf-era", CHARTS)
 
-    def test_the_zoom_is_offered_by_date(self):
-        self.assertIn("barTrf() ? barTrfMode === 'date' && barZoomN >= 3", _js_fn(CHARTS, "barZoomSync"))
+    def test_the_zoom_is_offered(self):
+        self.assertIn("barTrf() ? barZoomN >= 3", _js_fn(CHARTS, "barZoomSync"))
 
     def test_eras_marked_by_date(self):
         """The bars' era markers, on this view's day axis, where the Eras box is ticked."""
         f = _js_fn(CHARTS, "barTrfRenderAlong")
         self.assertIn("plugins.push(barErasPlugin([{from: m.from, to: m.end}], null,", f)
         self.assertIn("var X = xOf || barTariffX;", _js_fn(CHARTS, "barEraMarks"))
-        self.assertIn("vis('bar-eras-wrap', barTrfMode === 'date'", _js_fn(CHARTS, "barTrfSyncUI"))
+        self.assertIn("vis('bar-eras-wrap', !!(barEras", _js_fn(CHARTS, "barTrfSyncUI"))
 
     def test_a_grid_line_each_month(self):
         f = _js_fn(CHARTS, "barTrfRenderAlong")

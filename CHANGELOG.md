@@ -17,7 +17,8 @@ internal name for everything before the first public release and never appears i
   Flow or another view; the chapters you last compared are in Span's list there.
 - **Compare by year.** Switch Compare to **Years** for a line for each calendar year, every month its own figure
   and nothing averaged: in Net p/kWh, what a kWh really cost you this October against last. A number on a line
-  is where a chapter starts.
+  is where a chapter starts. It takes the place of the Tariffs view's **Month**: for the same lines, choose
+  Everything held.
 - **What a tariff's price change was.** Each price change in the Tariffs view's table now lists the prices that
   moved, before and after with the difference — "peak 25.40p → 27.77p (+2.37p)" — VAT included. Hovering a
   tariff says the same, as does Compare's list of changes.
