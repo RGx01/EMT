@@ -7,6 +7,11 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **Compare, a new Usage Stats view.** Pick an era, a tariff, or everything EMT holds, and it's broken into
+  chapters wherever your home or a tariff changed: solar, then solar with a battery, then those with a new
+  export tariff. Each chapter is a line over January to December of what a day averaged, so you can set one
+  June against another — in net cost, import, export, p/kWh, CO₂, solar yield or one device. You choose which
+  changes count, and the table sets each chapter against the one before over the months both had.
 - **An expanded Overview card keeps up.** Opened large, a card kept the readings it had when you opened it:
   a battery's level and gauges, the meter, the car, the heat pump, Carbon Intensity, the Agile cards'
   prices and Smart Charging's list. They now update as the card does.

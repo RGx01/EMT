@@ -1,0 +1,231 @@
+"""
+Compare (docs/design/EMT-v5_compare_design.md, 11 Dec 2026, the user): a span cut into chapters where the home or a
+tariff changed inside it, each a line over January to December of what a day averaged.
+
+The model under node, on two years of days, 2024 and 2025: solar from 1 Jan 2024, a battery from 1 Jul 2024 replaced
+on 1 Mar 2025, an export tariff switch on 10 Jul 2025, and an import tariff with a price change inside it.
+
+Also driven by hand in a browser on a copy of a real database: 1,281 days in nine chapters, every day in one; the ticks,
+each measure, both themes, a phone's width, the PDF, and every other view after it.
+
+Discriminating: none of this exists on the parent.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from datetime import date, timedelta
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+with open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8") as _f:
+    CHARTS = _f.read()
+
+
+def _js_fn(src, name):
+    i = src.index("function %s(" % name)
+    depth, j = 0, src.index("{", i)
+    while True:
+        depth += {"{": 1, "}": -1}.get(src[j], 0)
+        if src[j] == "}" and depth == 0:
+            return src[i:j + 1]
+        j += 1
+
+
+FNS = ["barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly",
+       "barTariffPricesMove", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal",
+       "barCmpSum", "barCmpMonths", "barCmpShared", "barCmpMonthNames", "barCmpModel", "barCmpColor"]
+
+
+def _prelude():
+    kinds = CHARTS[CHARTS.index("var ERA_KINDS = {"):]
+    return (kinds[:kinds.index("};") + 2] +
+            "var BAR_ACC_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];"
+            "var BAR_TARIFF_MOVING_DAYS = 7; var BAR_TRF_MIN_KWH = 0.5;" +
+            "".join(re.findall(r"^var BAR_CMP_\w+ = \d+;", CHARTS, re.M)))
+
+
+ERAS = [{"id": "s", "kind": "solar", "label": "Solar", "start": "2024-01-01"},
+        {"id": "b1", "kind": "battery", "label": "Small", "start": "2024-07-01", "end": "2025-03-01"},
+        {"id": "b2", "kind": "battery", "label": "Big", "start": "2025-03-01"},
+        {"id": "m", "kind": "meter_change", "label": "New meter", "start": "2024-10-01"}]
+TARIFFS = [
+    {"direction": "import", "name": "Go", "from": "2023-06-01", "to": None,
+     "prices": [{"kind": "unit", "band": "day", "from": "2023-06-01", "to": "2024-04-01", "exc": 20},
+                {"kind": "unit", "band": "day", "from": "2024-04-01", "to": None, "exc": 25}]},
+    {"direction": "export", "name": "Blip", "from": "2025-07-09", "to": "2025-07-09", "prices": []},
+    {"direction": "export", "name": "Flat", "from": "2024-01-01", "to": "2025-07-10", "prices": []},
+    {"direction": "export", "name": "Agile", "from": "2025-07-10", "to": None, "prices": []}]
+WIN = {"id": "own:s", "from": "2024-01-01", "to": "2026-01-01", "label": "Solar"}
+
+
+def _rows():
+    out, d = [], date(2024, 1, 1)
+    while d < date(2026, 1, 1):
+        # £2 a day of import before the big battery, £1 after; the car charges on odd days from 1 Feb 2024
+        r = {"year": d.year, "month": d.month, "day": d.day, "imp_kwh": 10.0 if d.day % 2 else 5.0,
+             "imp_cost": 2.0 if d < date(2025, 3, 1) else 1.0, "exp_kwh": 1.0, "exp_cost": 0.1, "standing": 0.5,
+             "carbon_g_net": None if d < date(2024, 6, 1) else 1000.0, "meters": {"electricity_main": {}}}
+        if d >= date(2024, 2, 1) and d.day % 2:
+            r["meters"]["car"] = {"imp_kwh": 4.0, "imp_cost": 0.4}
+        out.append(r)
+        d += timedelta(days=1)
+    return out
+
+
+def _run(expr, rows=None, eras=None, tariffs=None):
+    data = (_rows() if rows is None else rows, ERAS if eras is None else eras, TARIFFS if tariffs is None else tariffs, WIN)
+    src = "\n".join([_prelude()] + [_js_fn(CHARTS, f) for f in FNS] + [
+        "var rows = %s, eras = %s, tariffs = %s, win = %s;" % tuple(json.dumps(x) for x in data),
+        "function M(ticks, id) { return barCmpModel(win, rows, eras, tariffs, ticks || {}, id || 'net', '2026-01-01'); }",
+        "console.log(JSON.stringify(%s));" % expr])
+    with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as f:
+        f.write(src)
+    try:
+        r = subprocess.run(["node", f.name], capture_output=True, text=True, timeout=60)
+    finally:
+        os.unlink(f.name)
+    if r.returncode:
+        raise AssertionError(r.stderr)
+    return json.loads(r.stdout)
+
+
+CH = ".chapters.map(function(c) { return [c.name, c.from, c.to, c.days]; })"
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class TheChapters(unittest.TestCase):
+
+    def test_cut_at_each_change_inside_the_span(self):
+        self.assertEqual(_run("M()" + CH), [
+            ["Solar", "2024-01-01", "2024-07-01", 182], ["+ 🔋 Small", "2024-07-01", "2025-03-01", 243],
+            ["+ 🔋 Big", "2025-03-01", "2025-07-10", 131], ["+ Agile", "2025-07-10", "2026-01-01", 175]])
+
+    def test_every_day_and_pound_is_in_exactly_one(self):
+        want = sum(r["imp_cost"] + 0.5 - 0.1 for r in _rows())
+        for ticks in ({}, {"e:m": True, "ip:2023-06-01@2024-04-01": True}, {"e:b1": False, "x:2025-07-10": False}):
+            got = _run("M(%s).chapters.map(function(c) { return [c.days, c.tot.net]; })" % json.dumps(ticks))
+            with self.subTest(ticks=ticks):
+                self.assertEqual(sum(g[0] for g in got), 731)
+                self.assertAlmostEqual(sum(g[1] for g in got), want, places=6)
+
+    def test_what_is_offered_and_what_is_ticked(self):
+        got = _run("M().changes.map(function(c) { return [c.key, c.type, c.ticked, c.note]; })")
+        self.assertEqual(got, [
+            ["ip:2023-06-01@2024-04-01", "price", False, "import"], ["e:b1", "start", True, ""],
+            ["e:m", "start", False, ""], ["e:b2", "start", True, "in place of Small"],
+            ["x:2025-07-10", "tariff", True, "export tariff, after Flat"]])     # no blip, no "Small ended", no solar
+
+    def test_unticking_merges_the_chapters_either_side(self):
+        self.assertEqual([c[1:3] for c in _run("M({'e:b2': false})" + CH)],
+                         [["2024-01-01", "2024-07-01"], ["2024-07-01", "2025-07-10"], ["2025-07-10", "2026-01-01"]])
+
+    def test_changes_a_few_days_apart_are_one_cut_at_the_last(self):
+        near = TARIFFS[:2] + [dict(TARIFFS[2], to="2025-03-12"), dict(TARIFFS[3], **{"from": "2025-03-12"})]
+        self.assertEqual(_run("M()" + CH, tariffs=near)[1:], [
+            ["+ 🔋 Small", "2024-07-01", "2025-03-12", 254], ["+ 🔋 Big, + Agile", "2025-03-12", "2026-01-01", 295]])
+        apart = near[:2] + [dict(near[2], to="2025-03-16"), dict(near[3], **{"from": "2025-03-16"})]      # 15 days
+        self.assertEqual(len(_run("M()" + CH, tariffs=apart)), 4)
+
+    def test_a_change_just_after_the_start_is_the_first_chapters(self):
+        eras = [ERAS[0], {"id": "c", "kind": "ev", "label": "Car", "start": "2024-01-10"}]
+        got = _run("M().chapters.slice(0, 1).map(function(c) { return [c.name, c.from, c.place]; })", eras=eras)
+        self.assertEqual(got, [["Solar", "2024-01-01", ["☀️ Solar", "🚗 Car", "↓ Go", "↑ Flat"]]])
+
+    def test_an_era_that_ended_cuts_too(self):
+        pump = {"id": "h", "kind": "heat_pump", "label": "Pump", "start": "2020-01-01", "end": "2024-09-01"}
+        got = _run("M()" + CH, eras=[ERAS[0], pump], tariffs=[])
+        self.assertEqual([c[0] for c in got], ["Solar", "− ♨️ Pump"])
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class TheMonths(unittest.TestCase):
+
+    def test_a_month_is_what_a_day_averaged(self):
+        got = _run("M().chapters.map(function(c) { return c.months.map(function(o) {"
+                   " return o.v === null ? null : +o.v.toFixed(4); }); })")
+        self.assertEqual(got[0], [2.4] * 6 + [None] * 6)                     # a month never held is a gap
+        self.assertEqual(got[2], [None, None] + [1.4] * 5 + [None] * 5)
+
+    def test_the_same_month_in_two_years_is_both_together(self):
+        got = _run("M({'e:b1': false, 'e:b2': false, 'x:2025-07-10': false}).chapters[0].months[2]")
+        self.assertEqual([[y["y"], y["n"], round(y["v"], 4)] for y in got["years"]], [[2024, 31, 2.4], [2025, 31, 1.4]])
+        self.assertAlmostEqual(got["v"], 1.9, places=6)
+
+    def test_part_of_a_month_is_marked(self):
+        got = _run("M().chapters.map(function(c) { return c.months[6].n ? c.months[6].whole : null; })")
+        self.assertEqual(got, [None, True, False, False])                    # July 2025 is split on the 10th
+
+    def test_a_price_a_kwh_is_pounds_over_kwh_not_an_average_of_days(self):
+        # June 2024: 15 days of 10 kWh and 15 of 5, at £2.40 net each
+        self.assertAlmostEqual(_run("M({}, 'pk').chapters[0].months[5].v"), 30 * 2.4 * 100 / 225, places=6)
+
+    def test_no_carbon_and_a_device_not_yet_there_are_gaps_not_noughts(self):
+        self.assertEqual(_run("M({}, 'co2').chapters[0].months.slice(3, 6).map(function(o) { return o.v; })"), [None, None, 1])
+        car = _run("M({}, 'dku:car').chapters[0].months.slice(0, 2).map(function(o) { return [o.v, o.n]; })")
+        self.assertEqual(car[0], [None, 0])
+        self.assertAlmostEqual(car[1][0], 15 * 4 / 29, places=6)             # days it did not charge are noughts
+        self.assertEqual(car[1][1], 29)
+
+    def test_against_the_one_before_over_the_months_both_hold(self):
+        vs = ".map(function(c) { return c.vs && [c.vs.months, +c.vs.a.toFixed(4), +c.vs.b.toFixed(4)]; })"
+        self.assertEqual(_run("M().chapters" + vs), [
+            None, [[0, 1], 2.4, 2.4], [[6], 2.4, 1.4], [[6], 1.4, 1.4]])     # July 2025: 9 days, then 22
+        both = _run("M({'e:b1': false, 'x:2025-07-10': false}).chapters" + vs)[1]
+        self.assertEqual(both, [list(range(2, 12)), 2.4, 1.4])               # the second holds March to December
+
+    def test_under_a_week_of_a_month_does_not_count(self):
+        self.assertIsNone(_run("barCmpShared([{v: 1, n: 6}], [{v: 1, n: 31}])"))
+        self.assertEqual(_run("barCmpShared([{v: 1, n: 7}], [{v: 1, n: 31}])")["months"], [0])
+
+    def test_the_months_named_in_runs(self):
+        self.assertEqual(_run("barCmpMonthNames([0, 1, 2, 5, 10, 11])"), "Jan–Mar, Jun, Nov–Dec")
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class TheColours(unittest.TestCase):
+
+    def _light(self, n, dark):
+        got = _run("[%s].map(function(i) { return barCmpColor(i, %d, %s).line; })" % (",".join(map(str, range(n))), n, dark))
+        self.assertTrue(all(c.startswith("hsl(212,") for c in got))          # one hue
+        return [int(re.search(r"(\d+)%\)$", c).group(1)) for c in got]
+
+    def test_pale_to_strong_in_either_theme(self):
+        self.assertEqual(self._light(4, "false"), sorted(self._light(4, "false"), reverse=True))
+        self.assertEqual(self._light(4, "true"), sorted(self._light(4, "true")))
+        self.assertEqual(len(set(self._light(5, "true"))), 5)
+
+    def test_past_five_the_steps_go_to_the_newest(self):
+        self.assertEqual(self._light(8, "true")[3:], self._light(5, "true"))
+
+
+class ThePage(unittest.TestCase):
+
+    def test_a_view_beside_the_others(self):
+        self.assertIn("barSetShow('compare',this)", CHARTS)
+        self.assertIn("'devices','brackets','flow','running','tariffs','compare'", CHARTS)
+        self.assertIn("if (barCmp()) { barCmpRender(); return; }", _js_fn(CHARTS, "barRender"))
+
+    def test_the_tariffs_and_eras_are_asked_for_and_drawn_when_they_land(self):
+        self.assertIn("barLoadTariffs(); barLoadEras();", _js_fn(CHARTS, "barCmpRender"))
+        for f in ("barLoadTariffs", "barLoadEras"):
+            self.assertIn("barCmp())", _js_fn(CHARTS, f))
+
+    def test_the_choices_are_remembered(self):
+        for k in ("cmpMeasure", "cmpAll", "cmpTicks"):
+            self.assertIn(k + ":", _js_fn(CHARTS, "barSaveState"))
+            self.assertIn("st." + k, _js_fn(CHARTS, "barLoadState"))
+
+    def test_names_the_user_wrote_are_escaped(self):
+        for f in ("barCmpCutsHtml", "barCmpStrip", "barCmpTable"):
+            self.assertIn("_eraEsc(c.name)", _js_fn(CHARTS, f))
+
+    def test_a_line_is_never_known_by_its_shade_alone(self):
+        self.assertIn("plugins: [barCmpEnds]", _js_fn(CHARTS, "barCmpChart"))
+        self.assertIn("<b>' + c.n + '</b>", _js_fn(CHARTS, "barCmpStrip"))
+
+
+if __name__ == "__main__":
+    unittest.main()
