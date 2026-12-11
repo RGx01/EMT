@@ -1,7 +1,7 @@
 # Compare: a span, broken into its chapters
 
-*Design — 11 Dec 2026, decided with the user that day, but for the sums of §7's second part, which wait on real
-data. Takes up the ROADMAP's* comparing eras.
+*Design — 11 Dec 2026, decided with the user that day; §7's second part decided the same evening on their data.
+Takes up the ROADMAP's* comparing eras.
 
 ## 1. Why
 
@@ -124,24 +124,61 @@ at if some are unticked.
 It is not the change's doing alone: prices, the weather and the household's habits moved too, and laying June over
 June takes out the season, not the year's weather. The view says so under the strip, in one line.
 
-**The second part: where the difference came from** (its sums proposed). Two chapters, over the months both hold,
-split into four that add up to the whole. For import, by calendar month and half-hour of the day, with Q the kWh a
-day, w each half-hour's share of it and r the price paid in it:
+**The second part: where the difference came from** (decided with the user, 11 Dec 2026, on their own data). Two
+chapters, or two years, over the whole months both hold, split into parts that add up to the difference in net cost.
+Each month counts once, at its length and its average day, as in "Against the one before".
+
+Import is split by **rate**, not by the clock: each half-hour's kWh was bought at the tariff's **cheap** rate or its
+**standard** rate. With Q the kWh, s a rate's share of them, r its price paid, and a bar the mean of the two chapters:
 
 | Part | Sum | Reads as |
 |---|---|---|
-| **Usage** | (Q₂ − Q₁) × the first's average price | you used more, or less |
-| **When** | Q₂ × Σ (w₂ − w₁) × r₁ | you used it in cheaper, or dearer, hours |
-| **Price** | Q₂ × Σ w₂ × (r₂ − r₁) | the same hours cost more, or less |
-| **Standing charge** | the difference a day | |
+| **Used more or less** | (Q₂ − Q₁) × p̄, p the average price paid | you took more from the grid, or less |
+| **Bought at the cheap rate** | Q̄ × Σ (s₂ − s₁) × r̄ | more, or less, of it was at the cheap rate |
+| **The rates changed** | Q̄ × Σ s̄ × (r₂ − r₁) | the same mix cost more, or less |
+| **Standing charge** | its difference | |
+| **Exported more or less** | −(E₂ − E₁) × ē, E the kWh exported and e their price | |
+| **The export rate changed** | −Ē × (e₂ − e₁) | |
 
-They add up to Q₂ × average price₂ − Q₁ × average price₁ exactly, and export is done the same way. To settle before
-it is built, on real data:
+- **The midpoint makes the order not matter.** Swapping the two gives the same parts with their signs turned. Pricing
+  usage at the first chapter's price instead, as first proposed, made the answer depend on which came first.
+- **The car's cheap daytime half-hours are the cheap rate** (the user, 11 Dec 2026). Intelligent's dispatches do not
+  change the tariff's prices; they are when the power was used. Split by the clock instead, as first proposed, a
+  dispatched afternoon read as a price cut and the shift to cheap power was lost: on the user's data the clock said
+  going solar made their timing worse, where by rate it was the largest saving of all.
+- **A rate a chapter never used** is priced from the tariff's published rate for that month, so the part is still
+  defined.
+- **Agile, or any import tariff with no cheap and standard rate, on either side:** the two rate parts are one, **The
+  price paid**. An export tariff has no such split, so export is two parts on any tariff.
+- **It cannot say why the grid use moved**: the car, the battery's charging, a cold winter. Splitting that part by
+  device is later, if wanted.
 
-- **A half-hour with no use in the first chapter has no price paid**, so r₁ has to come from the tariff.
-- **Intelligent's dispatches** make a daytime half-hour cheap because the car charged. Is that *When* or *Price*?
-- **It needs half-hours**, which the page does not hold: a new answer from the server, by month and half-hour of the
-  day, so its time on a Pi has to be measured.
+Tried on a copy of the user's own data, the parts added up to the difference to the penny, and swapping the chapters
+turned their signs. A made-up household shows the shape (the user's figures stay out of the repository):
+
+| | Before solar → Solar | Solar → + Battery |
+|---|---|---|
+| Net cost | £1,000 → £100 | £100 → £130 |
+| Used more from the grid | +£500 | +£60 |
+| Bought at the cheap rate | −£550 | +£5 |
+| The rates changed | −£150 | −£70 |
+| Standing charge | +£10 | −£10 |
+| Exported more | −£710 | −£95 |
+| The export rate changed | — | +£140 |
+| **Total** | **−£900** | **+£30** |
+
+The second column is why it is worth having: after the new battery the net cost rose £30, and a lower export rate
+cost £140 of it.
+
+**Where it is shown:** click a chapter's, or a year's, *Against the one before* for a small table of the parts, with
+a bar each for what added and what saved. Chapters and Years alike.
+
+**The data:** Rate brackets' answer (`/api/energy?fields=brackets&resolution=day`) already holds each day's import by
+2.5p of price, kWh and £ including VAT, from the meter's slices at their own rates, so a car's half-hours on IOG keep
+theirs. A bracket is cheap where its price is nearer the day's published cheap rate than its standard rate, from the
+tariffs the page holds. No new route, and nothing new asked of the Pi beyond the brackets Rate brackets already
+asks for. The prototype classed by each day's lowest and highest rate paid instead; the build is checked against it
+on the same data.
 
 It still would not say "this tariff would have been cheaper": that is re-pricing the same half-hours on another
 tariff, where a battery and a car that charged to suit the old one count against the new. Not this design.
@@ -149,7 +186,8 @@ tariff, where a battery and a car that charged to suit the old one count against
 ## 8. How it is built
 
 - **The data is on the page.** Usage Stats holds a row a day (`barData`: import, export, standing charge, CO₂, solar
-  yield, each device), the tariffs and the eras. The first two PRs need no new route and no supplier calls.
+  yield, each device), the tariffs and the eras; PR 3 adds Rate brackets' day answer, already a route. None of the
+  three needs a new route or a supplier call.
 - **Pure functions, tested in node**, as Tariffs' are: the changes inside a parent, the chapters from those ticked,
   a chapter's months, the shared-months comparison.
 - **Display only.** Eras and chapters never reach pricing, settlement or a bill.
@@ -158,7 +196,7 @@ tariff, where a battery and a car that charged to suit the old one count against
 |---|---|
 | 1 | The chapters, the Compare view with its strip, chart and table, its help |
 | 2 | Chapters in Span's picker, and opening one from Compare |
-| 3 | Where the difference came from (§7), once its three questions are answered |
+| 3 | Where the difference came from (§7): the parts, their table from *Against the one before*, help |
 
 Later, if wanted: Rate brackets as a 100% bar a chapter, to show import moving to cheaper hours.
 
