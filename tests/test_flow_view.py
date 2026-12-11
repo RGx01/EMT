@@ -330,11 +330,11 @@ class TheSpans(unittest.TestCase):
                   json.dumps(list(eras)), json.dumps(list(tariffs)), json.dumps(rows)) +
               "var barSpanRes = %s, barMonthOrder = %s, barPeriod = 'span', barSpanId = null;\n" % (
                   json.dumps(res), json.dumps(order)) +
-              "function barFlow() { return %s; }\n" % ("true" if flow else "false") +
+              "function barFlow() { return %s; }\nfunction barCmpSpans() { return []; }\n" % ("true" if flow else "false") +
               "function barAggRows(f) { return {imp_kwh: barData.filter(f).reduce(function (t, r) { return t + r.imp_kwh; }, 0)}; }\n" +
               "".join(_fn(n) for n in ("barAddDay", "barAddMonth", "barDayNo", "barFlowYmd", "erasGroups", "barEraLabel",
                                        "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly", "barAccDateLabel",
-                                       "barSpans", "barSpanCurrent", "barSpanResolution", "barSpanMonthFirst",
+                                       "barSpans", "barSpanList", "barSpanCurrent", "barSpanResolution", "barSpanMonthFirst",
                                        "barSpanOrder", "barGroupBreaks", "barSpanData")) + tail)
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
             fh.write(js)

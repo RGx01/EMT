@@ -36,7 +36,7 @@ def _js_fn(src, name):
 
 FNS = ["barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly",
        "barTariffPricesMove", "barTariffPricesAt", "barTariffMoves", "barTariffMoveText", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal",
-       "barCmpSum", "barCmpMonths", "barCmpShared", "barCmpMonthNames", "barCmpModel", "barCmpColor"]
+       "barCmpSum", "barCmpMonths", "barCmpShared", "barCmpMonthNames", "barCmpCut", "barCmpModel", "barCmpColor"]
 
 
 def _prelude():
@@ -147,6 +147,57 @@ class TheChapters(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "node not available")
+class ChaptersAsSpans(unittest.TestCase):
+    """Chapters in Span's picker, and the way back to Compare."""
+
+    def _js(self, expr, of="own:s", span=None, ticks=None, every=None):
+        more = ["erasGroups", "barEraLabel", "barAccDateLabel", "barSpans", "barSpanList", "barSpanCurrent", "barSpansPending",
+                "barCmpEverything", "barCmpParent", "barCmpSpanId", "barCmpSpans"]
+        src = "\n".join([_prelude()] + [_js_fn(CHARTS, f) for f in FNS + more] + [
+            "var barData = %s, barEras = %s, barTariffs = %s;" % tuple(json.dumps(x) for x in (_rows(), ERAS, TARIFFS)),
+            "var barCmpOf = %s, barSpanId = %s, barCmpTicks = %s, barCmpAll = %s;" % tuple(
+                json.dumps(x) for x in (of, span, ticks or {}, every)),
+            "function barTodayStr() { return '2025-12-31'; }",
+            "console.log(JSON.stringify(%s));" % expr])
+        r = subprocess.run(["node", "-"], input=src, capture_output=True, text=True, timeout=60)
+        if r.returncode:
+            raise AssertionError(r.stderr)
+        return json.loads(r.stdout)
+
+    LIST = "barSpanList().filter(function(o) { return /^ch:/.test(o.id); }).map(function(o) { return [o.id, o.group, o.label, o.to]; })"
+
+    def test_the_span_last_compared_lists_its_chapters_first_newest_first(self):
+        self.assertEqual(self._js(self.LIST), [
+            ["ch:2025-07-10:now", "Chapters of ☀️ Solar", "4  + Agile", "2026-01-01"],
+            ["ch:2025-03-01:2025-07-10", "Chapters of ☀️ Solar", "3  + 🔋 Big", "2025-07-10"],
+            ["ch:2024-07-01:2025-03-01", "Chapters of ☀️ Solar", "2  + 🔋 Small", "2025-03-01"],
+            ["ch:2024-01-01:2024-07-01", "Chapters of ☀️ Solar", "1  ☀️ Solar", "2024-07-01"]])
+        self.assertEqual(self._js("barSpanList()[0].id"), "ch:2025-07-10:now")
+
+    def test_its_ticks_cut_them_and_none_with_nothing_compared(self):
+        off = {"own:s": {"e:b1": False, "e:b2": False, "x:2025-07-10": False}}
+        self.assertEqual(self._js(self.LIST, ticks=off), [])                 # one chapter is the span itself
+        self.assertEqual(self._js(self.LIST, of=None), [])
+        self.assertEqual(len(self._js(self.LIST, of="@all")), 4)
+
+    def test_the_span_shown_by_default_is_not_a_chapter(self):
+        self.assertEqual(self._js("barSpanCurrent().id"), self._js("barSpans()[0].id"))
+
+    def test_one_opened_is_kept_whatever_is_ticked_later(self):
+        got = self._js("[barSpanCurrent().from, barSpanCurrent().to]", span="ch:2025-03-01:2025-07-10",
+                       ticks={"own:s": {"e:b2": False}})
+        self.assertEqual(got, ["2025-03-01", "2025-07-10"])
+
+    def test_one_outside_the_data_is_not_shown(self):
+        self.assertEqual(self._js("barSpanCurrent().id", span="ch:2019-01-01:2020-01-01"), self._js("barSpans()[0].id"))
+
+    def test_compare_comes_back_to_the_span_it_was_cut_from(self):
+        self.assertEqual(self._js("barCmpParent().id", span="ch:2025-03-01:2025-07-10"), "own:s")
+        self.assertEqual(self._js("barCmpParent().id", span="ch:2025-03-01:2025-07-10", of="@all"), "@all")
+        self.assertEqual(self._js("barCmpParent().id", span="own:b2"), "own:b2")
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
 class TheMonths(unittest.TestCase):
 
     def test_a_month_is_what_a_day_averaged(self):
@@ -240,13 +291,19 @@ class ThePage(unittest.TestCase):
             self.assertIn("barCmp())", _js_fn(CHARTS, f))
 
     def test_the_choices_are_remembered(self):
-        for k in ("cmpMeasure", "cmpAll", "cmpTicks"):
+        for k in ("cmpMeasure", "cmpAll", "cmpTicks", "cmpOf"):
             self.assertIn(k + ":", _js_fn(CHARTS, "barSaveState"))
             self.assertIn("st." + k, _js_fn(CHARTS, "barLoadState"))
 
     def test_names_the_user_wrote_are_escaped(self):
-        for f in ("barCmpCutsHtml", "barCmpStrip", "barCmpTable"):
+        for f in ("barCmpCutsHtml", "barCmpStrip", "barCmpTable", "barCmpMenu"):
             self.assertIn("_eraEsc(c.name)", _js_fn(CHARTS, f))
+
+    def test_the_pdfs_table_is_read_light_as_its_chart_is(self):
+        # the shades run the other way in the dark: read after, chapter 1's dot was the strip's chapter 6's
+        f = _js_fn(CHARTS, "_doPdfExport")
+        self.assertLess(f.index("barPdfLight = true"), f.index("tblHtml = tblEl.outerHTML"))
+        self.assertLess(f.index("tblHtml = tblEl.outerHTML"), f.index("barPdfLight = false"))
 
     def test_no_line_joins_a_part_month(self):
         self.assertIn("s.p0.raw.o.whole && s.p1.raw.o.whole ? undefined : 'transparent'", _js_fn(CHARTS, "barCmpChart"))
