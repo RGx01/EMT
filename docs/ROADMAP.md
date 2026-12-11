@@ -35,8 +35,8 @@ missing and where it stands; the done history, with every decision's story, is i
   (`.build/probe_account_credits.py`). And Weekend Happy Hours and Saving Sessions, whose hours EMT now holds,
   could be marked on the day charts ([design](design/EMT-v5_account_credits_design.md) §7a, §9).
 - **Comparing eras.** Home eras mark the home's changes on the charts; usage, cost and carbon *per
-  era*, compared like for like, is not built (history G.1). It needs a design first: what like for like
-  means across eras of different lengths and seasons.
+  era*, compared like for like, is not built (history G.1). Designed as *Compare*: a span broken into its
+  chapters, laid over January to December ([design](design/EMT-v5_compare_design.md)).
 - **The writer thread, held in reserve** (A.1). On an SD card single commits stall the loop 2–6 s for
   about a minute after a restore or an update, and — the soak of 21–23 Nov 2026 showed — in normal
   running too: several a day, mostly at a half-hour rollover, up to ~26 s. Nothing is lost; a

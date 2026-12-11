@@ -1,0 +1,143 @@
+# Compare: a span, broken into its chapters
+
+*Design — 11 Dec 2026, decided with the user that day, but for the sums of §7's second part, which wait on real
+data. Takes up the ROADMAP's* comparing eras.
+
+## 1. Why
+
+The user, 11 Dec 2026:
+
+> I thought the user would start with a span or era and then break that span down into possible sub spans, e.g.
+> the user added solar in 2022 but in that time they added an additional battery in 2023 and moved to Agile
+> Outgoing in 2024. The sub eras/tariffs displayed are filtered by their existence within the overarching era or
+> tariff.
+
+What compares today: Billing sets a bill beside the one before or last year's; Insights a month or a year; Tariffs
+lays the **years** over January to December. None lays one **set-up of the home** over another. A year's line mixes
+the months before a battery with those after it.
+
+## 2. Decided (11 Dec 2026, with the user)
+
+- **Chapters, not overlapping lines.** A change does not end when the next one starts: "since the battery" holds all
+  of "since Agile Outgoing". Drawn as they are, the two lines would count the same days twice. The span is cut at
+  each change instead, so a day is in one chapter, and neighbours differ by one change.
+- **A view of its own, *Compare***, under Usage Stats' **Show**. Not chapters added to each chart: in Devices, Solar
+  yield and Rate brackets colour already means something; Flow is one diagram for one span; and on Running total,
+  chapters of different lengths and seasons from nought would mislead.
+- **The other charts open a chapter as a span.** Span's picker lists the chapters under the era or tariff they
+  belong to, as a tariff's price stretches are listed under it.
+- **Tariffs by Month stays.** It shows how each year went; Compare shows how each set-up went. Looked at again once
+  Compare has been used.
+
+## 3. The chapters
+
+The parent is any of Span's choices: an era, a tariff, or a stretch of one. Inside it:
+
+| | |
+|---|---|
+| **What cuts it** | an era's start, or its end; an import or export tariff starting |
+| **What does not** | anything already in place at the parent's start and not ending inside it: it is named once, as *throughout* |
+| **Offered, not ticked** | price changes inside a tariff (on Agile and Tracker there are none: their prices always move); a meter change |
+
+- **A tick list of the changes**, all those above ticked unless noted. Unticking one merges the chapters either side.
+  Only changes inside the parent are listed. Remembered for each parent.
+- **Changes close together are one cut** (within 14 days of the one before). An import and an export
+  tariff often switch days apart, and the chapter between would be a few days of nothing. The cut is at the last of
+  them, the days between stay with the earlier chapter, and the hover names every change and its date.
+- **A chapter's name is what changed at its start**: "+ Battery", "+ Agile Outgoing", and "− Battery" for an era that
+  ended. A tariff replaces the one before it, so its hover names both. The first is named for the parent.
+- **The chapters add up to the parent**: every day held is in exactly one. A test holds it, on the demo household.
+
+Worked through, for the user's example:
+
+| Chapter | In place |
+|---|---|
+| ☀️ Solar | solar |
+| + 🔋 Battery | solar, battery |
+| + Agile Outgoing | solar, battery, Agile Outgoing |
+
+## 4. The chart
+
+- **January to December across, a line a chapter.**
+- **Each point is an average a day**: the month's total in that chapter ÷ its days with data. Where a chapter holds
+  the same month in more than one year, it is all those days together, and the hover lists each year.
+- **A part month is a hollow dot**: fewer days than the month has, a month now running among them. Its hover says
+  how many days.
+- **A month a chapter does not hold is a gap**, never nought and never joined across.
+- **Measures**: net cost, import cost, export credit, import kWh, export kWh, net p/kWh, CO₂, solar yield, and one
+  device's kWh, cost or CO₂. Net is the bill's (import + standing charge − export credit), and p/kWh is Tariffs'
+  (each £ over the kWh imported, none under half a kWh), from the chapter's totals and not an average of averages.
+  A measure the home has no data for is not offered, and a device's months before its data are gaps.
+- **Hover** a point: the chapter, its figure, its days and years, and what is in place.
+
+## 5. Colour and legend
+
+- **One hue, pale for the oldest to strong for the newest**, in the light and the dark theme. Tariff or device
+  colours would clash: a chapter is a mix of both. The order is what the reader needs, and a ramp shows it.
+- **Never colour alone**: each line is numbered at its end, as the legend is, and the newest is drawn thicker.
+- **The legend is the parent as a strip above the chart**, cut into its chapters at their true widths, in their
+  shades, each with its number and name. Hover one and its line stands out; click it to hide or show its line.
+  Hiding does not recolour the others. A chapter too narrow for its name shows its number alone.
+- **Five lines at most**: the newest five are drawn, and the rest stay in the strip, unfilled, to click on.
+
+## 6. The table
+
+A row a chapter, newest first: its dates and days, what changed, its totals, its figure a day, and **against the
+chapter before, over the months both hold**. That last is the like for like: each shared calendar month counts
+once, as its figure a day in each chapter, and the column says which months. With none shared it says so.
+
+Clicking a row, a strip piece or a point offers to open the chapter in Devices, Flow, Rate brackets, or the
+Tariffs view, through Span. A chapter's id is its dates, so it opens the same days whatever is ticked later.
+
+With fewer than two chapters the view says nothing changed inside the span, and names the changes it could be cut
+at if some are unticked.
+
+## 7. What a gap between two lines is not
+
+It is not the change's doing alone: prices, the weather and the household's habits moved too, and laying June over
+June takes out the season, not the year's weather. The view says so under the chart, in one line.
+
+**The second part: where the difference came from** (its sums proposed). Two chapters, over the months both hold,
+split into four that add up to the whole. For import, by calendar month and half-hour of the day, with Q the kWh a
+day, w each half-hour's share of it and r the price paid in it:
+
+| Part | Sum | Reads as |
+|---|---|---|
+| **Usage** | (Q₂ − Q₁) × the first's average price | you used more, or less |
+| **When** | Q₂ × Σ (w₂ − w₁) × r₁ | you used it in cheaper, or dearer, hours |
+| **Price** | Q₂ × Σ w₂ × (r₂ − r₁) | the same hours cost more, or less |
+| **Standing charge** | the difference a day | |
+
+They add up to Q₂ × average price₂ − Q₁ × average price₁ exactly, and export is done the same way. To settle before
+it is built, on real data:
+
+- **A half-hour with no use in the first chapter has no price paid**, so r₁ has to come from the tariff.
+- **Intelligent's dispatches** make a daytime half-hour cheap because the car charged. Is that *When* or *Price*?
+- **It needs half-hours**, which the page does not hold: a new answer from the server, by month and half-hour of the
+  day, so its time on a Pi has to be measured.
+
+It still would not say "this tariff would have been cheaper": that is re-pricing the same half-hours on another
+tariff, where a battery and a car that charged to suit the old one count against the new. Not this design.
+
+## 8. How it is built
+
+- **The data is on the page.** Usage Stats holds a row a day (`barData`: import, export, standing charge, CO₂, solar
+  yield, each device), the tariffs and the eras. The first two PRs need no new route and no supplier calls.
+- **Pure functions, tested in node**, as Tariffs' are: the changes inside a parent, the chapters from those ticked,
+  a chapter's months, the shared-months comparison.
+- **Display only.** Eras and chapters never reach pricing, settlement or a bill.
+
+| PR | |
+|---|---|
+| 1 | The chapters, the Compare view with its strip, chart and table, its help |
+| 2 | Chapters in Span's picker, and opening one from Compare |
+| 3 | Where the difference came from (§7), once its three questions are answered |
+
+Later, if wanted: Rate brackets as a 100% bar a chapter, to show import moving to cheaper hours.
+
+## 9. Rejected
+
+- **Overlapping lines** ("since the battery"): the same days counted in two lines (§2).
+- **Days since the change along the bottom**: it lays one chapter's June over another's December.
+- **Chapters as a switch on every Span chart**: colour is taken on most of them (§2).
+- **Filling a missing month** from its neighbours or another year: a guess drawn as a reading.
