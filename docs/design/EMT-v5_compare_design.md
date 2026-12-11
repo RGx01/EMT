@@ -196,7 +196,7 @@ tariff, where a battery and a car that charged to suit the old one count against
 |---|---|
 | 1 | The chapters, the Compare view with its strip, chart and table, its help |
 | 2 | Chapters in Span's picker, and opening one from Compare |
-| 3 | Where the difference came from (§7): the parts, their table from *Against the one before*, help |
+| 3 | Where the difference came from (§7): the parts, their table from *Against the one before*, help (built 11 Dec 2026) |
 
 Later, if wanted: Rate brackets as a 100% bar a chapter, to show import moving to cheaper hours.
 
