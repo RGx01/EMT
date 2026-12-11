@@ -342,6 +342,116 @@ class TheColours(unittest.TestCase):
                 self.assertGreaterEqual((b + 0.05) / (a + 0.05), 4.5, c)
 
 
+def _split(expr, tariffs, rows, br):
+    src = "\n".join([_prelude(), "var BAR_TARIFF_MOVING_DAYS = 7;"] + [_js_fn(CHARTS, f) for f in (
+        "barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffPricesMove", "barTariffPricesAt",
+        "barCmpRatesOn", "barCmpSplitSide", "barCmpSplit")] + [
+        "var tariffs = %s, rows = %s, br = %s;" % tuple(json.dumps(x) for x in (tariffs, rows, br)),
+        "function side(f) { return barCmpSplitSide(rows.filter(f), br, tariffs, 2.5); }",
+        "console.log(JSON.stringify(%s));" % expr])
+    r = subprocess.run(["node", "-"], input=src, capture_output=True, text=True, timeout=60)
+    if r.returncode:
+        raise AssertionError(r.stderr)
+    return json.loads(r.stdout)
+
+
+def _price(kind, band, frm, to, inc):
+    return {"kind": kind, "band": band, "from": frm, "to": to, "inc": inc, "exc": inc}
+
+
+# Intelligent: 7p and 25p in March 2024, then 6p and 30p from 1 March 2025. Flat 24p from 1 June 2025.
+IOG = {"direction": "import", "name": "IOG", "from": "2024-01-01", "to": "2025-06-01", "prices": [
+    _price("unit", "off_peak", "2024-01-01", "2025-03-01", 7.0), _price("unit", "peak", "2024-01-01", "2025-03-01", 25.0),
+    _price("unit", "off_peak", "2025-03-01", "2025-06-01", 6.0), _price("unit", "peak", "2025-03-01", "2025-06-01", 30.0)]}
+FLAT = {"direction": "import", "name": "Flat", "from": "2025-06-01", "to": None, "prices": [
+    _price("unit", "", "2025-06-01", None, 24.0)]}
+AGILE = {"direction": "import", "name": "Agile", "from": "2025-06-01", "to": None, "prices": [
+    _price("unit", "dynamic", "2025-06-01", None, None)]}
+
+
+def _days(y, mo, n, cheap, std, exp=(0, 0), sc=0.5):
+    """n days of one month: `cheap` and `std` each (kWh, £) a day, `exp` (kWh, £) a day."""
+    rows, br = [], {}
+    for d in range(1, n + 1):
+        day = "%d-%02d-%02d" % (y, mo, d)
+        rows.append({"year": y, "month": mo, "day": d, "exp_kwh": exp[0], "exp_cost": exp[1], "standing": sc})
+        b = {}
+        for k, c in (cheap, std):
+            if k:
+                n_ = int(c / k * 100 // 2.5)
+                v = b.setdefault(str(n_), [0, 0, 0])
+                v[0] += k; v[1] += c
+        br[day] = {"meter": b}
+    return rows, br
+
+
+def _two(a, b):
+    rows, br = [], {}
+    for r, x in (a, b):
+        rows += r; br.update(x)
+    return rows, br
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class WhereFrom(unittest.TestCase):
+    """Design §7's second part: the difference in net cost, in parts that add up to it."""
+
+    PARTS = ("usage", "when", "price", "paid", "sc", "exa", "exr")
+    A = "function(r) { return r.year === 2024; }"
+    B = "function(r) { return r.year === 2025; }"
+
+    def _parts(self, tariffs, rows, br, months=(2,)):
+        T = _split("barCmpSplit(side(%s), side(%s), %s)" % (self.A, self.B, json.dumps(list(months))), tariffs, rows, br)
+        back = _split("barCmpSplit(side(%s), side(%s), %s)" % (self.B, self.A, json.dumps(list(months))), tariffs, rows, br)
+        self.assertAlmostEqual(sum(T[k] for k in self.PARTS), T["net2"] - T["net1"], places=9)     # they add up
+        for k in self.PARTS:
+            self.assertAlmostEqual(back[k], -T[k], places=9)       # and the order does not matter
+        return T
+
+    def test_a_days_rates_from_its_tariff(self):
+        got = _split("['2024-03-05', '2025-03-05', '2025-07-01'].map(function(d) { return barCmpRatesOn(tariffs, d); })",
+                     [IOG, FLAT], [], {})
+        self.assertEqual(got, [{"lo": 7, "hi": 25}, {"lo": 6, "hi": 30}, None])
+        self.assertIsNone(_split("barCmpRatesOn(tariffs, '2025-07-01')", [IOG, AGILE], [], {}))
+
+    def test_by_rate_not_by_the_clock(self):
+        # a day's import at 7p is the cheap rate whenever it was: a car charged by Octopus in the afternoon is in it
+        rows, br = _days(2024, 3, 31, (10, 0.70), (2, 0.50))
+        s = _split("side(function() { return true; })[2]", [IOG], rows, br)
+        self.assertEqual((s["n"], s["split"], s["one"]), (31, 31, 0))
+        self.assertAlmostEqual(s["q"]["C"], 310); self.assertAlmostEqual(s["q"]["S"], 62)
+
+    def test_more_at_the_cheap_rate_and_dearer_rates(self):
+        # March 2024: 10 kWh cheap, 10 standard a day; March 2025: 15 cheap, 5 standard, and both rates moved
+        rows, br = _two(_days(2024, 3, 31, (10, 0.70), (10, 2.50)), _days(2025, 3, 31, (15, 0.90), (5, 1.50)))
+        T = self._parts([IOG], rows, br)
+        self.assertAlmostEqual(T["usage"], 0, places=9)            # the same kWh
+        self.assertLess(T["when"], 0)                              # more at the cheap rate saved
+        self.assertGreater(T["price"], 0)                          # the dearer peak cost more
+        self.assertEqual(T["paid"], 0)
+        # by hand, a month of 31 days: when = 20 × Σ Δs × r̄ = 20 × 31 × (0.25 × 0.065 − 0.25 × 0.275)
+        self.assertAlmostEqual(T["when"], 20 * 31 * (0.25 * 0.065 - 0.25 * 0.275), places=9)
+
+    def test_a_rate_not_used_in_one_is_its_published_rate(self):
+        rows, br = _two(_days(2024, 3, 31, (10, 0.70), (0, 0)), _days(2025, 3, 31, (10, 0.60), (5, 1.50)))
+        T = self._parts([IOG], rows, br)
+        self.assertGreater(T["when"], 0)                           # the standard rate came in
+
+    def test_no_cheap_rate_on_either_side_is_the_price_paid(self):
+        rows, br = _two(_days(2024, 6, 30, (10, 0.70), (2, 0.50)), _days(2025, 6, 30, (0, 0), (12, 2.88)))
+        T = self._parts([IOG, AGILE], rows, br, months=(5,))
+        self.assertEqual((T["when"], T["price"], T["split"], T["one"]), (0, 0, 0, 1))
+        self.assertGreater(T["paid"], 0)
+
+    def test_the_standing_charge_and_export(self):
+        rows, br = _two(_days(2024, 3, 31, (10, 0.70), (0, 0), exp=(0, 0)),
+                        _days(2025, 3, 31, (10, 0.70), (0, 0), exp=(6, 0.72), sc=0.6))
+        T = self._parts([IOG], rows, br)
+        self.assertAlmostEqual(T["sc"], 31 * 0.1, places=9)
+        self.assertAlmostEqual(T["exa"], -31 * 0.72, places=9)     # all of it exported more: no rate before to change
+        self.assertAlmostEqual(T["exr"], 0, places=9)
+
+
 class ThePage(unittest.TestCase):
 
     def test_a_view_beside_the_others(self):
@@ -368,6 +478,12 @@ class ThePage(unittest.TestCase):
         f = _js_fn(CHARTS, "_doPdfExport")
         self.assertLess(f.index("barPdfLight = true"), f.index("tblHtml = tblEl.outerHTML"))
         self.assertLess(f.index("tblHtml = tblEl.outerHTML"), f.index("barPdfLight = false"))
+
+    def test_where_from_opens_under_the_row(self):
+        t = _js_fn(CHARTS, "barCmpTable")
+        self.assertIn("barCmpSplitToggle(' + c.n + ', event)", t)
+        self.assertIn("'<tr class=\"bar-cmp-split-row\"><td colspan=\"11\">' + barCmpSplitHtml(m, c)", t)
+        self.assertIn("barBrFetch('resolution=day&kind=all')", _js_fn(CHARTS, "barCmpBrReady"))
 
     def test_chapters_or_years_is_a_switch_on_the_page(self):
         self.assertIn('data-v="years">Years</button>', CHARTS)
