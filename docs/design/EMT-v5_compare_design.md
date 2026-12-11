@@ -1,7 +1,7 @@
 # Compare: a span, broken into its chapters
 
-*Design — 11 Dec 2026. The shape (§2) decided with the user that day; the details marked **proposed** are not yet
-agreed. Takes up the ROADMAP's* comparing eras.
+*Design — 11 Dec 2026, decided with the user that day, but for the sums of §7's second part, which wait on real
+data. Takes up the ROADMAP's* comparing eras.
 
 ## 1. Why
 
@@ -37,11 +37,11 @@ The parent is any of Span's choices: an era, a tariff, or a stretch of one. Insi
 |---|---|
 | **What cuts it** | an era's start, or its end; an import or export tariff starting |
 | **What does not** | anything already in place at the parent's start and not ending inside it: it is named once, as *throughout* |
-| **Offered, not ticked** (proposed) | price changes inside a tariff (on Agile and Tracker there are none: their prices always move); a meter change |
+| **Offered, not ticked** | price changes inside a tariff (on Agile and Tracker there are none: their prices always move); a meter change |
 
 - **A tick list of the changes**, all those above ticked unless noted. Unticking one merges the chapters either side.
   Only changes inside the parent are listed. Remembered for each parent.
-- **Changes close together are one cut** (proposed: within 14 days of the one before). An import and an export
+- **Changes close together are one cut** (within 14 days of the one before). An import and an export
   tariff often switch days apart, and the chapter between would be a few days of nothing. The cut is at the last of
   them, the days between stay with the earlier chapter, and the hover names every change and its date.
 - **A chapter's name is what changed at its start**: "+ Battery", "+ Agile Outgoing", and "− Battery" for an era that
@@ -78,7 +78,7 @@ Worked through, for the user's example:
 - **The legend is the parent as a strip above the chart**, cut into its chapters at their true widths, in their
   shades, each with its number and name. Hover one and its line stands out; click it to hide or show its line.
   Hiding does not recolour the others. A chapter too narrow for its name shows its number alone.
-- **Five lines at most** (proposed): the newest five are drawn, and the rest stay in the strip, unfilled, to click on.
+- **Five lines at most**: the newest five are drawn, and the rest stay in the strip, unfilled, to click on.
 
 ## 6. The table
 
