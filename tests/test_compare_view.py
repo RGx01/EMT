@@ -374,8 +374,9 @@ class ThePage(unittest.TestCase):
         self.assertIn("barCmpBy);", _js_fn(CHARTS, "barCmpRender"))
         self.assertIn("add('A line for'", _js_fn(CHARTS, "barPdfSettings"))
 
-    def test_no_line_joins_a_part_month(self):
-        self.assertIn("s.p0.raw.o.whole && s.p1.raw.o.whole ? undefined : 'transparent'", _js_fn(CHARTS, "barCmpChart"))
+    def test_a_part_month_is_joined_by_dots(self):
+        self.assertIn("borderDash: function(s) { return s.p0.raw.o.whole && s.p1.raw.o.whole ? undefined : [2, 4]; }",
+                      _js_fn(CHARTS, "barCmpChart"))
 
     def test_the_page_says_years_are_folded_and_what_a_tick_does(self):
         self.assertIn("folded onto one year", _js_fn(CHARTS, "barCmpStrip"))

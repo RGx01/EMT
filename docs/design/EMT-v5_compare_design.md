@@ -70,8 +70,10 @@ Worked through, for the user's example:
   year, its part months are left out, and the hover says so. The first 19 days of an August are sunnier than its last
   12, and a chapter each side of the cut made the gap between them half what it was. Up to three days short is whole:
   a day lost to an outage, or a cut on the 3rd, skews little.
-- **A part month is a hollow dot**, where it is all the chapter has: a short chapter is not left blank. No line joins
-  it (the user, 11 Dec 2026): seven days of a December read as a trend. Its hover says how
+- **A part month is a hollow dot**, where it is all the chapter has: a short chapter is not left blank. It is
+  joined to its own line by dots (the user, 11 Dec 2026): solid, seven days of a December read as a trend; unjoined,
+  as first done, a short chapter was strays. Never from one chapter to the next: a dot can be several years', so there
+  is no one year they follow on in. Years shows what followed what. Its hover says how
   many days.
 - **A month a chapter does not hold is a gap**, never nought and never joined across.
 - **Measures**: net cost, import cost, export credit, import kWh, export kWh, net p/kWh, CO₂, solar yield, and one

@@ -6319,7 +6319,7 @@ function barCmpStrip(m) {
       '<span style="display:flex;flex-wrap:wrap;align-content:flex-start;height:14px;line-height:14px;overflow:hidden;font-size:11px;">' +
       '<span style="width:1px;height:14px;"></span><span style="white-space:nowrap;">' + barCmpDates(c) + '</span></span></button>';
   }).join('') + '</div>' + (yr ? barCmpYearsLegend(m) : '<span>' + (n > 1 ? 'Each line is a chapter folded onto one year: a dot is ' + (barCmpMeasureNow().id === 'pk' ? 'what a kWh imported cost' : 'its average a day') +
-    ' that month, over every year it holds the whole month. ○ it holds only part of one, so no line joins it. ' +
+    ' that month, over every year it holds the whole month. ○ and a dotted line: it holds only part of one. ' +
     'Click a chapter to show or hide its line, or a dot or a row of the table to open its chapter in another view. A gap between two lines is prices, weather and habits too, not the change alone.' : '') + '</span>');
 }
 // The years, a button each to show or hide its line, and what the chart is
@@ -6331,7 +6331,7 @@ function barCmpYearsLegend(m) {
       'font-size:12px;background:transparent;-webkit-print-color-adjust:exact;print-color-adjust:exact;' +
       (on ? 'border:1px solid var(--border);color:var(--text);' : 'border:1px dashed var(--border);color:var(--muted);') + '"><span class="bar-legend-dot" style="background:' +
       barCmpLineColor(m, c) + ';margin:0;' + (on ? '' : 'opacity:0.4;') + '"></span>' + c.name + '</button>';
-  }).join('') + '<span>Each line is a year: a dot is ' + (barCmpMeasureNow().id === 'pk' ? 'what a kWh imported cost' : 'the average a day') + ' that month alone. ○ part of a month, so no line joins it. ' +
+  }).join('') + '<span>Each line is a year: a dot is ' + (barCmpMeasureNow().id === 'pk' ? 'what a kWh imported cost' : 'the average a day') + ' that month alone. ○ and a dotted line: part of a month. ' +
     (m.chapters.length > 1 ? 'A number is where that chapter starts. Click a chapter to open it in another view, ' : 'Click ') +
     'a year to show or hide its line, or a dot or a row of the table to open its year in another view. A gap between two lines is prices, weather and habits too.</span>';
 }
@@ -6429,8 +6429,10 @@ function barCmpChart(m, id) {
             data: c.months.map(function(o, i) { return {x: i, y: o.v == null ? null : Math.round(o.v * 1000) / 1000, o: o, c: c,
                                                        st: yr ? barCmpStarts(m.chapters, c.year, i + 1) : null}; }),
             borderColor: col, backgroundColor: col, borderWidth: w, spanGaps: false, pointRadius: 3.5, pointHitRadius: 8,
-            // a part month is a dot alone: a week of one must not read as the line's next step
-            segment: {borderColor: function(s) { return s.p0.raw.o.whole && s.p1.raw.o.whole ? undefined : 'transparent'; }},
+            // a part month is joined by dots: its line's, but a week of one must not read as the line's next step. Never
+            // from one chapter to the next: a dot can be several years', so there is no one year they follow on in
+            segment: {borderDash: function(s) { return s.p0.raw.o.whole && s.p1.raw.o.whole ? undefined : [2, 4]; },
+                      borderWidth: function(s) { return s.p0.raw.o.whole && s.p1.raw.o.whole ? undefined : 1.5; }},
             pointHoverRadius: 6,
             pointBorderWidth: 2, pointBorderColor: col,
             pointBackgroundColor: function(x) { var o = x.raw && x.raw.o; return o && !o.whole ? th.tooltipBg : col; }};
