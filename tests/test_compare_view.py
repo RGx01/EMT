@@ -35,7 +35,7 @@ def _js_fn(src, name):
 
 
 FNS = ["barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly",
-       "barTariffPricesMove", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal",
+       "barTariffPricesMove", "barTariffPricesAt", "barTariffMoves", "barTariffMoveText", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal",
        "barCmpSum", "barCmpMonths", "barCmpShared", "barCmpMonthNames", "barCmpModel", "barCmpColor"]
 
 
@@ -172,13 +172,33 @@ class TheMonths(unittest.TestCase):
     def test_against_the_one_before_over_the_months_both_hold(self):
         vs = ".map(function(c) { return c.vs && [c.vs.months, +c.vs.a.toFixed(4), +c.vs.b.toFixed(4)]; })"
         self.assertEqual(_run("M().chapters" + vs), [
-            None, [[0, 1], 2.4, 2.4], [[6], 2.4, 1.4], [[6], 1.4, 1.4]])     # July 2025: 9 days, then 22
+            None, [[0, 1], 2.4, 2.4], None, None])       # July 2025, 9 days then 22, is whole in neither: no like for like
         both = _run("M({'e:b1': false, 'x:2025-07-10': false}).chapters" + vs)[1]
         self.assertEqual(both, [list(range(2, 12)), 2.4, 1.4])               # the second holds March to December
 
-    def test_under_a_week_of_a_month_does_not_count(self):
-        self.assertIsNone(_run("barCmpShared([{v: 1, n: 6}], [{v: 1, n: 31}])"))
-        self.assertEqual(_run("barCmpShared([{v: 1, n: 7}], [{v: 1, n: 31}])")["months"], [0])
+    def test_a_month_either_holds_only_part_of_does_not_count(self):
+        self.assertIsNone(_run("barCmpShared([{v: 1, whole: false}], [{v: 1, whole: true}])"))
+        self.assertEqual(_run("barCmpShared([{v: 1, whole: true}], [{v: 1, whole: true}])")["months"], [0])
+
+    def _march(self, upto):
+        # March 2024 whole at £2.40 a day, March 2025 at £1.40 up to a day of it
+        rows = [r for r in _rows() if (r["year"], r["month"]) == (2024, 3) or
+                ((r["year"], r["month"]) == (2025, 3) and r["day"] <= upto)]
+        return _run("barCmpMonths(rows, 'net', {})[2]", rows=rows)
+
+    def test_a_part_month_is_left_out_beside_a_whole_one(self):
+        got = self._march(19)
+        self.assertAlmostEqual(got["v"], 2.4, places=6)
+        self.assertEqual((got["n"], got["whole"]), (31, True))
+        self.assertEqual([(y["y"], y["n"], y["used"]) for y in got["years"]], [(2024, 31, True), (2025, 19, False)])
+
+    def test_three_days_short_is_whole_and_four_is_not(self):
+        self.assertEqual([self._march(d)["n"] for d in (28, 27)], [59, 31])
+
+    def test_a_part_month_that_is_all_there_is_is_kept_and_marked(self):
+        got = _run("barCmpMonths(rows, 'net', {})[2]", rows=[r for r in _rows() if r["month"] == 3 and r["day"] <= 10])
+        self.assertEqual((got["n"], got["whole"]), (20, False))
+        self.assertAlmostEqual(got["v"], 1.9, places=6)
 
     def test_the_months_named_in_runs(self):
         self.assertEqual(_run("barCmpMonthNames([0, 1, 2, 5, 10, 11])"), "Jan–Mar, Jun, Nov–Dec")
@@ -221,6 +241,13 @@ class ThePage(unittest.TestCase):
     def test_names_the_user_wrote_are_escaped(self):
         for f in ("barCmpCutsHtml", "barCmpStrip", "barCmpTable"):
             self.assertIn("_eraEsc(c.name)", _js_fn(CHARTS, f))
+
+    def test_the_page_says_years_are_folded_and_what_a_tick_does(self):
+        self.assertIn("folded onto one year", _js_fn(CHARTS, "barCmpStrip"))
+        self.assertIn("barCmpDates(c)", _js_fn(CHARTS, "barCmpStrip"))
+        self.assertIn("'Split at '", _js_fn(CHARTS, "barCmpCutsHtml"))
+        self.assertIn("starts a new chapter", _js_fn(CHARTS, "barCmpCutsHtml"))
+        self.assertIn("left out", _js_fn(CHARTS, "barCmpChart"))
 
     def test_a_line_is_never_known_by_its_shade_alone(self):
         self.assertIn("plugins: [barCmpEnds]", _js_fn(CHARTS, "barCmpChart"))

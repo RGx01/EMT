@@ -63,8 +63,13 @@ Worked through, for the user's example:
 
 - **January to December across, a line a chapter.**
 - **Each point is an average a day**: the month's total in that chapter ÷ its days with data. Where a chapter holds
-  the same month in more than one year, it is all those days together, and the hover lists each year.
-- **A part month is a hollow dot**: in none of the chapter's years does it hold the whole month. Its hover says how
+  the same month in more than one year, it is all those days together, and the hover lists each year. The line above
+  the chart says so: a chapter of two years on a twelve-month axis puzzled the user (11 Dec 2026).
+- **Only whole months count** (the user, 11 Dec 2026, on 2026.12.8b2): where a chapter holds a month whole in any
+  year, its part months are left out, and the hover says so. The first 19 days of an August are sunnier than its last
+  12, and a chapter each side of the cut made the gap between them half what it was. Up to three days short is whole:
+  a day lost to an outage, or a cut on the 3rd, skews little.
+- **A part month is a hollow dot**, where it is all the chapter has: a short chapter is not left blank. Its hover says how
   many days.
 - **A month a chapter does not hold is a gap**, never nought and never joined across.
 - **Measures**: net cost, import cost, export credit, import kWh, export kWh, net p/kWh, CO₂, solar yield, and one
@@ -79,16 +84,16 @@ Worked through, for the user's example:
   colours would clash: a chapter is a mix of both. The order is what the reader needs, and a ramp shows it.
 - **Never colour alone**: each line is numbered at its end, as the legend is, and the newest is drawn thicker.
 - **The legend is the parent as a strip above the chart**, cut into its chapters at their true widths, in their
-  shades, each with its number and name. Hover one and its line stands out; click it to hide or show its line.
+  shades, each with its number, its name and, where they fit, its dates. Hover one and its line stands out; click it to hide or show its line.
   Hiding does not recolour the others. A chapter too narrow for its name shows its number alone.
 - **Five lines at most**: the newest five are drawn, and the rest stay in the strip, unfilled, to click on.
 
 ## 6. The table
 
 A row a chapter, newest first: its dates and days, what changed, its totals, its figure a day, and **against the
-chapter before, over the months both hold**. That last is the like for like: each shared calendar month counts
-once, as its figure a day in each chapter, and the column says which months. A month with under seven days in either
-is left out. With none shared it says so.
+chapter before, over the whole months both hold**. That last is the like for like: each shared calendar month counts
+once, as its figure a day in each chapter, and the column says which months. A month either
+holds only part of is left out (§4). With none shared it says so.
 
 Clicking a row or a point (PR 2; a strip piece shows or hides its line) offers to open the chapter in Devices, Flow, Rate brackets, or the
 Tariffs view, through Span. A chapter's id is its dates, so it opens the same days whatever is ticked later.
