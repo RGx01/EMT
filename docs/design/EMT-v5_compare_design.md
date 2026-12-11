@@ -31,11 +31,13 @@ the months before a battery with those after it.
 
 ## 3. The chapters
 
-The parent is any of Span's choices: an era, a tariff, or a stretch of one. Inside it:
+The parent is any of Span's choices — an era, a tariff, or a stretch of one — or **everything held**, Compare's own:
+without it, an account with tariffs and no eras could not set two import tariffs against each other, as no one span
+holds both. It is the choice until a span is picked. Inside it:
 
 | | |
 |---|---|
-| **What cuts it** | an era's start, or its end; an import or export tariff starting |
+| **What cuts it** | an era's start, or its end; an import or export tariff starting. An era replaced by another of its kind the same day is one change, "in place of" the old; a zero-length tariff is none |
 | **What does not** | anything already in place at the parent's start and not ending inside it: it is named once, as *throughout* |
 | **Offered, not ticked** | price changes inside a tariff (on Agile and Tracker there are none: their prices always move); a meter change |
 
@@ -45,7 +47,8 @@ The parent is any of Span's choices: an era, a tariff, or a stretch of one. Insi
   tariff often switch days apart, and the chapter between would be a few days of nothing. The cut is at the last of
   them, the days between stay with the earlier chapter, and the hover names every change and its date.
 - **A chapter's name is what changed at its start**: "+ Battery", "+ Agile Outgoing", and "− Battery" for an era that
-  ended. A tariff replaces the one before it, so its hover names both. The first is named for the parent.
+  ended. A tariff replaces the one before it, so its hover names both. The first is named for the parent ("At the
+  start" for everything held), and takes any change within 14 days of the parent's own start.
 - **The chapters add up to the parent**: every day held is in exactly one. A test holds it, on the demo household.
 
 Worked through, for the user's example:
@@ -61,8 +64,8 @@ Worked through, for the user's example:
 - **January to December across, a line a chapter.**
 - **Each point is an average a day**: the month's total in that chapter ÷ its days with data. Where a chapter holds
   the same month in more than one year, it is all those days together, and the hover lists each year.
-- **A part month is a hollow dot**: fewer days than the month has, a month now running among them. Its hover says
-  how many days.
+- **A part month is a hollow dot**: in none of the chapter's years does it hold the whole month. Its hover says how
+  many days.
 - **A month a chapter does not hold is a gap**, never nought and never joined across.
 - **Measures**: net cost, import cost, export credit, import kWh, export kWh, net p/kWh, CO₂, solar yield, and one
   device's kWh, cost or CO₂. Net is the bill's (import + standing charge − export credit), and p/kWh is Tariffs'
@@ -84,9 +87,10 @@ Worked through, for the user's example:
 
 A row a chapter, newest first: its dates and days, what changed, its totals, its figure a day, and **against the
 chapter before, over the months both hold**. That last is the like for like: each shared calendar month counts
-once, as its figure a day in each chapter, and the column says which months. With none shared it says so.
+once, as its figure a day in each chapter, and the column says which months. A month with under seven days in either
+is left out. With none shared it says so.
 
-Clicking a row, a strip piece or a point offers to open the chapter in Devices, Flow, Rate brackets, or the
+Clicking a row or a point (PR 2; a strip piece shows or hides its line) offers to open the chapter in Devices, Flow, Rate brackets, or the
 Tariffs view, through Span. A chapter's id is its dates, so it opens the same days whatever is ticked later.
 
 With fewer than two chapters the view says nothing changed inside the span, and names the changes it could be cut
@@ -95,7 +99,7 @@ at if some are unticked.
 ## 7. What a gap between two lines is not
 
 It is not the change's doing alone: prices, the weather and the household's habits moved too, and laying June over
-June takes out the season, not the year's weather. The view says so under the chart, in one line.
+June takes out the season, not the year's weather. The view says so under the strip, in one line.
 
 **The second part: where the difference came from** (its sums proposed). Two chapters, over the months both hold,
 split into four that add up to the whole. For import, by calendar month and half-hour of the day, with Q the kWh a

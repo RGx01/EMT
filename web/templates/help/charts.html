@@ -98,7 +98,8 @@
     current half-hour, day, month or year, as far across it as now is through it; on the running totals, today's
     point; on the Billing tab, today's chart alone. It moves on each half-hour and whenever the chart redraws.
   </p>
-  <p>Four views, chosen under <strong>Show</strong> — five with solar panels:</p>
+  <p>The views, chosen under <strong>Show</strong>. Solar yield needs solar panels, Tariffs needs tariffs from your
+    supplier, and Compare needs those or your home's eras:</p>
   <h3>Devices</h3>
   <ul>
     <li>Bars split into the house and each device, with export below the axis.</li>
@@ -250,6 +251,28 @@
       when that was more than one. So the import tariffs add up to the same total as the export tariffs.</li>
     <li>Days no tariff of yours covers are a row of their own, <em>No tariff held</em>. A tariff from before
       EMT's first day counts no days, and its stretch of the timeline is shaded.</li>
+  </ul>
+  <h3>Compare</h3>
+  <ul>
+    <li>Did the battery, the solar or the new tariff change anything? Pick a span — an era, a tariff, or everything
+      held — and it is cut into <strong>chapters</strong> wherever your home or a tariff changed inside it: solar, then
+      solar with a battery, then those with a new export tariff. Every day is in exactly one chapter.</li>
+    <li>Each chapter is a line over <strong>January to December</strong>, so June sits over June. A point is what a day
+      averaged that month; where a chapter holds the same month in two years it is both together, and hovering gives
+      each. A hollow dot is part of a month, and a month the chapter never held is a gap.</li>
+    <li>Choose what to compare beside the views: the net cost, import or export, the net p/kWh, CO₂, solar yield, or
+      one device's kWh, cost or CO₂.</li>
+    <li>The <strong>strip</strong> above the chart is the span, cut into its chapters: pale for the oldest and strong
+      for the newest (on the dark theme, dim to bright), each with its line's number. Hover one to pick out its line
+      and see what changed and what was in place; click it to show or hide the line. The newest five are drawn to
+      begin with.</li>
+    <li><strong>Cut at …</strong> lists every change inside the span. Untick one and the chapters either side become
+      one. Price changes inside a tariff and meter changes start unticked. EMT remembers your ticks for each span, in
+      this browser. Changes within 14 days of one another are one cut, at the last of them.</li>
+    <li>The table has a row a chapter, newest first. <strong>Against the one before</strong> sets it beside the
+      chapter before it, over the months both held for a week or more, each month counting once.</li>
+    <li>A gap between two lines is not the change's doing alone: prices, the weather and how you used your home
+      changed too.</li>
   </ul>
 </div>
 

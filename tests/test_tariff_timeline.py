@@ -296,7 +296,7 @@ class TheView(unittest.TestCase):
         t = _js_fn(CHARTS, "barTrfTable")
         self.assertIn("tbl.classList.add('trf');", t)
         self.assertIn("#bar-table.trf th, #bar-table.trf td { text-align: left; }", CHARTS)
-        self.assertIn("if (_tb && !barTrf()) _tb.classList.remove('trf');", _js_fn(CHARTS, "barRender"))
+        self.assertIn("if (_tb && !barTrf() && !barCmp()) _tb.classList.remove('trf');", _js_fn(CHARTS, "barRender"))
         self.assertIn("-webkit-line-clamp:3", t)
         self.assertIn("' →</span> <span style=\"display:block;", t)
 
