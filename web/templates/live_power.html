@@ -8,6 +8,7 @@
 // hidden card never flashes, a device card built later is covered, and scripts setting a card's own display cannot
 // bring it back.
 var _ovHidden = {{ overview_hidden|default([])|tojson }};
+var _ovHiddenRead = {{ overview_hidden_read|default(true)|tojson }};   // false: the saved list could not be read
 function _ovCss(hidden){
   return hidden.length ? hidden.map(function(k){ return '[data-ov-card="'+k+'"]'; }).join(',')+'{display:none!important;}' : '';
 }
@@ -1238,7 +1239,7 @@ function setMiniSource(enabled){
       {% endif %}
       <span id="agile-status-{{ ch }}" style="margin-left:auto;font-size:12px;color:var(--muted);"></span>
     </div>
-    <div id="agile-compare-{{ ch }}" style="display:none;font-size:12px;color:var(--muted);margin-top:6px;"></div>
+    <div class="agile-compare" id="agile-compare-{{ ch }}" style="display:none;font-size:12px;color:var(--muted);margin-top:6px;"></div>
   </div>
 </div>
 </div><!-- /agile row -->
@@ -1884,13 +1885,18 @@ function _ovRefresh(){
   _ovFoot();
   _ovLayoutNow();             // at once, not on the next frame: a card shown or hidden moves its row now
 }
+// One card at a time: EMT changes that card in the list it holds, and answers with the list. This page used to send
+// its whole list, so one left open from before a card was hidden elsewhere brought that card back (11 Dec 2026).
+var _ovHideSeq = 0;
 function _ovSet(key, hide){
-  var next = _ovToggled(_ovHidden, key, hide);
+  _ovHideSeq++;
   fetch(apiUrl('/api/settings'), {method: 'POST', headers: {'Content-Type': 'application/json'},
-                                  body: JSON.stringify({overview_hidden: next})})
+                                  body: JSON.stringify({overview_card: {key: key, hidden: hide}})})
     .then(function(r){ return r.json(); }).then(function(d){
       if (!d.ok) throw new Error(d.error || 'not saved');
-      _ovHidden = next;
+      _ovHideSeq++;
+      _ovHidden = d.overview_hidden || _ovToggled(_ovHidden, key, hide);
+      _ovHiddenRead = true;
       _ovRefresh();
       // charts drawn while hidden have no size
       if (!hide) window.dispatchEvent(new Event('resize'));
@@ -1899,7 +1905,24 @@ function _ovSet(key, hide){
         html: 'Could not ' + (hide ? 'hide' : 'show') + ' that card. Please try again.'});
     });
 }
-document.addEventListener('DOMContentLoaded', _ovRefresh);
+// The saved list again: when the page is looked at again (a card may have been hidden on another device), and until
+// it answers if the page was drawn without it.
+function _ovSync(){
+  var seq = _ovHideSeq;
+  fetch(apiUrl('/api/settings'), {cache: 'no-store'})
+    .then(function(r){ return r.ok ? r.json() : null; }).then(function(d){
+      if (!d || !Array.isArray(d.overview_hidden)) throw new Error('not read');
+      _ovHiddenRead = true;
+      if (seq !== _ovHideSeq) return;        // a card hidden or shown meanwhile: that answer is the newer
+      if (d.overview_hidden.slice().sort().join() === _ovHidden.slice().sort().join()) return;
+      _ovHidden = d.overview_hidden;
+      _ovRefresh();
+      window.dispatchEvent(new Event('resize'));   // charts drawn while hidden have no size
+    }).catch(function(){ if (!_ovHiddenRead) setTimeout(_ovSync, 5000); });
+}
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) _ovSync(); });
+window.addEventListener('pageshow', function(e){ if (e.persisted) _ovSync(); });
+document.addEventListener('DOMContentLoaded', function(){ _ovRefresh(); if (!_ovHiddenRead) _ovSync(); });
 
 // ── BL-10: IOG smart-charging card (unconditional — must render even for
 // API-only IOG users who have no power sensor, i.e. outside the has_power_sensor
@@ -2142,6 +2165,8 @@ function loadChargeSessions(){
     .then(function(d){
       _takeCharges(d);
       _chargeCurrency=(d&&d.currency)||'£';
+      var _cb=document.getElementById('charge-backdrop');
+      if(_cb&&_cb.classList.contains('active')) _renderChargeModalBody();   // the expanded card keeps up
       if(!d||!d.has_data||(!_chargeSessions.length&&!_chargeUpcoming.length)){
         card.style.display='none'; return; }
       card.style.display='';
@@ -2351,6 +2376,7 @@ function _agileRender(){
     if (!_agileShown(_agile, _agileHidden)[ch]) return;
     _agileSummary(ch); _agileDraw(ch);
   });
+  _expandSync();
 }
 function _agileSetHidden(ch, hide){
   var body = {}; body['agile_hide_' + ch] = hide;
@@ -2528,6 +2554,7 @@ function updatePower() {
 
       // Battery SoC cards
       updateSocCards(d.soc_sensors || {});
+      _expandSync();
       // Generation mix donut
       if (d.generation_mix && d.generation_mix.length) {
         _updateMixCard(d.generation_mix);
@@ -2805,6 +2832,61 @@ var _expandWhich = null;
 var _phOrigWrap = null; // original .power-history-wrap
 var _agileOrigWrap = null; // an expanded Agile card's own .power-history-wrap
 
+// The expanded view is a copy of the card, so whatever redraws a card copies it across again: it stayed as it was
+// when it was opened (11 Dec 2026, the user, on the battery card). The charts look after themselves: a card's canvas
+// is moved into the view, or the view has its own .td. The card is looked up each time, as it may have been rebuilt.
+var _expandSel = null;     // the expanded card
+var _EXPAND_PARTS = {
+  power:  ['.card-title', '.dev-gauges'],
+  carbon: ['.carbon-current', '.carbon-index', '.carbon-forecast', '.carbon-time-labels'],
+  agile:  ['.card-title', '.power-history-legend', '.agile-compare'],
+  ph:     ['.power-history-legend']
+};
+function _expandClone(node) {
+  var c = node.cloneNode(true);
+  if (c.nodeType !== 1) return c;
+  c.removeAttribute('id');
+  c.querySelectorAll('[id]').forEach(function(x){ x.removeAttribute('id'); });
+  return c;
+}
+// Make `dst` read as `src` does, changing only what differs and never an id, so a bar still glides to its new level.
+function _expandMirror(src, dst) {
+  if (src.nodeType !== 1) { if (dst.nodeValue !== src.nodeValue) dst.nodeValue = src.nodeValue; return; }
+  Array.from(src.attributes).forEach(function(a) {
+    if (a.name !== 'id' && dst.getAttribute(a.name) !== a.value) dst.setAttribute(a.name, a.value);
+  });
+  Array.from(dst.attributes).forEach(function(a) {
+    if (a.name !== 'id' && !src.hasAttribute(a.name)) dst.removeAttribute(a.name);
+  });
+  var s = Array.from(src.childNodes), d = Array.from(dst.childNodes);
+  if (s.length === d.length && s.every(function(n, i){ return n.nodeName === d[i].nodeName; })) {
+    s.forEach(function(n, i){ _expandMirror(n, d[i]); });
+  } else {
+    d.forEach(function(n){ dst.removeChild(n); });
+    s.forEach(function(n){ dst.appendChild(_expandClone(n)); });
+  }
+}
+function _expandSync() {
+  var card = _expandWhich && _expandSel && document.querySelector(_expandSel);
+  if (!card) return;
+  (_EXPAND_PARTS[_expandWhich.split('-')[0]] || []).forEach(function(sel) {
+    var src = card.querySelector(sel), dst = _expandModal.querySelector(sel);
+    if (src && dst) _expandMirror(src, dst);
+  });
+  if (_expandWhich === 'carbon') _carbonModalBars();
+}
+// The expanded forecast's bars at the view's height, not the card's
+function _carbonModalBars() {
+  var modalForecast = _expandModal.querySelector('.carbon-forecast');
+  if (!modalForecast || !_lastCarbonData) return;
+  var containerH = modalForecast.getBoundingClientRect().height || 200;
+  var slots = _lastCarbonData.slots || [];
+  var maxI = Math.max.apply(null, slots.map(function(s) { return s.intensity || 0; })) || 1;
+  modalForecast.querySelectorAll('.carbon-slot').forEach(function(bar, i) {
+    if (slots[i]) bar.style.height = Math.max(4, Math.round((slots[i].intensity / maxI) * containerH)) + 'px';
+  });
+}
+
 function _expandCard(which) {
   if (event) event.stopPropagation();
   _expandWhich = which;
@@ -2813,6 +2895,7 @@ function _expandCard(which) {
   var cardId = agileCh ? 'agile-card-' + agileCh : which === 'carbon' ? 'carbon-card-wrap' : 'power-history-card-wrap';
   var card = document.getElementById(cardId);
   if (!card) return;
+  _expandSel = '#' + cardId;
 
   // Clone card content (not the expand button) into modal
   _expandModal.innerHTML = '';
@@ -2842,21 +2925,7 @@ function _expandCard(which) {
     if (clonedContent)  clonedContent.id = 'carbon-content-modal';
 
     // Redraw bars at modal size after layout settles
-    setTimeout(function() {
-      var modalForecast = _expandModal.querySelector('.carbon-forecast');
-      if (!modalForecast || !_lastCarbonData) return;
-      var containerH = modalForecast.getBoundingClientRect().height || 200;
-      var slots = _lastCarbonData.slots || [];
-      var intensities = slots.map(function(s) { return s.intensity || 0; });
-      var maxI = Math.max.apply(null, intensities) || 1;
-      var bars = modalForecast.querySelectorAll('.carbon-slot');
-      bars.forEach(function(bar, i) {
-        if (slots[i]) {
-          var h = Math.max(4, Math.round((slots[i].intensity / maxI) * containerH));
-          bar.style.height = h + 'px';
-        }
-      });
-    }, 100);
+    setTimeout(_carbonModalBars, 100);
   }
 
   // For power history: replace cloned canvas with the ACTUAL canvas element
@@ -2903,26 +2972,24 @@ function _expandCard(which) {
   _backdrop.classList.add('active');
 }
 
-// A power card expanded (22 Nov 2026, the user): its title and gauges as they are now, and its chart at the
-// modal's size, kept up to date with the cards'.
+// A power card expanded (22 Nov 2026, the user): its title and gauges, and its chart at the modal's size, all kept
+// up to date with the card's.
 function _expandPower(btn) {
   if (window.event) window.event.stopPropagation();
   var card = btn.closest('[data-ov-card]');
   var src = card && card.querySelector('.td[data-td-kind]');
   if (!src) return;
   _expandWhich = 'power';
+  _expandSel = '[data-ov-card="' + card.getAttribute('data-ov-card') + '"]';
   _expandModal.innerHTML = '';
   var closeBtn = document.createElement('button');
   closeBtn.className = 'expand-modal-close';
   closeBtn.innerHTML = '✕';
   closeBtn.addEventListener('click', _collapseAll);
   _expandModal.appendChild(closeBtn);
-  ['.card-title', '.dev-gauges'].forEach(function(sel){
+  _EXPAND_PARTS.power.forEach(function(sel){
     var el = card.querySelector(sel);
-    if (!el) return;
-    var c = el.cloneNode(true);
-    c.querySelectorAll('[id]').forEach(function(x){ x.removeAttribute('id'); });
-    _expandModal.appendChild(c);
+    if (el) _expandModal.appendChild(_expandClone(el));
   });
   var td = document.createElement('div');
   td.className = 'td';
@@ -2956,6 +3023,7 @@ function _collapseAll() {
   _backdrop.classList.remove('active');
   _expandModal.innerHTML = '';
   _expandWhich = null;
+  _expandSel = null;
 }
 
 // ESC key to collapse
@@ -3314,6 +3382,7 @@ function processCarbonData(d) {
       labelsEl.appendChild(span);
     }
   }
+  _expandSync();
 }
 
 {% if has_postcode %}
@@ -4137,6 +4206,7 @@ async function _phLoad() {
         : '';
       {% endif %}
     }
+    _expandSync();
     _phDraw();
   } catch(e) {
     var statusEl = document.getElementById('power-history-status');

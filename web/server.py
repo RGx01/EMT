@@ -1241,7 +1241,7 @@ def live_power_page():
     except Exception:
         has_agile = False
     agile_hidden = {"import": False, "export": False}
-    overview_hidden = []
+    overview_hidden, overview_hidden_read = [], False
     overview_rows, overview_card_order, overview_costs_compact = [], [], False
     overview_battery_view = {}
     overview_power_compact = False
@@ -1250,14 +1250,14 @@ def live_power_page():
         _saved = store_access.store().get_settings()
         _hid = _ap_h.hidden_channels(_saved)
         agile_hidden = {ch: ch in _hid for ch in agile_hidden}
-        overview_hidden = _overview_hidden(_saved)
+        overview_hidden, overview_hidden_read = _overview_hidden(_saved), True
         overview_rows = _overview_list(_saved, "overview_rows")
         overview_card_order = _overview_list(_saved, "overview_card_order")
         overview_costs_compact = bool(_saved.get("overview_costs_compact"))
         overview_power_compact = bool(_saved.get("overview_power_compact"))
         overview_battery_view = _overview_battery_view(_saved)
-    except Exception:
-        pass
+    except Exception as e:      # the page asks again for the hidden cards: they would all show until it was reloaded
+        logger.warning("live_power_page: the Overview's saved layout could not be read: %s", e)
 
     return render_template(
         "live_power.html",
@@ -1265,6 +1265,7 @@ def live_power_page():
         has_agile=has_agile,
         agile_hidden=agile_hidden,
         overview_hidden=overview_hidden,
+        overview_hidden_read=overview_hidden_read,
         overview_rows=overview_rows,
         overview_card_order=overview_card_order,
         overview_costs_compact=overview_costs_compact,
@@ -4451,9 +4452,13 @@ def api_settings_get():
 
 @app.route("/api/settings", methods=["POST"])
 def api_settings_post():
-    """Save settings. Only known keys accepted."""
+    """Save settings. Only known keys accepted.
+
+    `overview_card` — {"key", "hidden"} — hides or shows one Overview card; every answer carries the whole list
+    (`overview_hidden`). What is sent is put into the settings as they are on the engine thread, so two saves at
+    once, or a page holding an old list, cannot undo each other's."""
     data = request.get_json(force=True) or {}
-    saved = store_access.store().get_settings()
+    changes = {}
     for key in list(SETTINGS_DEFAULTS) + list(SETTINGS_FLAGS):
         if key in data:
             val = data[key]
@@ -4465,7 +4470,7 @@ def api_settings_post():
                         return jsonify({"error": f"{key} must be positive"}), 400
                 except (TypeError, ValueError):
                     return jsonify({"error": f"{key} must be a number"}), 400
-            saved[key] = val
+            changes[key] = val
     for name in _OVERVIEW_LISTS:
         if name not in data:
             continue
@@ -4473,16 +4478,35 @@ def api_settings_post():
         if (not isinstance(val, list) or len(val) > _OVERVIEW_HIDDEN_MAX
                 or not all(isinstance(k, str) and _OVERVIEW_CARD_KEY.match(k) for k in val)):
             return jsonify({"error": "%s must be a list of card keys" % name}), 400
-        saved[name] = list(dict.fromkeys(val))
+        changes[name] = list(dict.fromkeys(val))
     if "overview_battery_view" in data:
         val = data["overview_battery_view"]
         if (not isinstance(val, dict) or len(val) > _OVERVIEW_HIDDEN_MAX
                 or not all(isinstance(k, str) and _OVERVIEW_CARD_KEY.match(k) and x in _BATTERY_VIEWS
                            for k, x in val.items())):
             return jsonify({"error": "overview_battery_view must map card keys to soc or energy"}), 400
-        saved["overview_battery_view"] = dict(val)
-    _engine_write(lambda st: st.save_settings(saved))
-    return jsonify({"ok": True})
+        changes["overview_battery_view"] = dict(val)
+    card = data.get("overview_card")
+    if card is not None and not (isinstance(card, dict) and isinstance(card.get("key"), str)
+                                 and _OVERVIEW_CARD_KEY.match(card["key"]) and isinstance(card.get("hidden"), bool)):
+        return jsonify({"error": "overview_card must be a card key and whether it is hidden"}), 400
+
+    def _apply(st):
+        saved = dict(st.get_settings(), **changes)
+        if card is not None:
+            hidden = [k for k in _overview_hidden(saved) if k != card["key"]]
+            if card["hidden"]:
+                if len(hidden) >= _OVERVIEW_HIDDEN_MAX:
+                    return None
+                hidden.append(card["key"])
+            saved["overview_hidden"] = hidden
+        st.save_settings(saved)
+        return _overview_hidden(saved)
+
+    hidden = _engine_write(_apply)
+    if hidden is None:
+        return jsonify({"error": "too many hidden cards"}), 400
+    return jsonify({"ok": True, "overview_hidden": hidden})
 
 
 @app.route("/api/detect-bcd", methods=["GET"])
