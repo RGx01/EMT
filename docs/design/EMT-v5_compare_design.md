@@ -24,8 +24,9 @@ the months before a battery with those after it.
 - **A view of its own, *Compare***, under Usage Stats' **Show**. Not chapters added to each chart: in Devices, Solar
   yield and Rate brackets colour already means something; Flow is one diagram for one span; and on Running total,
   chapters of different lengths and seasons from nought would mislead.
-- **The other charts open a chapter as a span.** Span's picker lists the chapters under the era or tariff they
-  belong to, as a tariff's price stretches are listed under it.
+- **The other charts open a chapter as a span.** Span's picker lists the chapters of the span last compared, in
+  a group of their own at the top. As agreed they were to sit under each era and tariff, but on a real account that
+  put 56 lines into a list of 33, most of them the same days under another name (11 Dec 2026).
 - **Tariffs by Month stays.** It shows how each year went; Compare shows how each set-up went. Looked at again once
   Compare has been used.
 
@@ -39,7 +40,7 @@ holds both. It is the choice until a span is picked. Inside it:
 |---|---|
 | **What cuts it** | an era's start, or its end; an import or export tariff starting. An era replaced by another of its kind the same day is one change, "in place of" the old; a zero-length tariff is none |
 | **What does not** | anything already in place at the parent's start and not ending inside it: it is named once, as *throughout* |
-| **Offered, not ticked** | price changes inside a tariff (on Agile and Tracker there are none: their prices always move); a meter change |
+| **Offered, not ticked** | price changes inside a tariff (on Agile and Tracker there are none: their prices always move); a tariff renewed under the same name (the user, 11 Dec 2026); a meter change |
 
 - **A tick list of the changes**, all those above ticked unless noted. Unticking one merges the chapters either side.
   Only changes inside the parent are listed. Remembered for each parent.
@@ -69,7 +70,8 @@ Worked through, for the user's example:
   year, its part months are left out, and the hover says so. The first 19 days of an August are sunnier than its last
   12, and a chapter each side of the cut made the gap between them half what it was. Up to three days short is whole:
   a day lost to an outage, or a cut on the 3rd, skews little.
-- **A part month is a hollow dot**, where it is all the chapter has: a short chapter is not left blank. Its hover says how
+- **A part month is a hollow dot**, where it is all the chapter has: a short chapter is not left blank. No line joins
+  it (the user, 11 Dec 2026): seven days of a December read as a trend. Its hover says how
   many days.
 - **A month a chapter does not hold is a gap**, never nought and never joined across.
 - **Measures**: net cost, import cost, export credit, import kWh, export kWh, net p/kWh, CO₂, solar yield, and one
@@ -95,8 +97,8 @@ chapter before, over the whole months both hold**. That last is the like for lik
 once, as its figure a day in each chapter, and the column says which months. A month either
 holds only part of is left out (§4). With none shared it says so.
 
-Clicking a row or a point (PR 2; a strip piece shows or hides its line) offers to open the chapter in Devices, Flow, Rate brackets, or the
-Tariffs view, through Span. A chapter's id is its dates, so it opens the same days whatever is ticked later.
+Clicking a row or a point (a strip piece shows or hides its line) offers to open the chapter in Devices, Solar yield,
+Rate brackets, Flow or the Tariffs view, through Span. Compare keeps the span it was cut from to come back to. A chapter's id is its dates, so it opens the same days whatever is ticked later.
 
 With fewer than two chapters the view says nothing changed inside the span, and names the changes it could be cut
 at if some are unticked.

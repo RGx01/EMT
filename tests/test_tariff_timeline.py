@@ -91,6 +91,13 @@ class TheModel(unittest.TestCase):
             self.assertAlmostEqual(sum(r[4] for r in self.m[lane]), total["net"], places=6)
             self.assertEqual(sum(r[3] for r in self.m[lane]), total["days"])
 
+    def test_running_is_now_not_past_the_end_of_the_span_shown(self):
+        # 11 Dec 2026: cut to a span ending the day A did, A read as running
+        got = _run(["var m = barTrfModel(%s, %s, '2026-01-10', {from: '2026-01-01', to: '2026-01-06'});" % (
+                        json.dumps(TARIFFS), json.dumps(ROWS)),
+                    "console.log(JSON.stringify(m.rows.import.map(function (r) { return [r.t.name, r.t.running]; })));"])
+        self.assertEqual(got, [["A", False]])
+
     def test_an_import_row_carries_the_export_of_its_own_dates(self):
         a = self.m["imp"][0]
         self.assertEqual(a[:5], ["A", "2026-01-01", "2026-01-06", 5, round(5 * 1.1, 4)])
