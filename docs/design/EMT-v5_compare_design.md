@@ -90,7 +90,7 @@ difference, *Years* what each month cost:
   sums, part months and table are a chapter's. Net p/kWh over everything held is Tariffs' Month, to the penny.
 - **The chapters stay, as numbers on the lines** at the month each starts in; the strip is their key, in no line's
   colour, and the years are buttons under it in Running total's year colours.
-- **Tariffs' Month goes once this has been used in its place**, not before.
+- **Tariffs' Month went** once this had been used in its place (the user, 11 Dec 2026).
 
 ## 5. Colour and legend
 
