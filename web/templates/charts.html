@@ -739,8 +739,12 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
           <button class="bar-seg-btn"        onclick="barSetTrfMetric('kwh',this)" data-v="kwh">p/kWh</button>
         </span>
       </span>
-      <!-- Compare's own (11 Dec 2026): the measure -->
-      <span id="bar-cmp-wrap" style="display:none; align-items:center;">
+      <!-- Compare's own (11 Dec 2026): what a line is, and the measure -->
+      <span id="bar-cmp-wrap" style="display:none; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="bar-seg" id="bar-cmp-by" title="A line for each chapter, its years averaged; or a line for each year, every month its own figure">
+          <button class="bar-seg-btn active" onclick="barSetCmpBy('chapters',this)" data-v="chapters">Chapters</button>
+          <button class="bar-seg-btn"        onclick="barSetCmpBy('years',this)" data-v="years">Years</button>
+        </span>
         <select id="bar-cmp-measure" onchange="barSetCmpMeasure(this.value)" aria-label="What to compare"
                 style="font-size:12px; padding:2px 4px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:4px;"></select>
       </span>
@@ -1365,7 +1369,8 @@ function barPdfSettings() {
   var lbl = document.querySelector('#bar-sub-bar .bar-period-label');
   if (barCmp()) {                              // Compare reads no years: its measure, its span, where it is cut
     var cm = _barCmpModel;
-    add('Measure', barCmpMeasureNow().label + ' ' + barCmpPer(barCmpMeasureNow().id));
+    add('Measure', barCmpWhat());
+    add('A line for', barCmpBy === 'years' ? 'each year' : 'each chapter');
     if (cm) add('Span', cm.win.label + ', ' + barFmtDate(cm.win.from) + ' – ' + barFmtDate(barTrfLastDay(cm.win.to)));
     if (cm) add('Split at', cm.changes.filter(function(c) { return c.ticked; }).map(function(c) { return c.name + ' ' + barFmtDate(c.date); }).join(', '));
   } else add(lbl ? 'Range' : 'Years', lbl ? lbl.textContent.trim()
@@ -1811,6 +1816,7 @@ function barSaveState() {
       cmpAll:      barCmpAll,
       cmpTicks:    barCmpTicks,
       cmpOf:       barCmpOf,
+      cmpBy:       barCmpBy,
       accView:     barAccView,
       accStart:    barAccStart,
       accStanding: barAccIncStanding,
@@ -1887,6 +1893,7 @@ function barLoadState(availableYears) {
     if (typeof st.cmpAll === 'boolean') barCmpAll = st.cmpAll;
     if (st.cmpTicks && typeof st.cmpTicks === 'object' && !Array.isArray(st.cmpTicks)) barCmpTicks = st.cmpTicks;
     if (typeof st.cmpOf === 'string') barCmpOf = st.cmpOf;
+    if (st.cmpBy === 'chapters' || st.cmpBy === 'years') barCmpBy = st.cmpBy;
     if (st.accView === 'line' || st.accView === 'spiral') barAccView = st.accView;
     if (typeof st.accStart === 'string') barAccStart = st.accStart;
     barAccIncStanding = st.accStanding === true;
@@ -5873,8 +5880,9 @@ var BAR_CMP_SHORT = 3;                 // days a month may be short of and still
 var barCmpMeasure = 'net';             // barCmpMeasures' ids
 var barCmpAll = null;                  // everything held, not a span; null: not chosen yet
 var barCmpTicks = {};                  // {a parent's id: {a change's key: ticked}}, only where not the change's own default
+var barCmpBy = 'chapters';             // what a line is: 'chapters', or 'years' (11 Dec 2026, the user)
 var barCmpOf = null;                   // the span last compared: its chapters are in Span's picker
-var _barCmpShow = {};                  // {a chapter: shown}, where clicked on the strip; not kept past a reload
+var _barCmpShow = {};                  // {a chapter or 'y' + a year: shown}, where clicked on the strip; not kept past a reload
 var _barCmpOpen = false;               // whether the list of changes is open: a tick redraws it
 var _barCmpModel = null;               // what is drawn, for the hovers
 function barCmp() { return barShow === 'compare'; }
@@ -5987,20 +5995,25 @@ function barCmpMonths(rows, id, first) {
     var whole = years.some(function(q) { return q.of - q.n <= BAR_CMP_SHORT; });
     years.forEach(function(q) { q.used = !whole || q.of - q.n <= BAR_CMP_SHORT; });
     var o = barCmpSum(mine.filter(function(r) { return years.some(function(q) { return q.used && q.y === r.year; }); }), id, first);
+    var used = years.filter(function(q) { return q.used; });
     o.years = years; o.whole = whole;
+    o.of = used.length ? used.reduce(function(a, q) { return a + q.of; }, 0) / used.length : 0;      // the month's length
     return o;
   });
 }
-// Two chapters over the months both hold whole, a month counting once: the mean of each one's figures, and which
-// months (0 to 11). Null with none. Pure.
+// Two chapters over the months both hold whole, and which months (0 to 11): each month once, at its length and its
+// average day, the figure is their sum over what it is over. So twelve whole months come to the year's own figure, and
+// p/kWh is £ over kWh, as a month's is: one of little import does not count as much as a heavy one (11 Dec 2026).
+// Null with none. Pure.
 function barCmpShared(a, b) {
-  var mo = [], x = 0, y = 0;
+  var mo = [], x = [0, 0], y = [0, 0];
+  function add(s, p) { s[0] += p.num / p.n * p.of; s[1] += p.den / p.n * p.of; }
   a.forEach(function(p, i) {
     var q = b[i];
     if (p.v == null || q.v == null || !p.whole || !q.whole) return;
-    mo.push(i); x += p.v; y += q.v;
+    mo.push(i); add(x, p); add(y, q);
   });
-  return mo.length ? {a: x / mo.length, b: y / mo.length, months: mo} : null;
+  return mo.length ? {a: x[0] / x[1], b: y[0] / y[1], months: mo} : null;
 }
 // [0, 1, 2, 5] as "Jan–Mar, Jun". Pure.
 function barCmpMonthNames(mo) {
@@ -6018,8 +6031,10 @@ function barCmpCut(win, eras, tariffs, ticks, today) {
   return {changes: changes, chapters: barCmpChapters(win, changes.filter(function(c) { return c.ticked; }), win.first || win.label)};
 }
 // Everything the view draws: the window's changes, each with its tick (`ticks` over its own default), and the chapters
-// with their days, totals, months, and each against the one before. `win` {id, from, to, label}. Pure.
-function barCmpModel(win, rows, eras, tariffs, ticks, id, today) {
+// with their days, totals, months, and each against the one before. `lines`, what is drawn: the chapters, or with `by`
+// 'years' the window's calendar years, each a part of its own cut at 1 January, so no month is averaged with another's
+// (11 Dec 2026, the user: what each month cost, year on year). `win` {id, from, to, label}. Pure.
+function barCmpModel(win, rows, eras, tariffs, ticks, id, today, by) {
   var first = {};
   rows.forEach(function(r) {
     var d = barFlowYmd(r);
@@ -6028,16 +6043,39 @@ function barCmpModel(win, rows, eras, tariffs, ticks, id, today) {
     });
   });
   var cut = barCmpCut(win, eras, tariffs, ticks, today), changes = cut.changes, chs = cut.chapters;
-  chs.forEach(function(c, i) {
+  function fill(c, i, list) {
     var mine = rows.filter(function(r) { var d = barFlowYmd(r); return d >= c.from && d < c.to; });
     c.days = mine.length;
     c.tot = barTrfSum(barTrfDays(mine), c.from, c.to);
     c.all = barCmpSum(mine, id, first);
     c.months = barCmpMonths(mine, id, first);
     c.place = barCmpInPlace(eras, tariffs, c.at);
-    c.vs = i ? barCmpShared(chs[i - 1].months, c.months) : null;
+    c.vs = i ? barCmpShared(list[i - 1].months, c.months) : null;
+  }
+  chs.forEach(fill);
+  if (by !== 'years') return {win: win, changes: changes, chapters: chs, lines: chs};
+  var years = barCmpYears(win, rows);
+  years.forEach(fill);
+  return {win: win, changes: changes, chapters: chs, lines: years};
+}
+// The window's calendar years with data, oldest first, as parts of it: its first and last clipped to it. Pure.
+function barCmpYears(win, rows) {
+  var held = {};
+  rows.forEach(function(r) { var d = barFlowYmd(r); if (d >= win.from && d < win.to) held[r.year] = true; });
+  return Object.keys(held).sort().map(function(y, i) {
+    var a = y + '-01-01', b = (+y + 1) + '-01-01', from = a < win.from ? win.from : a;
+    return {n: i + 1, year: +y, name: y, from: from, at: from, to: b > win.to ? win.to : b, changes: []};
   });
-  return {win: win, changes: changes, chapters: chs};
+}
+// The chapters starting in a month of a year, and those holding any of its days. The first starts nothing: it is how
+// the span began. Pure.
+function barCmpStarts(chs, y, mo) {
+  var k = y + '-' + String(mo).padStart(2, '0');
+  return chs.filter(function(c) { return c.n > 1 && c.from.slice(0, 7) === k; });
+}
+function barCmpHolding(chs, y, mo) {
+  var k = y + '-' + String(mo).padStart(2, '0');
+  return chs.filter(function(c) { return c.days && c.from.slice(0, 7) <= k && barTrfLastDay(c.to).slice(0, 7) >= k; });
 }
 // A chapter's colour: one blue, pale for the oldest to strong for the newest (design §5) — on the dark theme strong is
 // light. By its place among all the chapters, so hiding one leaves the rest; with more than BAR_CMP_LINES the steps
@@ -6075,6 +6113,8 @@ function barCmpFmt(v, id) {
   return t + (id === 'pk' ? 'p' : id === 'co2' || id.slice(0, 4) === 'dko:' ? ' kg' : ' kWh');
 }
 function barCmpPer(id) { return id === 'pk' ? 'a kWh imported' : 'a day'; }
+// The measure in full, for the axis, the table's column and the PDF
+function barCmpWhat() { var o = barCmpMeasureNow(); return o.label + (o.id === 'pk' ? ' imported' : ' a day'); }
 
 // Everything held, as a span of its own: the only one an account with tariffs and no eras could compare them in
 function barCmpEverything() {
@@ -6106,7 +6146,12 @@ function barCmpSpans() {
   var old = /^ch:(\d{4}-\d\d-\d\d):(\d{4}-\d\d-\d\d|now)$/.exec(barSpanId || '');
   if (old && all && !out.some(function(o) { return o.id === barSpanId; })) {
     var now = old[2] === 'now' || old[2] >= all.to, from = old[1] < all.from ? all.from : old[1], to = now ? all.to : old[2];
-    if (from < to) out.unshift({id: barSpanId, group: 'A chapter opened earlier', label: 'Chapter', from: from, to: to, latest: now});
+    if (from < to) {
+      // a calendar year, or the part of one the span held; else a chapter no longer cut so
+      var y = from.slice(0, 4), year = barTrfLastDay(to).slice(0, 4) === y && (from.slice(4) === '-01-01' || (win && from === win.from)) &&
+        (now || to.slice(4) === '-01-01' || (win && to === win.to));
+      out.unshift({id: barSpanId, group: 'Opened from Compare', label: year ? y : 'Chapter', from: from, to: to, latest: now});
+    }
   }
   return out;
 }
@@ -6116,6 +6161,7 @@ function barCmpPick(id) {
   _barCmpShow = {}; _barCmpOpen = false;
   barSaveState(); barRender();
 }
+function barSetCmpBy(v, el) { barCmpBy = v === 'years' ? 'years' : 'chapters'; barSetActive('bar-cmp-by', el); barSaveState(); barRender(); }
 function barSetCmpMeasure(v) { barCmpMeasure = v; barSaveState(); barRender(); }
 function barCmpTick(key, on) {
   var m = _barCmpModel, c = m && m.changes.filter(function(x) { return x.key === key; })[0];
@@ -6130,16 +6176,24 @@ function barCmpBtnSync() {
   var b = document.getElementById('bar-cmp-btn');
   if (b) b.style.display = (barTariffs && barTariffs.length) || (barEras && barEras.length) ? '' : 'none';
 }
-// Whether a chapter's line is drawn: as clicked on the strip, else the newest BAR_CMP_LINES with days
+function barCmpKey(c) { return c.year ? 'y' + c.year : c.from; }
+// A line's colour: a chapter's by its place; a year's as Running total's years from 1 January, its place among all the
+// data's years, so a shorter span leaves them
+function barCmpLineColor(m, c) {
+  if (!c.year) return barCmpColor(c.n - 1, m.lines.length, barIsDark()).line;
+  return BAR_ACC_YC[(c.year - barData.reduce(function(a, r) { return Math.min(a, r.year); }, c.year)) % BAR_ACC_YC.length];
+}
+// Whether a line is drawn: as clicked on the strip or the years, else the newest BAR_CMP_LINES with days
 function barCmpShown(m, c) {
   if (!c.days) return false;
-  if (typeof _barCmpShow[c.from] === 'boolean') return _barCmpShow[c.from];
-  return m.chapters.filter(function(x) { return x.days && x.n > c.n; }).length < BAR_CMP_LINES;
+  var k = barCmpKey(c);
+  if (typeof _barCmpShow[k] === 'boolean') return _barCmpShow[k];
+  return m.lines.filter(function(x) { return x.days && x.n > c.n; }).length < BAR_CMP_LINES;
 }
 function barCmpToggle(n) {
-  var m = _barCmpModel, c = m && m.chapters[n - 1];
+  var m = _barCmpModel, c = m && m.lines[n - 1];
   if (!c || !c.days) return;
-  _barCmpShow[c.from] = !barCmpShown(m, c);
+  _barCmpShow[barCmpKey(c)] = !barCmpShown(m, c);
   barRender();
 }
 // A chapter in another view, through Span (design §6): a menu where its dot or its row was clicked
@@ -6149,21 +6203,22 @@ function barCmpViews() {
                                          barTariffs && barTariffs.length ? [['tariffs', 'Tariffs']] : []);
 }
 function barCmpMenuClose() { var e = document.getElementById('bar-cmp-menu'); if (e) e.remove(); }
-function barCmpMenu(n, ev) {
-  var m = _barCmpModel, c = m && m.chapters[n - 1];
+// `strip`, a chapter clicked on the strip while the lines are years
+function barCmpMenu(n, ev, strip) {
+  var m = _barCmpModel, c = m && (strip ? m.chapters : m.lines)[n - 1];
   barCmpMenuClose();
   if (!c || !c.days) return;
   _barCmpMenuAt = ev.timeStamp;
   var box = document.createElement('div');
   box.id = 'bar-cmp-menu';
   box.setAttribute('role', 'group');
-  box.innerHTML = '<div><b>' + c.n + '</b>&nbsp; ' + _eraEsc(c.name) + '<small>' + barCmpDates(c) + '</small></div><p>Open this chapter in</p>' +
-    barCmpViews().map(function(v) { return '<button type="button" onclick="barCmpOpenIn(' + c.n + ',\'' + v[0] + '\')">' + v[1] + '</button>'; }).join('');
+  box.innerHTML = '<div>' + (c.year ? '' : '<b>' + c.n + '</b>&nbsp; ') + _eraEsc(c.name) + '<small>' + barCmpDates(c) + '</small></div><p>Open this ' + (c.year ? 'year' : 'chapter') + ' in</p>' +
+    barCmpViews().map(function(v) { return '<button type="button" onclick="barCmpOpenIn(' + c.n + ',\'' + v[0] + '\',' + !!strip + ')">' + v[1] + '</button>'; }).join('');
   document.body.appendChild(box);
   barTipPlace(box, ev);
 }
-function barCmpOpenIn(n, show) {
-  var m = _barCmpModel, c = m && m.chapters[n - 1];
+function barCmpOpenIn(n, show, strip) {
+  var m = _barCmpModel, c = m && (strip ? m.chapters : m.lines)[n - 1];
   barCmpMenuClose();
   if (!c) return;
   if (barPeriod !== 'span') barLastPeriod = barPeriod;
@@ -6196,6 +6251,7 @@ function barCmpSyncUI() {
    'bar-br-note', 'bar-series-slot', 'bar-acc-wrap', 'bar-acc'].forEach(function(id) { vis(id, false); });
   vis('barChart', true, '');
   vis('bar-cmp-wrap', true, 'flex');
+  document.querySelectorAll('#bar-cmp-by .bar-seg-btn').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-v') === barCmpBy); });
   var now = barCmpMeasureNow(), sel = document.getElementById('bar-cmp-measure');
   vis('bar-car-seg', !!EMT.hasEvMeter && now.id.slice(0, 2) === 'dk', 'inline-flex');    // the car's share moves the devices alone
   if (sel) sel.innerHTML = barCmpMeasures().map(function(g) {
@@ -6242,21 +6298,36 @@ function barCmpDates(c) {
 }
 // The legend: the span as a strip, cut into its chapters at their widths (design §5), each with its name over its dates.
 // Dates with no room wrap under the 1px before them, out of sight, and never show in part. Inline styles: the PDF
-// copies it.
+// copies it. With a line a year the strip is the key to the chapters' numbers on the chart, in no line's colour, and
+// the years are under it (barCmpYearsLegend).
 function barCmpStrip(m) {
-  var n = m.chapters.length, dark = barIsDark();
+  var n = m.chapters.length, dark = barIsDark(), yr = m.lines !== m.chapters;
+  if (yr && n < 2) return barCmpYearsLegend(m);
   return '<div class="bar-cmp-strip" style="display:flex;gap:2px;flex:1 1 100%;width:100%;" onmouseleave="barCmpMark(null)">' + m.chapters.map(function(c, i) {
-    var col = barCmpColor(i, n, dark), on = barCmpShown(m, c), w = Math.max(1, barDayNo(c.to) - barDayNo(c.from));
-    return '<button type="button" aria-pressed="' + on + '" title="' + _eraEsc(barCmpAbout(c)) + '" onclick="barCmpToggle(' + c.n + ')"' +
-      ' onmouseenter="barCmpMark(' + (on ? c.n : 'null') + ')" style="flex:' + w + ' 1 0;min-width:26px;height:40px;padding:0 8px;overflow:hidden;' +
+    var col = yr ? {line: 'var(--border)', ink: 'var(--text)'} : barCmpColor(i, n, dark), on = yr || barCmpShown(m, c), w = Math.max(1, barDayNo(c.to) - barDayNo(c.from));
+    return '<button type="button"' + (yr ? '' : ' aria-pressed="' + on + '"') + ' title="' + _eraEsc(barCmpAbout(c)) + '" onclick="' +
+      (yr ? 'barCmpMenu(' + c.n + ', event, true)"' : 'barCmpToggle(' + c.n + ')" onmouseenter="barCmpMark(' + (on ? c.n : 'null') + ')"') + ' style="flex:' + w + ' 1 0;min-width:26px;height:40px;padding:0 8px;overflow:hidden;' +
       'text-align:left;font-size:12px;border-radius:4px;cursor:pointer;-webkit-print-color-adjust:exact;print-color-adjust:exact;' +
       (on ? 'border:1px solid ' + col.line + ';background:' + col.line + ';color:' + col.ink + ';'
           : 'border:1px dashed var(--border);background:transparent;color:var(--muted);') + '"><span style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><b>' + c.n + '</b>&nbsp; ' + _eraEsc(c.name) + '</span>' +
       '<span style="display:flex;flex-wrap:wrap;align-content:flex-start;height:14px;line-height:14px;overflow:hidden;font-size:11px;">' +
       '<span style="width:1px;height:14px;"></span><span style="white-space:nowrap;">' + barCmpDates(c) + '</span></span></button>';
-  }).join('') + '</div><span>' + (n > 1 ? 'Each line is a chapter folded onto one year: a dot is its average ' + barCmpPer(barCmpMeasureNow().id) +
+  }).join('') + '</div>' + (yr ? barCmpYearsLegend(m) : '<span>' + (n > 1 ? 'Each line is a chapter folded onto one year: a dot is ' + (barCmpMeasureNow().id === 'pk' ? 'what a kWh imported cost' : 'its average a day') +
     ' that month, over every year it holds the whole month. ○ it holds only part of one, so no line joins it. ' +
-    'Click a chapter to show or hide its line, or a dot or a row of the table to open its chapter in another view. A gap between two lines is prices, weather and habits too, not the change alone.' : '') + '</span>';
+    'Click a chapter to show or hide its line, or a dot or a row of the table to open its chapter in another view. A gap between two lines is prices, weather and habits too, not the change alone.' : '') + '</span>');
+}
+// The years, a button each to show or hide its line, and what the chart is
+function barCmpYearsLegend(m) {
+  return m.lines.map(function(c) {
+    var on = barCmpShown(m, c);
+    return '<button type="button" aria-pressed="' + on + '" title="' + _eraEsc(barCmpAbout(c)) + '" onclick="barCmpToggle(' + c.n + ')" onmouseenter="barCmpMark(' +
+      (on ? c.n : 'null') + ')" onmouseleave="barCmpMark(null)" style="display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:4px;cursor:pointer;' +
+      'font-size:12px;background:transparent;-webkit-print-color-adjust:exact;print-color-adjust:exact;' +
+      (on ? 'border:1px solid var(--border);color:var(--text);' : 'border:1px dashed var(--border);color:var(--muted);') + '"><span class="bar-legend-dot" style="background:' +
+      barCmpLineColor(m, c) + ';margin:0;' + (on ? '' : 'opacity:0.4;') + '"></span>' + c.name + '</button>';
+  }).join('') + '<span>Each line is a year: a dot is ' + (barCmpMeasureNow().id === 'pk' ? 'what a kWh imported cost' : 'the average a day') + ' that month alone. ○ part of a month, so no line joins it. ' +
+    (m.chapters.length > 1 ? 'A number is where that chapter starts. Click a chapter to open it in another view, ' : 'Click ') +
+    'a year to show or hide its line, or a dot or a row of the table to open its year in another view. A gap between two lines is prices, weather and habits too.</span>';
 }
 // Each line's number at its last point, so a line is never known by its shade alone; nudged apart where two meet
 var barCmpEnds = {
@@ -6266,7 +6337,7 @@ var barCmpEnds = {
     chart.data.datasets.forEach(function(d, i) {
       var pts = chart.getDatasetMeta(i).data, k = -1;
       d.data.forEach(function(p, j) { if (p.y != null) k = j; });
-      if (k >= 0 && pts[k]) at.push({x: pts[k].x + 9, y: pts[k].y, n: d.cmp, col: d.cmpLine});
+      if (k >= 0 && pts[k]) at.push({x: pts[k].x + 9, y: pts[k].y, n: d.cmpTag, col: d.cmpLine});
     });
     at.sort(function(a, b) { return a.y - b.y; });
     at.forEach(function(p, i) {
@@ -6274,6 +6345,29 @@ var barCmpEnds = {
     });
     c.save(); c.font = '600 12px sans-serif'; c.textBaseline = 'middle'; c.textAlign = 'left';
     at.forEach(function(p) { c.fillStyle = p.col; c.fillText(p.n, p.x, p.y); });
+    c.restore();
+  }
+};
+// With a line a year: the number of each chapter over the dot of the month it starts in, ringed as the strip's are named
+var barCmpStartMarks = {
+  id: 'emtCmpStarts',
+  afterDatasetsDraw: function(chart) {
+    var c = chart.ctx, th = barGetTheme(), done = [];
+    c.save(); c.font = '600 11px sans-serif'; c.textBaseline = 'middle'; c.textAlign = 'center';
+    chart.data.datasets.forEach(function(d, i) {
+      var pts = chart.getDatasetMeta(i).data;
+      d.data.forEach(function(p, j) {
+        if (!p.st || !p.st.length || p.y == null || !pts[j]) return;
+        var t = p.st.map(function(x) { return x.n; }).join(', '), w = Math.max(16, c.measureText(t).width + 8), x = pts[j].x;
+        var dir = pts[j].y - 16 < chart.chartArea.top + 8 ? 1 : -1, y = pts[j].y + dir * 16;
+        // clear of another year's number in the same month: stacked, not over it
+        while (done.some(function(q) { return q.j === j && Math.abs(q.y - y) < 18; })) y += dir * 18;
+        done.push({j: j, y: y});
+        c.beginPath(); if (c.roundRect) c.roundRect(x - w / 2, y - 8, w, 16, 8); else c.rect(x - w / 2, y - 8, w, 16);
+        c.fillStyle = th.tooltipBg; c.fill(); c.strokeStyle = d.cmpLine; c.lineWidth = 1.5; c.stroke();
+        c.fillStyle = th.tooltipTitle; c.fillText(t, x, y + 0.5);
+      });
+    });
     c.restore();
   }
 };
@@ -6295,10 +6389,11 @@ function barCmpRender() {
   if (!win) return;
   if (barCmpOf !== win.id) { barCmpOf = win.id; barSaveState(); }
   var id = barCmpMeasureNow().id;
-  var m = _barCmpModel = barCmpModel(win, barData, barEras, barTariffs, barCmpTicks[win.id], id, barTodayStr());
+  var m = _barCmpModel = barCmpModel(win, barData, barEras, barTariffs, barCmpTicks[win.id], id, barTodayStr(), barCmpBy);
   var off = m.changes.some(function(c) { return !c.ticked; });
   if (sub) sub.insertAdjacentHTML('beforeend', barCmpCutsHtml(m) + '<span style="font-size:12px;color:var(--muted);">' +
     (m.chapters.length > 1 ? m.chapters.length + ' chapters' :
+     barCmpBy === 'years' ? '' :
      !m.changes.length ? 'Nothing changed inside this span. Try a longer one, or add your home’s eras from the ⚙︎ menu.' :
      off ? 'One chapter: tick a change to split the span there.' : 'One chapter: its changes all fall within ' + BAR_CMP_NEAR + ' days of its start.') + '</span>');
   if (leg) leg.innerHTML = barCmpStrip(m);
@@ -6311,13 +6406,14 @@ function barCmpAt(evt) {
   return hit ? ch.data.datasets[hit.datasetIndex].cmp : null;
 }
 function barCmpChart(m, id) {
-  var ctx = document.getElementById('barChart'), th = barGetTheme(), dark = barIsDark(), n = m.chapters.length;
+  var ctx = document.getElementById('barChart'), th = barGetTheme(), n = m.lines.length, yr = m.lines !== m.chapters;
   ctx.style.width = ''; ctx.style.height = '';
   ctx.removeAttribute('width'); ctx.removeAttribute('height');
-  var sets = m.chapters.filter(function(c) { return barCmpShown(m, c); }).map(function(c) {
-    var col = barCmpColor(c.n - 1, n, dark).line, w = c.n === n ? 3 : 2;
-    return {label: c.name, cmp: c.n, cmpLine: col, cmpWidth: w, cmpFaint: col.replace('hsl(', 'hsla(').replace(')', ', 0.35)'),
-            data: c.months.map(function(o, i) { return {x: i, y: o.v == null ? null : Math.round(o.v * 1000) / 1000, o: o, c: c}; }),
+  var sets = m.lines.filter(function(c) { return barCmpShown(m, c); }).map(function(c) {
+    var col = barCmpLineColor(m, c), w = c.n === n ? 3 : 2;
+    return {label: c.name, cmp: c.n, cmpTag: yr ? c.name : c.n, cmpLine: col, cmpWidth: w, cmpFaint: col[0] === '#' ? col + '59' : col.replace('hsl(', 'hsla(').replace(')', ', 0.35)'),
+            data: c.months.map(function(o, i) { return {x: i, y: o.v == null ? null : Math.round(o.v * 1000) / 1000, o: o, c: c,
+                                                       st: yr ? barCmpStarts(m.chapters, c.year, i + 1) : null}; }),
             borderColor: col, backgroundColor: col, borderWidth: w, spanGaps: false, pointRadius: 3.5, pointHitRadius: 8,
             // a part month is a dot alone: a week of one must not read as the line's next step
             segment: {borderColor: function(s) { return s.p0.raw.o.whole && s.p1.raw.o.whole ? undefined : 'transparent'; }},
@@ -6328,10 +6424,10 @@ function barCmpChart(m, id) {
   barChartInstance = new Chart(ctx, {
     type: 'line',
     data: {datasets: sets},
-    plugins: [barCmpEnds],
+    plugins: yr ? [barCmpEnds, barCmpStartMarks] : [barCmpEnds],
     options: {
       responsive: true, maintainAspectRatio: false, parsing: false, animation: barPdfLight ? false : undefined,
-      layout: {padding: {right: 18}},
+      layout: {padding: {right: yr ? 36 : 18, top: yr ? 12 : 0}},
       interaction: {mode: 'nearest', intersect: false},
       onHover: function(evt, els) {
         var d = els.length && barChartInstance && barChartInstance.data.datasets[els[0].datasetIndex];
@@ -6344,13 +6440,15 @@ function barCmpChart(m, id) {
         tooltip: {backgroundColor: th.tooltipBg, borderColor: th.tooltipBorder, borderWidth: 1,
                   titleColor: th.tooltipTitle, bodyColor: th.tooltipBody,
                   callbacks: {
-                    title: function(it) { var p = it.length && it[0].raw; return p ? BAR_ACC_MON[p.x] + ' · ' + p.c.n + '  ' + p.c.name : ''; },
+                    title: function(it) { var p = it.length && it[0].raw; return !p ? '' : yr ? BAR_ACC_MON[p.x] + ' ' + p.c.name : BAR_ACC_MON[p.x] + ' · ' + p.c.n + '  ' + p.c.name; },
                     label: function(it) {
                       var p = it.raw, o = p.o, out = [barCmpFmt(o.v, id) + ' ' + barCmpPer(id) + ' over ' + o.n + ' day' + (o.n === 1 ? '' : 's')];
                       o.years.forEach(function(q) {
                         if (o.years.length > 1 || q.n < q.of) out.push(q.y + ': ' + barCmpFmt(q.v, id) +
                           (q.n < q.of ? ', ' + q.n + ' of ' + q.of + ' days' + (q.used ? '' : ', left out') : ''));
                       });
+                      if (yr) return out.concat(m.chapters.length < 2 ? [] : barCmpHolding(m.chapters, p.c.year, p.x + 1).map(function(x) {
+                        return (p.st.indexOf(x) === -1 ? '' : 'From ' + barFmtDate(x.from) + ': ') + x.n + '  ' + x.name; }));
                       return out.concat(p.c.place.length ? ['In place: ' + p.c.place.slice(0, 3).join(', ')].concat(
                         p.c.place.length > 3 ? [p.c.place.slice(3).join(', ')] : []) : []);
                     }}}
@@ -6360,7 +6458,7 @@ function barCmpChart(m, id) {
             afterBuildTicks: function(ax) { ax.ticks = BAR_ACC_MON.map(function(_, i) { return {value: i}; }); },
             ticks: {color: th.axisC, font: {size: 11}, autoSkip: false, callback: function(v) { return BAR_ACC_MON[v] || ''; }}},
         y: {grid: {color: function(g) { return g.tick && g.tick.value === 0 ? th.axisC : th.gridC; }},
-            title: {display: true, text: barCmpMeasureNow().label + ' ' + barCmpPer(id), color: th.axisC, font: {size: 11}},
+            title: {display: true, text: barCmpWhat(), color: th.axisC, font: {size: 11}},
             ticks: {color: th.axisC, font: {size: 11}, callback: function(v) { return barCmpFmt(v, id); }}}
       }
     }
@@ -6368,12 +6466,13 @@ function barCmpChart(m, id) {
 }
 // A row a chapter, newest first, the span's total in the sticky header (design §6). The chapters' days and £ add up to
 // it. The last column is the like for like: the measure over the months this chapter and the one before both hold whole.
+// With a line a year, a row a year, the same.
 function barCmpTable(m, id) {
   var tbl = document.getElementById('bar-table');
   if (!tbl) return;
   tbl.classList.add('trf');
-  var what = barCmpMeasureNow().label + ' ' + barCmpPer(id), T = {days: 0, ik: 0, ic: 0, sc: 0, ek: 0, ec: 0, net: 0}, all = {num: 0, den: 0, n: 0};
-  m.chapters.forEach(function(c) {
+  var what = barCmpWhat(), T = {days: 0, ik: 0, ic: 0, sc: 0, ek: 0, ec: 0, net: 0}, all = {num: 0, den: 0, n: 0};
+  m.lines.forEach(function(c) {
     ['days', 'ik', 'ic', 'sc', 'ek', 'ec', 'net'].forEach(function(k) { T[k] += c.tot[k]; });
     ['num', 'den', 'n'].forEach(function(k) { all[k] += c.all[k]; });
   });
@@ -6395,15 +6494,15 @@ function barCmpTable(m, id) {
       ' <div style="color:var(--muted);font-size:11px;">' + barCmpFmt(c.vs.a, id) + ' → ' + barCmpFmt(c.vs.b, id) + ', ' +
       barCmpMonthNames(c.vs.months) + '</div></td>';
   }
-  var n = m.chapters.length, dark = barIsDark();
-  tbl.innerHTML = '<thead><tr>' + ['Chapter', 'Dates', 'Days', 'Import', 'Import £', 'Standing', 'Export', 'Export £', 'Net £', what, 'Against the one before']
+  var yr = m.lines !== m.chapters;
+  tbl.innerHTML = '<thead><tr>' + [yr ? 'Year' : 'Chapter', 'Dates', 'Days', 'Import', 'Import £', 'Standing', 'Export', 'Export £', 'Net £', what, yr ? 'Against the year before' : 'Against the one before']
       .map(function(h, i) { return '<th' + (i === 8 ? ' class="col-total"' : '') + (i > 8 ? ' style="white-space:normal;"' : '') + '>' + _eraEsc(h.replace('£', barCurrency)) + '</th>'; }).join('') +
     '</tr><tr class="totals-row"><td style="font-weight:600;white-space:normal;min-width:120px;max-width:240px;">' + _eraEsc(m.win.label) + '</td>' + when(m.win.from, m.win.to) +
     cells(T, all.v) + '<td></td></tr></thead><tbody>' +
-    m.chapters.slice().reverse().map(function(c) {
+    m.lines.slice().reverse().map(function(c) {
       return '<tr data-row="c' + c.n + '" title="' + _eraEsc(barCmpAbout(c)) + '"' + (c.days ? ' style="cursor:pointer;" onclick="barCmpMenu(' + c.n + ', event)"' : '') + (barCmpShown(m, c) ? ' onmouseenter="barCmpMark(' + c.n + ', true)" onmouseleave="barCmpMark(null)"' : '') +
         '><td style="white-space:normal;min-width:120px;max-width:240px;font-weight:600;"><span class="bar-legend-dot" style="background:' +
-        barCmpColor(c.n - 1, n, dark).line + ';margin-right:5px;"></span>' + c.n + '&nbsp; ' + _eraEsc(c.name) + '</td>' +
+        barCmpLineColor(m, c) + ';margin-right:5px;"></span>' + (yr ? '' : c.n + '&nbsp; ') + _eraEsc(c.name) + '</td>' +
         when(c.from, c.to) + cells(c.tot, c.all.v) + against(c) + '</tr>';
     }).join('') + '</tbody>';
 }

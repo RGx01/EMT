@@ -28,7 +28,7 @@ the months before a battery with those after it.
   a group of their own at the top. As agreed they were to sit under each era and tariff, but on a real account that
   put 56 lines into a list of 33, most of them the same days under another name (11 Dec 2026).
 - **Tariffs by Month stays.** It shows how each year went; Compare shows how each set-up went. Looked at again once
-  Compare has been used.
+  Compare has been used: it was, the same day, and Compare was given Years (§4).
 
 ## 3. The chapters
 
@@ -80,6 +80,16 @@ Worked through, for the user's example:
   A measure the home has no data for is not offered, and a device's months before its data are gaps.
 - **Hover** a point: the chapter, its figure, its days and years, and what is in place.
 
+**Chapters or Years** (the user, 11 Dec 2026, of Tariffs' Month: "it shows the true cost per kWh … the compare view
+tries to average months within a chapter"). A switch beside the measure. *Chapters* asks whether a change made a
+difference, *Years* what each month cost:
+
+- **A line a calendar year, no month averaged with another's.** A year is a part of the span cut at 1 January, so its
+  sums, part months and table are a chapter's. Net p/kWh over everything held is Tariffs' Month, to the penny.
+- **The chapters stay, as numbers on the lines** at the month each starts in; the strip is their key, in no line's
+  colour, and the years are buttons under it in Running total's year colours.
+- **Tariffs' Month goes once this has been used in its place**, not before.
+
 ## 5. Colour and legend
 
 - **One hue, pale for the oldest to strong for the newest**, in the light and the dark theme. Tariff or device
@@ -94,7 +104,9 @@ Worked through, for the user's example:
 
 A row a chapter, newest first: its dates and days, what changed, its totals, its figure a day, and **against the
 chapter before, over the whole months both hold**. That last is the like for like: each shared calendar month counts
-once, as its figure a day in each chapter, and the column says which months. A month either
+once, as its figure a day in each chapter, and the column says which months. Each counts at
+its length, so twelve whole months come to the year's own figure, and p/kWh is their £ over their kWh, not the mean of
+the months' prices. A month either
 holds only part of is left out (§4). With none shared it says so.
 
 Clicking a row or a point (a strip piece shows or hides its line) offers to open the chapter in Devices, Solar yield,
