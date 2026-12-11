@@ -2393,6 +2393,36 @@ function barTariffPricesAt(a, iso) {
   return { from: from, to: next, rows: rows };
 }
 
+// What changed in an agreement's prices on `iso`, one of its price changes: [{name, was, now}] in pence inc VAT,
+// to the 0.01p shown, the unit rates in time order and then the standing charge. A band at several times of day (Cosy's)
+// is said once. `was` null for a band or window it did not have before; Agile's half-hourly is none. Pure.
+function barTariffMoves(a, iso) {
+  var before = [a.from].concat(barTariffPriceStarts(a)).filter(function(d) { return d < iso; }).pop();
+  if (!before) return [];
+  var now = barTariffPricesAt(a, iso).rows, was = barTariffPricesAt(a, before).rows, seen = {};
+  function r2(v) { return Math.round(v * 100) / 100; }
+  function like(p, win) {
+    return was.filter(function(q) { return q.kind === p.kind && q.band === p.band && q.inc != null && (!win || (q.window || '') === (p.window || '')); })[0];
+  }
+  return now.filter(function(p) { return p.inc != null; }).sort(function(x, y) {
+    return (x.kind === 'standing') - (y.kind === 'standing') || String(x.window || '').localeCompare(String(y.window || ''));
+  }).map(function(p) {
+    var q = like(p, true) || like(p, false);
+    return {name: p.kind === 'standing' ? 'standing charge' : p.band ? p.band.replace(/_/g, '-') : a.direction === 'export' ? 'export rate' : 'unit rate',
+            was: q ? r2(q.inc) : null, now: r2(p.inc)};
+  }).filter(function(o) {
+    var k = JSON.stringify(o), dup = seen[k];
+    seen[k] = true;
+    return !dup && o.was !== o.now;
+  });
+}
+// One of them in words: "peak 25.40p → 27.77p (+2.37p)". Pure.
+function barTariffMoveText(o) {
+  if (o.was === null) return o.name + ' now ' + o.now.toFixed(2) + 'p';
+  var d = o.now - o.was;
+  return o.name + ' ' + o.was.toFixed(2) + 'p → ' + o.now.toFixed(2) + 'p (' + (d < 0 ? '−' : '+') + Math.abs(d).toFixed(2) + 'p)';
+}
+
 // The hover's price lines: one row per time window, in time order from midnight (Go and Intelligent
 // two, Cosy seven — the user, 31 Oct 2026), else the flat rate; Agile's "half-hourly"; then the
 // standing charge.
@@ -2480,6 +2510,17 @@ function barTariffShow(a, ev, iso) {
         tip.appendChild(vat);
       }
       lines.forEach(function(l) { var d = document.createElement('div'); d.textContent = l; tip.appendChild(d); });
+      var moved = at.from !== a.from && !barTariffPricesMove(a) ? barTariffMoves(a, at.from) : [];
+      if (moved.length) {
+        var was = document.createElement('div');
+        was.style.cssText = 'margin-top:4px;color:var(--muted);font-size:11px;';
+        was.textContent = 'Changed ' + barFmtDate(at.from) + ':';
+        tip.appendChild(was);
+        moved.forEach(function(o) {
+          var d = document.createElement('div'); d.style.cssText = 'color:var(--muted);font-size:11px;';
+          d.textContent = barTariffMoveText(o); tip.appendChild(d);
+        });
+      }
     }
   }
   barTipPlace(tip, ev);
@@ -5799,6 +5840,8 @@ function barTrfTable(m) {
         var s = r.stretches[j], g = s.fig;
         var sn = g.across.length > 1 ? '<div style="color:var(--muted);font-size:11px;">' + other + ' across ' +
           esc(g.across.join(' and ')) + '</div>' : '';
+        if (j) sn = barTariffMoves(r.t.a, s.s.from).map(function(o) {      // what the change was, under its name
+          return '<div style="color:var(--muted);font-size:11px;">' + esc(barTariffMoveText(o)) + '</div>'; }).join('') + sn;
         html += '<tr data-row="' + lane[0] + i + '.' + j + '" style="cursor:pointer;" onclick="barTrfOpenStretch(\'' + lane + '\',' + i + ',' + j + ')">' +
           name(esc(s.s.label), sn, 'padding-left:18px;') + when(g) + cells(g) + '</tr>';
       }
@@ -5855,7 +5898,7 @@ function barCmpChanges(win, eras, tariffs, today) {
       barTariffChangeDays(a, today).filter(inside).forEach(function(d) {
         out.push({key: (exp ? 'xp:' : 'ip:') + a.from + '@' + d, date: d, type: 'price', icon: exp ? '↑' : '↓',
                   name: a.name + (barTariffVatOnly(a, d) ? ' VAT change' : ' price change'),
-                  note: exp ? 'export' : 'import', on: false});
+                  note: [exp ? 'export' : 'import'].concat(barTariffMoves(a, d).map(barTariffMoveText)).join(' · '), on: false});
       });
     });
   });

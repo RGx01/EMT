@@ -35,7 +35,7 @@ def _js_fn(src, name):
 
 
 FNS = ["barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly",
-       "barTariffPricesMove", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal",
+       "barTariffPricesMove", "barTariffPricesAt", "barTariffMoves", "barTariffMoveText", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal",
        "barCmpSum", "barCmpMonths", "barCmpShared", "barCmpMonthNames", "barCmpModel", "barCmpColor"]
 
 

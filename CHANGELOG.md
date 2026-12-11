@@ -13,6 +13,9 @@ internal name for everything before the first public release and never appears i
   June against another — in net cost, import, export, p/kWh, CO₂, solar yield or one device. A month a chapter
   holds in two years is the average of them, and a part month never skews a whole one. You choose which changes
   start a chapter, and the table sets each against the one before over the whole months both had.
+- **What a tariff's price change was.** Each price change in the Tariffs view's table now lists the prices that
+  moved, before and after with the difference — "peak 25.40p → 27.77p (+2.37p)" — VAT included. Hovering a
+  tariff says the same, as does Compare's list of changes.
 - **An expanded Overview card keeps up.** Opened large, a card kept the readings it had when you opened it:
   a battery's level and gauges, the meter, the car, the heat pump, Carbon Intensity, the Agile cards'
   prices and Smart Charging's list. They now update as the card does.
