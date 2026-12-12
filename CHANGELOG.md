@@ -7,6 +7,8 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **Where from in the PDF.** A Compare PDF with Where from open had its figures but no bridge: the PDF didn't
+  carry its styles. It does now, at the page's width, and without the Where from buttons.
 - **Overview's chart labels are readable in the light theme.** The 48-hour history's axis text was a pale grey
   (2.5:1 on white); it's the darker grey of Overview's other charts now.
 - **Grey text you can read in the dark theme.** The dark theme's secondary grey — dates, notes, table cells, chart

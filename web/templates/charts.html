@@ -1447,6 +1447,17 @@ function chartsPdfExport() {
   iconImg.src = BASE_PATH + '/static/icon.png';
 }
 
+// The page's own style rules whose selector matches `re` (not those in a media query: the phone's), as CSS text
+function barPdfRules(re) {
+  var out = [];
+  Array.prototype.forEach.call(document.styleSheets, function(sh) {
+    var rules;
+    try { rules = sh.cssRules; } catch (e) { return; }           // another origin's sheet cannot be read
+    Array.prototype.forEach.call(rules || [], function(r) { if (r.selectorText && re.test(r.selectorText)) out.push(r.cssText); });
+  });
+  return out.join('');
+}
+
 function _doPdfExport(win, iconSrc) {
   var genDate   = new Date().toLocaleString();
   var tabLabels = { daily: 'Billing Charts', heatmap: 'Heatmaps', bar: 'Usage Stats' };
@@ -1697,7 +1708,11 @@ function _doPdfExport(win, iconSrc) {
       '.sp-mo{font-family:ui-monospace,monospace;font-size:15px;letter-spacing:.06em;fill:#1a1a1a;opacity:.72;font-weight:600;}' +
       '.sp-rl{font-family:ui-monospace,monospace;font-size:15px;fill:#1a1a1a;opacity:.6;font-weight:500;}' +
       '.sp-cm{font-family:ui-monospace,monospace;font-size:11px;letter-spacing:.13em;text-transform:uppercase;fill:#8a8f98;}' +
-      '.sp-cv{font-size:29px;font-weight:650;fill:#1a1a1a;} .sp-cu{font-size:12px;fill:#8a8f98;}';
+      '.sp-cv{font-size:29px;font-weight:650;fill:#1a1a1a;} .sp-cu{font-size:12px;fill:#8a8f98;}' +
+      // Compare's Where from: the page's own rules for it, so its bridge has its bars, at the page's width
+      barPdfRules(/bar-cmp-(split|bridge)/) +
+      '.bar-cmp-split{position:static!important;width:auto!important;max-width:none!important;}' +
+      '.bar-cmp-split-row>td{text-align:left;} .bar-cmp-why{display:none;}';
 
     var chartSection = accShots
       ? '<div style="display:grid;grid-template-columns:repeat(' + Math.min(3, accShots.length) + ',1fr);gap:10px;margin-bottom:12px;">' +
