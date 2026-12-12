@@ -515,6 +515,25 @@ class ThePage(unittest.TestCase):
         self.assertIn("'<tr class=\"bar-cmp-split-row\"><td colspan=\"11\">' + barCmpSplitHtml(m, c)", t)
         self.assertIn("barBrFetch('resolution=day&kind=all')", _js_fn(CHARTS, "barCmpBrReady"))
 
+    def test_where_from_is_in_the_pdf(self):
+        # the PDF is its own page with its own short stylesheet: without the bridge's rules its bars had no size
+        f = _js_fn(CHARTS, "_doPdfExport")
+        self.assertIn("barPdfRules(/bar-cmp-(split|bridge)/)", f)
+        self.assertIn(".bar-cmp-split{position:static!important;width:auto!important;", f)
+        self.assertIn(".bar-cmp-why{display:none;}", f)
+
+    @unittest.skipUnless(shutil.which("node"), "node not available")
+    def test_the_pdf_takes_the_pages_own_rules(self):
+        js = _js_fn(CHARTS, "barPdfRules") + """
+function R(sel) { return {selectorText: sel, cssText: sel + '{x:1}'}; }
+var document = {styleSheets: [
+  {cssRules: [R('.bar-cmp-split'), R('#bar-table td'), {cssText: '@media (max-width:600px){...}'}, R('.bar-cmp-bridge-step')]},
+  {get cssRules() { throw new Error('another origin'); }}]};
+console.log(JSON.stringify(barPdfRules(/bar-cmp-(split|bridge)/)));
+"""
+        out = subprocess.run(["node", "-e", js], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), ".bar-cmp-split{x:1}.bar-cmp-bridge-step{x:1}")
+
     def test_where_from_says_which_years_it_compares(self):
         # "Oct–Nov against 2" read as the same months: they are a year apart
         f = _js_fn(CHARTS, "barCmpSplitHtml")
