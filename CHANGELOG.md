@@ -7,6 +7,10 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **Rounded rate lines on the billing day charts.** Where the rate changes, the line now turns a rounded corner
+  instead of a square one.
+- **Overview's chart labels are readable in the light theme.** The 48-hour history's axis text was a pale grey
+  (2.5:1 on white); it's the darker grey of Overview's other charts now.
 - **Grey text you can read in the dark theme.** The dark theme's secondary grey — dates, notes, table cells, chart
   axes and tooltips — was too dim against its background (3.4:1, where small text wants 4.5:1). It's lighter now,
   about 5.9:1, and still a step below the main text.

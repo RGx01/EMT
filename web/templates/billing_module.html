@@ -236,6 +236,51 @@ window.EMTBilling = (function () {
     ch.ctx.save(); ch.ctx.fillStyle = ch.options.plugins.emtPlotBg.color;
     ch.ctx.fillRect(a.left, a.top, a.width, a.height); ch.ctx.restore();
   }};
+  // A rate line's corners rounded (12 Dec 2026, the user): Chart.js's `stepped` line has square corners and no
+  // radius, so the rate datasets keep `stepped: 'before'` (their data, hover and legend as they were) and this draws
+  // them in their place. The vertices of a run are Chart.js's own: across at the old rate to the next point's x,
+  // then up or down to it. A gap (no rate) ends a run.
+  var RATE_CORNER = 6;
+  function stepRuns(pts) {
+    var runs = [], run = null;
+    pts.forEach(function (p) {
+      if (!p || p.skip || p.y == null || isNaN(p.y)) { run = null; return; }
+      if (!run) { run = [[p.x, p.y]]; runs.push(run); return; }
+      var last = run[run.length - 1];
+      if (p.y !== last[1]) run.push([p.x, last[1]]);
+      run.push([p.x, p.y]);
+    });
+    // a vertex on a straight line (the same rate on, or a point under the last) is no corner
+    return runs.map(function (r) {
+      return r.filter(function (v, i) {
+        if (i === 0 || i === r.length - 1) return true;
+        var a = r[i - 1], b = r[i + 1];
+        return !((a[0] === v[0] && v[0] === b[0]) || (a[1] === v[1] && v[1] === b[1]));
+      });
+    });
+  }
+  // A corner's radius: RATE_CORNER, or less where either side is too short for it (a small change in rate)
+  function cornerR(a, v, b, R) {
+    function len(p, q) { return Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]); }
+    return Math.max(0, Math.min(R, len(a, v) / 2, len(v, b) / 2));
+  }
+  var roundSteps = {id: 'emtRoundSteps', beforeDatasetDraw: function (ch, args) {
+    var ds = ch.data.datasets[args.index];
+    if (!ds._rate) return;
+    var a = ch.chartArea, ctx = ch.ctx;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(a.left, a.top, a.width, a.height); ctx.clip();
+    ctx.strokeStyle = ds.borderColor; ctx.lineWidth = ds.borderWidth || 2; ctx.setLineDash(ds.borderDash || []);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
+    stepRuns(args.meta.data).forEach(function (r) {
+      ctx.beginPath(); ctx.moveTo(r[0][0], r[0][1]);
+      for (var i = 1; i < r.length - 1; i++) ctx.arcTo(r[i][0], r[i][1], r[i + 1][0], r[i + 1][1], cornerR(r[i - 1], r[i], r[i + 1], RATE_CORNER));
+      ctx.lineTo(r[r.length - 1][0], r[r.length - 1][1]);
+      ctx.stroke();
+    });
+    ctx.restore();
+    return false;                                   // Chart.js's square steps are not drawn
+  }};
   // A dataset's key, the same in the legend and the hover: a rate is a line (dashed where its line
   // is), a bar a plain block. Chart.js draws a line dataset's key as a box, in the colour of a fill
   // it does not have, and the hover outlines every key in white.
@@ -308,7 +353,7 @@ window.EMTBilling = (function () {
     state.charts[day] = new Chart(canvas.getContext('2d'), {
       data: {datasets: ds},
       // today's chart: where now falls in its half-hours (8 Dec 2026, the user) — bar i spans i ± 0.5
-      plugins: [plotBg, EMT.nowPlugin(function (ch) {
+      plugins: [plotBg, roundSteps, EMT.nowPlugin(function (ch) {
         var nl = EMT.nowLocal();
         return day === nl.ymd ? ch.scales.x.getPixelForValue(nl.min / d.block_minutes - 0.5) : null;
       })],
