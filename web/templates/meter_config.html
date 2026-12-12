@@ -130,7 +130,15 @@
             <input type="text" id="ad-hp-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="ad-entity" data-field="hp">
             <div id="ad-hp-sensor_drop" class="entity-drop"></div>
           </div>
-          
+        </div>
+        <!-- a heat pump's outdoor temperature or a water heater's tank, here as on its card (12 Dec 2026, the user) -->
+        <div class="form-group" style="margin-bottom:20px;">
+          <label style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;"><span id="ad-temp-label">Outdoor</span> Temperature Sensor <span style="font-weight:400;">(optional)</span></label>
+          <div style="margin-top:6px;position:relative;">
+            <input type="text" id="ad-temp-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="ad-entity" data-field="temp">
+            <div id="ad-temp-sensor_drop" class="entity-drop"></div>
+          </div>
+          <small id="ad-temp-hint" style="color:var(--muted);"></small>
         </div>
       </div>
 
@@ -2443,7 +2451,7 @@ function addDevice(type) {
   document.getElementById('ad-confirm-btn').textContent      = 'Add ' + defaults[type];
 
   // Clear all sensor fields
-  ['ad-soc-sensor','ad-inverter-sensor','ad-ev-sensor','ad-hp-sensor','ad-read-sensor'].forEach(function(id) {
+  ['ad-soc-sensor','ad-inverter-sensor','ad-ev-sensor','ad-hp-sensor','ad-temp-sensor','ad-read-sensor'].forEach(function(id) {
     document.getElementById(id).value = '';
   });
   document.getElementById('ad-invert').checked = false;
@@ -2459,6 +2467,10 @@ function addDevice(type) {
   document.getElementById('ad-ev-fields').style.display      = type === 'ev'        ? '' : 'none';
   document.getElementById('ad-hp-fields').style.display      = type === 'heat_pump' || type === 'water_heater' ? '' : 'none';
   document.getElementById('ad-hp-label').textContent         = type === 'water_heater' ? 'Water Heater' : 'Heat Pump';
+  document.getElementById('ad-temp-label').textContent       = type === 'water_heater' ? 'Tank' : 'Outdoor';
+  document.getElementById('ad-temp-hint').textContent        = type === 'water_heater'
+    ? 'The water\'s temperature in the tank: a gauge on its Overview card, and on its chart.'
+    : 'The outside temperature your heat pump works against: a gauge on its Overview card, and on its chart.';
 
   setupAdEntityDropdowns();
   document.getElementById('add-device-form').style.display = 'block';
@@ -2511,6 +2523,8 @@ function confirmAddDevice() {
   } else if (type === 'heat_pump' || type === 'water_heater') {
     var hpp = document.getElementById('ad-hp-sensor').value.trim();
     if (hpp) meta.device_power_sensor = hpp;
+    var tmp = document.getElementById('ad-temp-sensor').value.trim();
+    if (tmp) meta[type === 'water_heater' ? 'tank_temp_sensor' : 'outdoor_temp_sensor'] = tmp;
 
   }
 
@@ -2547,6 +2561,7 @@ function setupAdEntityDropdowns() {
         inverter: 'inverter_power_sensor',
         ev:       'device_power_sensor',
         hp:       'device_power_sensor',
+        temp:     'outdoor_temp_sensor',      // a tank's is filtered the same way: temperatures
         read:     'read',
         rate:     'rate'
       };
@@ -3571,6 +3586,7 @@ function startWizard() {
       inverter_power:        m.meta.inverter_power_sensor || '',
       inverter_power_invert: !!m.meta.inverter_power_invert,
       device_power:          m.meta.device_power_sensor || '',
+      temp:                  m.meta.outdoor_temp_sensor || m.meta.tank_temp_sensor || '',
       v2x_capable:           !!m.meta.v2x_capable
     };
   });
@@ -4084,7 +4100,11 @@ function wizStepSubSensors() {
         : devId === 'heat' || devId === 'water'
         ? '<div class="form-group"><label>' + deviceLabels[devId] + ' Power Sensor <span style="color:var(--muted);font-weight:400;">(optional — shows live kW on Live Power page)</span></label>' +
             buildWizEntity('wiz-sub-' + devId + '-device-power', sd.device_power||'') +
-            '<small style="color:var(--muted);">Live ' + deviceLabels[devId].toLowerCase() + ' power in W or kW. ⓘ Informational only.</small></div>'
+            '<small style="color:var(--muted);">Live ' + deviceLabels[devId].toLowerCase() + ' power in W or kW. ⓘ Informational only.</small></div>' +
+          // its outdoor or tank temperature, as on its card (12 Dec 2026, the user)
+          '<div class="form-group"><label>' + (devId === 'water' ? 'Tank' : 'Outdoor') + ' Temperature Sensor <span style="color:var(--muted);font-weight:400;">(optional — a temperature gauge on the Overview card)</span></label>' +
+            buildWizEntity('wiz-sub-' + devId + '-temp', sd.temp||'') +
+            '<small style="color:var(--muted);">' + (devId === 'water' ? 'The water\'s temperature in the tank' : 'The outside temperature your heat pump works against') + '; °F is shown in °C. ⓘ Informational only.</small></div>'
         : '') +
     '</div>';
   });
@@ -4128,6 +4148,7 @@ function showDropById(id, inp) {
   else if (id.indexOf('-soc') !== -1)     field = 'soc_sensor';
   else if (id === 'wiz-power')            field = 'power_sensor';
   else if (id.indexOf('-inverter-power') !== -1 || id.indexOf('-device-power') !== -1) field = 'inverter_power_sensor';
+  else if (/-temp$/.test(id))             field = 'outdoor_temp_sensor';     // an outdoor or a tank temperature
   var matches = filterEntities(field, inp.value);
   if (matches.length === 0) { drop.style.display = 'none'; return; }
   drop.innerHTML = matches.map(function(e) {
@@ -4196,6 +4217,7 @@ function wizCollectStep() {
       var invEl  = document.getElementById('wiz-sub-' + devId + '-inverter-power');
       var invertEl   = document.getElementById('wiz-sub-' + devId + '-invert');
       var devPwrEl   = document.getElementById('wiz-sub-' + devId + '-device-power');
+      var tempEl     = document.getElementById('wiz-sub-' + devId + '-temp');
       var v2xEl      = document.getElementById('wiz-sub-' + devId + '-v2x');
       if (nameEl)   wiz.data.subMeters[devId].name = nameEl.value;
       if (readEl)   wiz.data.subMeters[devId].read = readEl.value;
@@ -4203,6 +4225,7 @@ function wizCollectStep() {
       if (invEl && invEl.value) wiz.data.subMeters[devId].inverter_power = invEl.value;
       if (invertEl) wiz.data.subMeters[devId].inverter_power_invert = invertEl.checked;
       if (devPwrEl && devPwrEl.value) wiz.data.subMeters[devId].device_power = devPwrEl.value;
+      if (tempEl)   wiz.data.subMeters[devId].temp = tempEl.value.trim();
       if (v2xEl)    wiz.data.subMeters[devId].v2x_capable = v2xEl.checked;
     });
   }
@@ -4496,6 +4519,8 @@ async function wizApplyAndClose() {
         ...(devId === 'battery' && sd.inverter_power ? { inverter_power_sensor: sd.inverter_power } : {}),
         ...(devId === 'battery' && sd.inverter_power_invert ? { inverter_power_invert: true } : {}),
         ...((devId === 'ev' || devId === 'heat' || devId === 'water') && sd.device_power ? { device_power_sensor: sd.device_power } : {}),
+        ...(devId === 'heat' && sd.temp ? { outdoor_temp_sensor: sd.temp } : {}),
+        ...(devId === 'water' && sd.temp ? { tank_temp_sensor: sd.temp } : {}),
         ...(devId === 'ev' && sd.v2x_capable ? { v2x_capable: true } : {})
       },
       channels: {

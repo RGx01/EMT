@@ -7,6 +7,9 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **A temperature sensor when you add a heat pump or water heater.** Settings' **Add device** and the setup
+  wizard now ask for a heat pump's outdoor temperature sensor, or a water heater's tank temperature sensor, beside
+  its power sensor. Before, you could only set it on the device's own tab once it was added.
 - **A water heater device.** Settings' **Add device** and the setup wizard offer a **Water Heater**: an immersion
   heater on its own, on a timer, or fed by a solar diverter such as an Eddi. Like a heat pump, it's priced from
   its share of your grid import: the solar a diverter sends it is normal, and only the part from the grid is
