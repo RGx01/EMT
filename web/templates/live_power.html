@@ -2241,7 +2241,7 @@ function _agileDraw(ch){
   cv.width = W * dpr; cv.height = H * dpr;
   var ctx = cv.getContext('2d'); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, W, H);
   var dark = document.documentElement.getAttribute('data-theme') !== 'light';
-  var txt = dark ? '#6b7080' : '#555566', grid = dark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.08)';
+  var txt = dark ? '#9399a8' : '#555566', grid = dark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.08)';
   var list = _agilePrices(ch), color = ch === 'export' ? _agileExportColor : _agileColor;
   var now = _agileMs(_agile.now), sp = _agileSpan(_agilePrices(ch), now), t0 = sp[0], span = sp[1];
   var pw = _agilePowerSeries(typeof _phData !== 'undefined' ? _phData : [], ch, t0, now, AGILE_PW_BUCKET);
@@ -3522,7 +3522,7 @@ function _phGetTheme() {
   var isDark = document.documentElement.getAttribute('data-theme') !== 'light';
   return {
     grid:   isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)',
-    text:   isDark ? '#6b7080' : '#9ca3af',
+    text:   isDark ? '#9399a8' : '#9ca3af',
     zero:   isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.2)',
     import: '#ff6b6b',
     export: '#00d4aa',

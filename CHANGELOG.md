@@ -7,6 +7,9 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **Grey text you can read in the dark theme.** The dark theme's secondary grey — dates, notes, table cells, chart
+  axes and tooltips — was too dim against its background (3.4:1, where small text wants 4.5:1). It's lighter now,
+  about 5.9:1, and still a step below the main text.
 - **Compare, a new Usage Stats view.** Pick an era, a tariff, or everything EMT holds, and it's broken into
   chapters wherever your home or a tariff changed: solar, then solar with a battery, then those with a new
   export tariff. Each chapter is a line over January to December of what a day averaged, so you can set one
