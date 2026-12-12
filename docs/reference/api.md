@@ -46,7 +46,9 @@ each day's local midnight (`overview_days.py`):
   device's own measurement, not its billed grid share. A device without a power sensor: its half-hours, in only.
 - **A battery's SoC**, the last reading in each 5 minutes; and **a heat pump's outdoor temperature** the same
   way (`outdoor_temp_sensor` on the heat pump, sampled with its power into `sub_meter_history.temp_c`, °C — °F
-  and K converted), drawn on the chart's second axis.
+  and K converted), drawn on the chart's second axis. **A water heater's tank temperature** (`tank_temp_sensor`,
+  12 Dec 2026) is sampled into the same column and drawn the same way; the device's `temp_name` says which,
+  "Outdoor" or "Tank".
 
 ## Who may ask
 

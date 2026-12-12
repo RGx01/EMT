@@ -752,6 +752,7 @@ var FIELD_FILTERS = {
   solar_yield_sensor:      { units: ['kWh', 'Wh', 'MWh'], unitSuffixes: [], device_class: ['energy'] },
   device_power_sensor:     { units: ['W', 'w', 'kW'], unitSuffixes: [], device_class: ['power'] },
   outdoor_temp_sensor:     { units: ['°C', '°F', 'C', 'F', 'K'], unitSuffixes: [], device_class: ['temperature'] },
+  tank_temp_sensor:        { units: ['°C', '°F', 'C', 'F', 'K'], unitSuffixes: [], device_class: ['temperature'] },
 };
 
 async function loadEntities() {
@@ -1407,6 +1408,15 @@ function buildSubCard(meterId, meter) {
         '</div>'
       : '') +
 
+    // A water heater's tank temperature (12 Dec 2026): a gauge beside its power, and its chart's second axis
+    (isWaterHeater
+      ? '<div class="form-group" style="grid-column:1/-1;margin-bottom:16px;">' +
+          '<label>Tank Temperature Sensor <span style="color:var(--muted);font-weight:400;">(optional — a temperature gauge on the Overview card, and on its chart)</span></label>' +
+          buildEntityInput(meterId + '__tank_temp__tank_temp_sensor', meta.tank_temp_sensor||'', meterId, 'tank_temp', 'tank_temp_sensor', true) +
+          '<small style="color:var(--muted);">The water\'s temperature in the tank, from the heater\'s or diverter\'s integration or a probe on the cylinder; °F is shown in °C. ⓘ Informational only — not recorded in blocks or used in calculations.</small>' +
+        '</div>'
+      : '') +
+
     '<hr>' +
     '<div class="section-divider">Import Channel' + helpPoint('device-sensors', 'Choosing a device\'s sensor') + '</div>' +
     '<div class="channel-card">' +
@@ -1938,6 +1948,10 @@ function onContainerChange(e) {
       // outdoor_temp_sensor stored in meter meta (a heat pump's outdoor temperature)
       if (el.value) config.meters[m].meta['outdoor_temp_sensor'] = el.value;
       else delete config.meters[m].meta['outdoor_temp_sensor'];
+    } else if (ch === 'tank_temp') {
+      // tank_temp_sensor stored in meter meta (a water heater's tank temperature, 12 Dec 2026)
+      if (el.value) config.meters[m].meta['tank_temp_sensor'] = el.value;
+      else delete config.meters[m].meta['tank_temp_sensor'];
     } else {
       if (!config.meters[m].channels[ch]) config.meters[m].channels[ch] = {};
       if (el.value) config.meters[m].channels[ch][f] = el.value;

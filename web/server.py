@@ -1197,7 +1197,7 @@ def live_power_page():
                 continue
             if (_mm.get("soc_sensor") or _mm.get("inverter_power_sensor")
                     or _mm.get("device_power_sensor") or _mm.get("pv_power_sensor")
-                    or _mm.get("outdoor_temp_sensor")):
+                    or _mm.get("outdoor_temp_sensor") or _mm.get("tank_temp_sensor")):
                 has_sub_devices = True
                 break
     except Exception:
@@ -1554,10 +1554,11 @@ def api_power():
                         "type":         "heat_pump",
                     }
             elif _is_meter_type(meta, m_id, "water_heater"):
-                # an immersion heater (12 Dec 2026): its power gauge and today's energy, no outdoor temperature
-                if meta.get("device_power_sensor"):
+                # an immersion heater (12 Dec 2026): its power gauge, its tank's temperature and today's energy
+                if meta.get("device_power_sensor") or meta.get("tank_temp_sensor"):
                     soc_sensors[m_id] = {
                         "soc_entity":   None,
+                        "temp_entity":  meta.get("tank_temp_sensor"),
                         "power_entity": meta.get("device_power_sensor"),
                         "power_invert": bool(meta.get("device_power_invert", False)),
                         "power_unit":   meta.get("device_power_unit") or None,
@@ -1851,7 +1852,8 @@ def api_overview_days():
                 continue
             power = meta.get("inverter_power_sensor") or meta.get("device_power_sensor")
             soc = meta.get("soc_sensor")
-            temp = meta.get("outdoor_temp_sensor")
+            # a heat pump's outdoor temperature, or a water heater's tank (12 Dec 2026)
+            temp = meta.get("outdoor_temp_sensor") or meta.get("tank_temp_sensor")
             if not (power or soc or temp or meta.get("pv_power_sensor")):
                 continue                              # no card
             out_too = _is_meter_type(meta, mid, "battery") or bool(meta.get("v2x_capable"))
@@ -1875,6 +1877,8 @@ def api_overview_days():
                                       lambda f, a=a, b=b, col=col: store.get_sample_level_steps(
                                           mid, col, u(a), u(b), upto, from_m=f), keep)
                                   for name, a, b in days}
+            if temp:
+                entry["temp_name"] = "Tank" if _is_meter_type(meta, mid, "water_heater") else "Outdoor"
             devices[mid] = entry
         ev_cap = None
         if any(_is_meter_type((d or {}).get("meta") or {}, m, "ev") for m, d in meters.items()):

@@ -9,6 +9,8 @@ power sensor, its Insights card and period line, and a home era kind.
 
 Checked in the local preview: the picker, the add form's power-sensor label, the device card's type list.
 
+Its tank temperature (TheTank) was added after the user asked for it.
+
 Discriminating: every test fails on the parent tree except the one labelled GUARD.
 """
 import json
@@ -116,6 +118,106 @@ class TheOverview(unittest.TestCase):
 
     def test_its_gauge_reads_heating(self):
         self.assertIn("label = isHeatPump ? 'Consumption' : isWaterHeater ? 'Heating' : 'Charging';", LIVE)
+
+
+class TheTank(unittest.TestCase):
+    """Its tank's temperature (12 Dec 2026, the user: "this should've been asked for"), as a heat pump's outdoor one:
+    `meters.tank_temp_sensor`, sampled into `sub_meter_history.temp_c`, a gauge beside its power and its chart's
+    second line, named "Tank"."""
+
+    def test_the_setting_round_trips_and_clears(self):
+        from block_store import BlockStore
+        st = BlockStore(":memory:")
+        try:
+            cfg = {"meters": {"electricity_main": {"meta": {"timezone": "UTC", "billing_day": 1}, "channels": {}},
+                              "wh": {"meta": {"sub_meter": True, "meter_type": "water_heater", "device": "Immersion",
+                                              "tank_temp_sensor": "sensor.tank"}, "channels": {}}}}
+            st.insert_config_period(cfg)
+            meta = st.config_from_db(st.get_current_config_period_id())["meters"]["wh"]["meta"]
+            self.assertEqual(meta.get("tank_temp_sensor"), "sensor.tank")
+            cfg["meters"]["wh"]["meta"].pop("tank_temp_sensor")
+            st.insert_config_period(cfg)
+            meta = st.config_from_db(st.get_current_config_period_id())["meters"]["wh"]["meta"]
+            self.assertNotIn("tank_temp_sensor", meta)
+        finally:
+            st.close()
+
+    def test_an_older_database_gains_the_column_on_open(self):
+        import sqlite3
+        from block_store import BlockStore
+        fd, path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        try:
+            BlockStore(path).close()
+            raw = sqlite3.connect(path)
+            raw.execute("ALTER TABLE meters DROP COLUMN tank_temp_sensor")
+            raw.commit()
+            raw.close()
+            st = BlockStore(path)
+            self.assertIn("tank_temp_sensor", {r[1] for r in st._conn.execute("PRAGMA table_info(meters)")})
+            st.close()
+        finally:
+            os.remove(path)
+
+    def test_the_v4_import_carries_the_column(self):
+        from v4import import rules
+        self.assertIn("tank_temp_sensor", dict(rules.CARRY)["meters"])
+
+    def test_the_engine_samples_it(self):
+        src = open(os.path.join(_ROOT, "engine.py"), encoding="utf-8").read()
+        self.assertIn('temp_s = meta.get("outdoor_temp_sensor") or meta.get("tank_temp_sensor")', src)
+
+    def test_meter_config_offers_it_on_a_water_heater(self):
+        self.assertIn("buildEntityInput(meterId + '__tank_temp__tank_temp_sensor'", CONFIG)
+        self.assertIn("tank_temp_sensor:        { units: ['°C', '°F', 'C', 'F', 'K']", CONFIG)
+        self.assertIn("} else if (ch === 'tank_temp') {", CONFIG)
+
+    def test_the_card_and_the_chart_name_it_the_tank(self):
+        from tests.test_server import make_client, server
+        from block_store import BlockStore
+        from datetime import datetime, timedelta, timezone
+        cfg = {"meters": {
+            "electricity_main": {"meta": {"timezone": "UTC", "billing_day": 1}},
+            "wh": {"meta": {"sub_meter": True, "device": "Immersion", "meter_type": "water_heater",
+                            "device_power_sensor": "sensor.wh", "tank_temp_sensor": "sensor.tank"}}}}
+        st = BlockStore(os.path.join(tempfile.mkdtemp(), "blocks.db"))
+        t0 = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
+        st.append_sub_meter_history((t0 + timedelta(minutes=2)).isoformat(), "wh", None, 2.9, 55.0)
+        client = make_client()
+        with mock.patch.object(server, "load_config", lambda: cfg), \
+             mock.patch.object(server.store_access, "store", lambda: st), \
+             mock.patch.object(server, "_config_timezone", lambda: "UTC"):
+            server._ha_client.get_state.side_effect = lambda e: {"sensor.wh": "2900", "sensor.tank": "56.5"}.get(e)
+            server._ha_client.get_attributes.side_effect = lambda e: {"unit_of_measurement":
+                                                                       "°C" if e == "sensor.tank" else "W"}
+            card = client.get("/api/power").get_json()["soc_sensors"]["wh"]
+            days = client.get("/api/overview/days").get_json()["devices"]["wh"]
+        st.close()
+        self.assertEqual((card["temp_entity"], card["temp_c"]), ("sensor.tank", 56.5))
+        self.assertEqual(days["temp_name"], "Tank")
+        self.assertEqual(days["temp"]["today"], [[2.0, 55.0]])
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_its_gauge_reads_the_tank_on_its_own_range(self):
+        js = ("var TD_COL = {temp: '#f59e0b'};\nfunction socColour(){ return '#0f0'; }\n"
+              + "var TEMP_LO = -10, TEMP_HI = 30, TANK_LO = 20, TANK_HI = 70;\n"
+              + _fn(LIVE, "buildSocCard") + "\n" + _fn(LIVE, "_tempFrac")
+              + "\nconsole.log(JSON.stringify([buildSocCard('wh', {type: 'water_heater', label: 'Immersion',"
+                " power_entity: 'sensor.p', temp_entity: 'sensor.t'}), _tempFrac(45, TANK_LO, TANK_HI), _tempFrac(10)]));")
+        html, tank, outdoor = _node(js)
+        self.assertIn("🌡️ Tank", html)
+        self.assertEqual((tank, outdoor), (0.5, 0.5))
+        self.assertIn("var tank = !!card && card.getAttribute('data-type') === 'water_heater';", LIVE)
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_the_charts_line_takes_its_name(self):
+        js = ("var TD_NAME = {temp: 'Outdoor'};\n" + _fn(LIVE, "_tdSeries")
+              + "\nvar d = {devices: {w: {out: false, energy: {today: {}, yesterday: {}}, temp_name: 'Tank',"
+                " temp: {today: [[1, 55]], yesterday: []}}, h: {out: false, energy: {today: {}, yesterday: {}},"
+                " temp: {today: [], yesterday: []}}}};"
+              + "\nconsole.log(JSON.stringify([_tdSeries(d, 'device', 'w', 'energy').y2.label,"
+                " _tdSeries(d, 'device', 'h', 'energy').y2.label]));")
+        self.assertEqual(_node(js), ["Tank", "Outdoor"])
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
