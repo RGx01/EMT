@@ -45,6 +45,13 @@ credential-free one on Octopus's host (`engine._agile_client`), and its card rea
 Mini is looked for on Octopus accounts only. Pages name the supplier where they mean "your supplier"
 (`supplier_short` in templates, `EMT.supplierShort` in scripts; "your supplier" with no API).
 
+A direction the account **is on Agile for** shows its own rate schedule on that card, which only the
+six-hourly poll rebuilds. So that tomorrow's prices, out about 4pm, reach the card without waiting for the
+poll, the same paced ask (from 16:30, 90 minutes apart, four tries) fetches that direction's own tariff from
+where its prices stop to 23:00 tomorrow, built with the schedule's VAT, and keeps them in the record's `own`
+(a day back at most). `engine.agile_prices` shows them past the schedule's end. Display only: nothing that
+prices a half-hour reads them, and the poll's schedule is not changed.
+
 ## One rule prices every half-hour
 
 `settle.settle(Facts)` prices a main-meter half-hour from its facts and reads no stored rate or cost.
