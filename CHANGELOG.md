@@ -7,6 +7,10 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **Tomorrow's Agile prices on Overview sooner.** On Agile (or Agile Outgoing), the card's prices came from
+  your tariff as EMT last read it, every six hours, so tomorrow's, out at about 4pm, could take until late
+  evening to appear. EMT now asks for them from 4:30pm, as it does for Agile in your region. After 4pm the card
+  no longer says tomorrow's come "from about 4pm"; it says they're not in yet.
 - **Where from in the PDF.** A Compare PDF with Where from open had its figures but no bridge: the PDF didn't
   carry its styles. It does now, at the page's width, and without the Where from buttons.
 - **Overview's chart labels are readable in the light theme.** The 48-hour history's axis text was a pale grey

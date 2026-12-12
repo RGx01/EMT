@@ -118,6 +118,13 @@ class RateSchedule:
     def is_empty(self) -> bool:
         return not self._periods
 
+    def end(self) -> Optional[str]:
+        """Where the schedule's cover ends, naive UTC: the latest period's valid_to, or None if one is
+        open-ended (or the schedule is empty)."""
+        if not self._periods or any(p[1] is None for p in self._periods):
+            return None
+        return max(p[1] for p in self._periods)
+
     def resolve(self, ts: str) -> Optional[float]:
         """Return the rate active at naive-UTC ts, or None if uncovered."""
         p = self._periods
