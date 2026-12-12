@@ -65,6 +65,7 @@
       <button class="ad-type" data-type="battery" onclick="addDevice('battery')">🔋<span>House Battery</span></button>
       <button class="ad-type" data-type="ev" onclick="addDevice('ev')">🚗<span>EV Charger</span></button>
       <button class="ad-type" data-type="heat_pump" onclick="addDevice('heat_pump')">♨️<span>Heat Pump</span></button>
+      <button class="ad-type" data-type="water_heater" onclick="addDevice('water_heater')">🚿<span>Water Heater</span></button>
     </div>
   </div>
   <div id="add-device-form" style="display:none;">
@@ -121,10 +122,10 @@
         </div>
       </div>
 
-      <!-- Heat pump fields -->
+      <!-- Heat pump and water heater fields: a power sensor -->
       <div id="ad-hp-fields">
         <div class="form-group" style="margin-bottom:20px;">
-          <label style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;">Heat Pump Power Sensor <span style="font-weight:400;">(optional)</span></label>
+          <label style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;"><span id="ad-hp-label">Heat Pump</span> Power Sensor <span style="font-weight:400;">(optional)</span></label>
           <div style="margin-top:6px;position:relative;">
             <input type="text" id="ad-hp-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="ad-entity" data-field="hp">
             <div id="ad-hp-sensor_drop" class="entity-drop"></div>
@@ -846,7 +847,7 @@ function _cfgTabList() {
     var flag = (batteryFlagged[id] && !batteryFlagged[id].confirmed_at) ||
                (wholeHouseFlagged[id] && !wholeHouseFlagged[id].confirmed_at);
     tabs.push({key: 'device-' + id, archived: !!meta.retired_at, flag: !!flag,
-               label: (t === 'battery' ? '🔋' : t === 'ev' ? '🚗' : t === 'heat_pump' ? '♨️' : '⚡') + ' ' +
+               label: (t === 'battery' ? '🔋' : t === 'ev' ? '🚗' : t === 'heat_pump' ? '♨️' : t === 'water_heater' ? '🚿' : '⚡') + ' ' +
                       (meta.device || 'Device')});
   });
   if (_showApiEv()) tabs.push({key: 'api-ev', label: '🚗 EV'});
@@ -1249,6 +1250,8 @@ function buildSubCard(meterId, meter) {
   var isBattery  = meterType === 'battery';
   var isEV       = meterType === 'ev';
   var isHeatPump = meterType === 'heat_pump';
+  // an immersion heater, on its own, on a timer or fed by a solar diverter (12 Dec 2026)
+  var isWaterHeater = meterType === 'water_heater';
 
   // Auto-set parent_meter to first main meter (not shown in UI)
   if (!meta.parent_meter && mainMeters.length > 0) {
@@ -1264,7 +1267,7 @@ function buildSubCard(meterId, meter) {
     '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">' +
       '<div style="display:flex;align-items:center;gap:10px;">' +
         '<span style="font-size:13px;font-weight:600;color:var(--fg);">' +
-        (isBattery ? '🔋' : isEV ? '🚗' : isHeatPump ? '♨️' : '⚡') +
+        (isBattery ? '🔋' : isEV ? '🚗' : isHeatPump ? '♨️' : isWaterHeater ? '🚿' : '⚡') +
         ' ' + esc((meta.device || 'Device').toUpperCase()) + '</span>' +
       '</div>' +
       '<div style="display:flex;gap:8px;">' +
@@ -1305,6 +1308,11 @@ function buildSubCard(meterId, meter) {
           : isHeatPump
           ? '<li>Heat pump energy sensors report cumulative kWh — check your integration docs for the correct entity</li>' +
             '<li>Add the heat pump power sensor below to show live draw on the Live Power page</li>'
+          : isWaterHeater
+          ? '<li>Use the energy the heater used — from its own integration, a smart plug or a CT clamp. With a solar ' +
+            'diverter (an Eddi, say), much of it is your own solar: that is normal, and EMT counts only the part from ' +
+            'the grid</li>' +
+            '<li>Add the heater\'s power sensor below to show live draw on the Live Power page</li>'
           : '<li><strong>CT clamp via PowerCalc</strong> — aggregated kWh, updates every 60s minimum</li>' +
             '<li><strong>Device integration</strong> — if your device reports kWh directly</li>') +
       '</ul>' +
@@ -1318,7 +1326,8 @@ function buildSubCard(meterId, meter) {
         (meta.meter_type && existingMeterIds.has(meterId)
           // Locked — meter has data, type cannot change
           ? '<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);font-size:13px;">' +
-              (meta.meter_type==='battery' ? '🔋 Battery' : meta.meter_type==='ev' ? '🚗 EV Charger' : '♨️ Heat Pump') +
+              (meta.meter_type==='battery' ? '🔋 Battery' : meta.meter_type==='ev' ? '🚗 EV Charger'
+                : meta.meter_type==='water_heater' ? '🚿 Water Heater' : '♨️ Heat Pump') +
               '<span style="margin-left:auto;font-size:11px;color:var(--muted);">🔒 locked</span>' +
             '</div>' +
             '<small style="color:var(--muted);">🔒 Meter type is permanent once data has been recorded. To change it you must delete this meter — which will also permanently delete all its historical data.</small>'
@@ -1328,6 +1337,7 @@ function buildSubCard(meterId, meter) {
               '<option value="battery"'   + (meta.meter_type==='battery'   ? ' selected' : '') + '>🔋 Battery</option>' +
               '<option value="ev"'        + (meta.meter_type==='ev'        ? ' selected' : '') + '>🚗 EV Charger</option>' +
               '<option value="heat_pump"' + (meta.meter_type==='heat_pump' ? ' selected' : '') + '>♨️ Heat Pump</option>' +
+              '<option value="water_heater"' + (meta.meter_type==='water_heater' ? ' selected' : '') + '>🚿 Water Heater</option>' +
             '</select>' +
             '<small style="color:var(--muted);">Sets the meter icon and enables additional sensor fields on the Live Power page. Cannot be changed after data is recorded.</small>') +
       '</div>' +
@@ -1369,10 +1379,10 @@ function buildSubCard(meterId, meter) {
         '<div style="grid-column:1/-1;margin-bottom:16px;font-size:12px;color:var(--muted);">☀️ Solar panels\u2019 sensors (PV power, yield) are the Site\u2019s: set them on the <a href="#site" style="color:var(--accent);">Site</a> tab.</div>'
       : '') +
 
-    // Power sensor — shown for EV charger and heat pump meters
-    ((isEV || isHeatPump)
+    // Power sensor — shown for EV charger, heat pump and water heater meters
+    ((isEV || isHeatPump || isWaterHeater)
       ? '<div class="form-group" style="grid-column:1/-1;margin-bottom:16px;">' +
-          '<label>' + (isEV ? 'Charger' : 'Heat Pump') + ' Power Sensor <span style="color:var(--muted);font-weight:400;">(optional — shows live kW on Live Power page)</span></label>' +
+          '<label>' + (isEV ? 'Charger' : isWaterHeater ? 'Water Heater' : 'Heat Pump') + ' Power Sensor <span style="color:var(--muted);font-weight:400;">(optional — shows live kW on Live Power page)</span></label>' +
           buildEntityInput(meterId + '__device_power__device_power_sensor', meta.device_power_sensor||'', meterId, 'device_power', 'device_power_sensor', true) +
           '<div class="checkbox-row" style="margin-top:8px;">' +
             '<input type="checkbox" id="dev-invert-' + meterId + '" class="js-meta-bool" data-meter="' + meterId + '" data-key="device_power_invert" ' + (meta.device_power_invert ? 'checked' : '') + '>' +
@@ -2403,13 +2413,15 @@ function addDevice(type) {
   showTab('add');
   document.querySelectorAll('.ad-type').forEach(function(b) { b.classList.toggle('active', b.dataset.type === type); });
 
-  var titles    = { battery: '🔋 Add House Battery', ev: '🚗 Add EV Charger', heat_pump: '♨️ Add Heat Pump' };
+  var titles    = { battery: '🔋 Add House Battery', ev: '🚗 Add EV Charger', heat_pump: '♨️ Add Heat Pump',
+                    water_heater: '🚿 Add Water Heater' };
   var subtitles = {
     battery:   'Configure your battery meter and Live Power sensors',
     ev:        'Configure your EV charger meter and Live Power sensors',
-    heat_pump: 'Configure your heat pump meter and Live Power sensors'
+    heat_pump: 'Configure your heat pump meter and Live Power sensors',
+    water_heater: 'Configure your immersion heater or solar diverter meter and Live Power sensors'
   };
-  var defaults  = { battery: 'House Battery', ev: 'EV Charger', heat_pump: 'Heat Pump' };
+  var defaults  = { battery: 'House Battery', ev: 'EV Charger', heat_pump: 'Heat Pump', water_heater: 'Water Heater' };
 
   document.getElementById('add-device-title').textContent    = titles[type];
   document.getElementById('add-device-subtitle').textContent = subtitles[type];
@@ -2431,7 +2443,8 @@ function addDevice(type) {
   document.getElementById('ad-read-hint').innerHTML = type === 'battery' ? BATTERY_SENSOR_HINT
     : 'Cumulative import kWh from your device integration or CT clamp via PowerCalc.';
   document.getElementById('ad-ev-fields').style.display      = type === 'ev'        ? '' : 'none';
-  document.getElementById('ad-hp-fields').style.display      = type === 'heat_pump' ? '' : 'none';
+  document.getElementById('ad-hp-fields').style.display      = type === 'heat_pump' || type === 'water_heater' ? '' : 'none';
+  document.getElementById('ad-hp-label').textContent         = type === 'water_heater' ? 'Water Heater' : 'Heat Pump';
 
   setupAdEntityDropdowns();
   document.getElementById('add-device-form').style.display = 'block';
@@ -2481,7 +2494,7 @@ function confirmAddDevice() {
     if (evp) meta.device_power_sensor = evp;
     if (document.getElementById('ad-v2x').checked) meta.v2x_capable = true;
     // inverter_possible removed
-  } else if (type === 'heat_pump') {
+  } else if (type === 'heat_pump' || type === 'water_heater') {
     var hpp = document.getElementById('ad-hp-sensor').value.trim();
     if (hpp) meta.device_power_sensor = hpp;
 
@@ -3512,7 +3525,7 @@ function startWizard() {
   var exp       = mainCh.export || {};
 
   // Detect existing sub-meters and which device types they are
-  var devIdMap = { ev_charger: 'ev', house_battery: 'battery', solar: 'solar', heat_pump: 'heat' };
+  var devIdMap = { ev_charger: 'ev', house_battery: 'battery', solar: 'solar', heat_pump: 'heat', water_heater: 'water' };
   var subMeters = {};
   Object.keys(meters).forEach(function(id) {
     var m = meters[id];
@@ -3523,7 +3536,7 @@ function startWizard() {
     // existed. Without the meter_type match, wizard-created sub-meters (IDs like
     // "sub_meter_1718…") aren't detected on Change Setup, so they appear
     // deselected and their sensors are dropped on the next save.
-    var mtMap = { ev: 'ev', ev_charger: 'ev', battery: 'battery', heat_pump: 'heat' };
+    var mtMap = { ev: 'ev', ev_charger: 'ev', battery: 'battery', heat_pump: 'heat', water_heater: 'water' };
     var devType = mtMap[m.meta.meter_type] || null;
     if (!devType && !m.meta.meter_type) {
       var r = _roleFromId(id);                       // an untyped meter: its id's words
@@ -3981,6 +3994,7 @@ function wizStepDevices() {
     { id: 'ev',      icon: '🚗', label: 'EV Charger',    hint: 'Zappi, Ohme, etc.' },
     { id: 'battery', icon: '🔋', label: 'Battery',       hint: 'Solax, Givenergy, etc.' },
     { id: 'heat',    icon: '🌡️', label: 'Heat Pump',     hint: 'ASHP, GSHP' },
+    { id: 'water',   icon: '🚿', label: 'Water Heater',  hint: 'Immersion, Eddi' },
   ];
 
   var cards = devices.map(function(d) {
@@ -4007,11 +4021,13 @@ function wizToggleDevice(id, el) {
 }
 
 function wizStepSubSensors() {
-  var deviceLabels = { ev: 'EV Charger', battery: 'Battery', solar: 'Solar', heat: 'Heat Pump' };
+  var deviceLabels = { ev: 'EV Charger', battery: 'Battery', solar: 'Solar', heat: 'Heat Pump', water: 'Water Heater' };
   var deviceHints  = {
     ev:      'Cumulative kWh consumed (import only, not net) — from your charger integration (e.g. Zappi, Ohme)',
     battery: BATTERY_SENSOR_HINT,
     heat:    'Cumulative kWh consumed (import only, not net) — from your heat pump integration',
+    water:   'Cumulative kWh the heater used — from its integration, a smart plug or a CT clamp; with a solar diverter, ' +
+             'its solar is normal and only the grid part is counted',
   };
   var mainId  = wiz.data.mainId || 'electricity_main';
   var impRate = wiz.data.importRate || '';
@@ -4051,10 +4067,10 @@ function wizStepSubSensors() {
             '<input type="checkbox" id="wiz-sub-' + devId + '-v2x" ' + (sd.v2x_capable ? 'checked' : '') + '>' +
             '<label for="wiz-sub-' + devId + '-v2x">V2X / Vehicle-to-Grid capable — <span style="font-weight:400;color:var(--muted);">shows bidirectional gauge on Live Power (use import-only sensor regardless)</span></label>' +
           '</div>'
-        : devId === 'heat'
-        ? '<div class="form-group"><label>Heat Pump Power Sensor <span style="color:var(--muted);font-weight:400;">(optional — shows live kW on Live Power page)</span></label>' +
+        : devId === 'heat' || devId === 'water'
+        ? '<div class="form-group"><label>' + deviceLabels[devId] + ' Power Sensor <span style="color:var(--muted);font-weight:400;">(optional — shows live kW on Live Power page)</span></label>' +
             buildWizEntity('wiz-sub-' + devId + '-device-power', sd.device_power||'') +
-            '<small style="color:var(--muted);">Live heat pump power in W or kW. ⓘ Informational only.</small></div>'
+            '<small style="color:var(--muted);">Live ' + deviceLabels[devId].toLowerCase() + ' power in W or kW. ⓘ Informational only.</small></div>'
         : '') +
     '</div>';
   });
@@ -4433,11 +4449,12 @@ async function wizApplyAndClose() {
     ev:      { v2x_capable: false, meter_type: 'ev' },
     battery: { v2x_capable: false, meter_type: 'battery' },
     heat:    { v2x_capable: false, meter_type: 'heat_pump' },
+    water:   { v2x_capable: false, meter_type: 'water_heater' },
   };
 
   // Find existing sub-meter IDs that match each device type by meter_type field
   function findExistingSubId(devId) {
-    var typeMap = { ev: 'ev', battery: 'battery', heat: 'heat_pump' };
+    var typeMap = { ev: 'ev', battery: 'battery', heat: 'heat_pump', water: 'water_heater' };
     var targetType = typeMap[devId];
     return Object.keys(config.meters).find(function(id) {
       var m = config.meters[id];
@@ -4464,7 +4481,7 @@ async function wizApplyAndClose() {
         ...(devId === 'battery' && sd.soc ? { soc_sensor: sd.soc } : {}),
         ...(devId === 'battery' && sd.inverter_power ? { inverter_power_sensor: sd.inverter_power } : {}),
         ...(devId === 'battery' && sd.inverter_power_invert ? { inverter_power_invert: true } : {}),
-        ...((devId === 'ev' || devId === 'heat') && sd.device_power ? { device_power_sensor: sd.device_power } : {}),
+        ...((devId === 'ev' || devId === 'heat' || devId === 'water') && sd.device_power ? { device_power_sensor: sd.device_power } : {}),
         ...(devId === 'ev' && sd.v2x_capable ? { v2x_capable: true } : {})
       },
       channels: {

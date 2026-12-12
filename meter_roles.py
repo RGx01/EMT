@@ -10,7 +10,8 @@ The pricing core (settle, the engine's device fit) reads `meter_type` alone; thi
 everything else.
 
 Roles: "ev", "battery", "heat_pump", "inverter". An explicit type outside these is its
-own role ("other" stays "other"), never re-guessed from the id.
+own role ("other" stays "other", "water_heater" is "water_heater"), never re-guessed from the id.
+No id is guessed to be a water heater: "heater" could as well be a room's.
 """
 import re
 

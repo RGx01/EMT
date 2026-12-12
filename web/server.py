@@ -1553,6 +1553,17 @@ def api_power():
                         "label":        meta.get("device") or m_id,
                         "type":         "heat_pump",
                     }
+            elif _is_meter_type(meta, m_id, "water_heater"):
+                # an immersion heater (12 Dec 2026): its power gauge and today's energy, no outdoor temperature
+                if meta.get("device_power_sensor"):
+                    soc_sensors[m_id] = {
+                        "soc_entity":   None,
+                        "power_entity": meta.get("device_power_sensor"),
+                        "power_invert": bool(meta.get("device_power_invert", False)),
+                        "power_unit":   meta.get("device_power_unit") or None,
+                        "label":        meta.get("device") or m_id,
+                        "type":         "water_heater",
+                    }
 
         # The PV dials (the solar arrays design, inverters): a battery's card shows its inverter's total, one
         # dial as before; an inverter with no battery, or with two or more string power sensors, has a Solar

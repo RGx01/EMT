@@ -187,8 +187,10 @@ are never in it: they live in their own files, which it does not read. A size es
 
 ## Devices
 
-- **What a device is** comes from its `meter_type` (`ev`, `battery`, `heat_pump`; the derived EV is
-  `ev_charger`); its id only says which one. Pricing reads the type alone. Charts, Usage Stats and the
+- **What a device is** comes from its `meter_type` (`ev`, `battery`, `heat_pump`, `water_heater`; the derived
+  EV is `ev_charger`); its id only says which one. A water heater (12 Dec 2026) is an immersion heater, on its
+  own, on a timer or fed by a solar diverter: a pure consumer like the heat pump, so its solar is clipped at the
+  grid boundary and only its grid share is priced. No id is guessed to be one. Pricing reads the type alone. Charts, Usage Stats and the
   setup page ask `meter_roles` (`role`, `meters_of`; `_roleFromId` in `meter_config.html`), which
   guesses from the whole words of the id only for a meter with no type: `ev_charger` is the EV,
   `battery_level` and a wizard's `sub_meter_<n>` are not. Billing and Usage Stats still fold one EV

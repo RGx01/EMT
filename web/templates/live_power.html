@@ -2637,6 +2637,7 @@ function setInvGauge(meterId, pkw) {
   var v2x      = cardEl && cardEl.getAttribute('data-v2x') === 'true';
   var isBatt   = cardType === 'battery';
   var isHeatPump = cardType === 'heat_pump';
+  var isWaterHeater = cardType === 'water_heater';
   var bidir    = isBatt || v2x;
 
   if (pkw === null || pkw === undefined) {
@@ -2675,8 +2676,8 @@ function setInvGauge(meterId, pkw) {
     var frac = Math.max(0, Math.min(1, Math.abs(pkw) / _getInvMax(meterId)));
     angle  = -90 + frac * 180;
     arcLen = frac * INV_ARC_LEN;
-    col   = isHeatPump ? '#f97316' : '#7c6af7';
-    label = isHeatPump ? 'Consumption' : 'Charging';
+    col   = isHeatPump || isWaterHeater ? '#f97316' : '#7c6af7';
+    label = isHeatPump ? 'Consumption' : isWaterHeater ? 'Heating' : 'Charging';
     arc.style.strokeDasharray  = arcLen + ' ' + (INV_ARC_LEN - arcLen);
     arc.style.strokeDashoffset = 0;
   }
@@ -2704,9 +2705,10 @@ function buildSocCard(meterId, info) {
   var isBatt  = type === 'battery';
   var isEV    = type === 'ev';
   var isHeatPump = type === 'heat_pump';
+  var isWaterHeater = type === 'water_heater';   // an immersion heater (12 Dec 2026)
   var isSolar = type === 'solar';          // the Site's PV dial with no battery to sit on (29 Nov 2026)
   var v2x     = info.v2x || false;
-  var icon    = isBatt ? '🔋' : (isEV ? '🚗' : (isSolar ? '☀️' : '♨️'));
+  var icon    = isBatt ? '🔋' : (isEV ? '🚗' : (isSolar ? '☀️' : (isWaterHeater ? '🚿' : '♨️')));
 
 
   // Battery icon + SoC — only for battery type
@@ -2753,7 +2755,7 @@ function buildSocCard(meterId, info) {
   var gaugeSection = '';
   var _invHtml = '';
   if (info.power_entity) {
-    var gaugeLabel = isBatt ? '⚡ Inverter' : (isEV ? '⚡ Charger' : '⚡ Heat Pump');
+    var gaugeLabel = isBatt ? '⚡ Inverter' : (isEV ? '⚡ Charger' : (isWaterHeater ? '⚡ Heater' : '⚡ Heat Pump'));
     var bidir = isBatt || v2x;
     var initOffset = bidir ? '141.5' : '283';
     var initRotate = bidir ? 'rotate(0 110 110)' : 'rotate(-90 110 110)';

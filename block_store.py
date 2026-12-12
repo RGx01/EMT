@@ -158,7 +158,7 @@ CREATE TABLE IF NOT EXISTS meters (
     is_sub_meter       INTEGER NOT NULL DEFAULT 0,
     parent_meter_id    TEXT,               -- meter_id of parent (sub-meters only)
     device_label       TEXT,               -- display name e.g. "EV Charger"
-    meter_type         TEXT,               -- battery, ev, heat_pump, or NULL
+    meter_type         TEXT,               -- battery, ev, heat_pump, water_heater, or NULL
     protected          INTEGER DEFAULT 0,  -- protected load (EV, heat pump)
     inverter_possible  INTEGER DEFAULT 0,  -- battery / inverter capable
     power_sensor       TEXT,               -- HA entity_id (main meter only)
