@@ -44,14 +44,14 @@
 <div class="card help-section">
   <div class="card-title">🔋 Devices</div>
   <p>A device is a load EMT splits out of your import: a <strong>battery</strong>, an <strong>EV
-    charger</strong>, a <strong>heat pump</strong> or another.</p>
+    charger</strong>, a <strong>heat pump</strong>, a <strong>water heater</strong> or another.</p>
   <ul>
-    <li><strong>Its read sensor</strong> — cumulative kWh, a total that only goes up. A charger or a heat
-      pump reports the energy it used. A <strong>battery must report the energy it took from the
+    <li><strong>Its read sensor</strong> — cumulative kWh, a total that only goes up. A charger, a heat
+      pump or a water heater reports the energy it used. A <strong>battery must report the energy it took from the
       grid</strong>, not all it charged: EMT cannot tell its solar charging apart. If its sensor is
       caught counting solar, EMT says so at the top of every page and changes nothing.</li>
-    <li><strong>Its power sensors</strong> — optional, for the Overview's gauges only: a charger's or a
-      heat pump's power, a battery's state of charge and inverter, solar power. A power sensor can be
+    <li><strong>Its power sensors</strong> — optional, for the Overview's gauges only: a charger's, a
+      heat pump's or a water heater's power, a battery's state of charge and inverter, solar power. A power sensor can be
       inverted, or its unit set, where it reports the other way round.</li>
     <li><strong>History sensors</strong> — older sensors the device used before its current one. <strong>▶
       Rebuild history</strong> rebuilds the device's past from Home Assistant's recorder, with them.
@@ -84,8 +84,9 @@
     <li><strong>History in Home Assistant's long-term statistics</strong>, or there is nothing to rebuild
       the past from. <strong>Check sensors</strong> on the device's card asks Home Assistant: <em>✓ usable</em>,
       the dates it has, how much of them, and roughly how many kWh in all.</li>
-    <li><strong>The right thing counted.</strong> An EV charger or a heat pump: the energy it used — some
-      of it from solar is fine, EMT takes only what the grid gave. A <strong>battery</strong>: the energy
+    <li><strong>The right thing counted.</strong> An EV charger, a heat pump or a water heater: the energy
+      it used — some of it from solar is fine (a solar diverter's water heater may be mostly solar in summer),
+      EMT takes only what the grid gave. A <strong>battery</strong>: the energy
       it took <strong>from the grid</strong>, not all it charged, since EMT cannot tell its solar charging
       apart. EMT warns where a battery's sensor looks to be counting solar.</li>
     <li><strong>A believable size.</strong> A device cannot use more than the house drew. Before a rebuild

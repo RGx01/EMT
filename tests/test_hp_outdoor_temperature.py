@@ -185,7 +185,8 @@ class ThePage(unittest.TestCase):
     def test_the_gauge_sits_beside_the_power_gauge(self):
         i = PAGE.index("function buildSocCard(")
         body = PAGE[i:PAGE.index("\n}\n", i)]
-        self.assertIn("if (isHeatPump && info.temp_entity) {", body)
+        # a water heater's tank the same way (12 Dec 2026)
+        self.assertIn("if ((isHeatPump || isWaterHeater) && info.temp_entity) {", body)
         self.assertIn("'<div class=\"dev-gauges\">' + battSection + _invHtml + pvGauge + tempGauge + capSection + '</div>'", body)
         self.assertIn("setTempGauge(mid, info.temp_c);", PAGE)
 
@@ -197,7 +198,7 @@ class ThePure(unittest.TestCase):
         def fn(n):
             i = PAGE.index("function %s(" % n)
             return PAGE[i:PAGE.index("\n}\n", i) + 2]
-        src = "var TEMP_LO = -10, TEMP_HI = 30;\n" + "\n".join(fn(n) for n in ("_tdFmt", "_tdSeries", "_tdY2Range", "_tempFrac"))
+        src = "var TEMP_LO = -10, TEMP_HI = 30, TD_NAME = {temp: 'Outdoor'};\n" + "\n".join(fn(n) for n in ("_tdFmt", "_tdSeries", "_tdY2Range", "_tempFrac"))
         src += "\nconsole.log(JSON.stringify(%s));" % expr
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
             fh.write(src)
@@ -211,7 +212,7 @@ class ThePure(unittest.TestCase):
     def test_the_temperature_goes_on_a_second_axis(self):
         d = "{devices:{h:{out:false,energy:{today:{'in':[[0,0]]},yesterday:{}},temp:{today:[[5,3.5]],yesterday:[[5,8]]}}}}"
         self.assertEqual(self._js("_tdSeries(%s,'device','h','energy').y2" % d),
-                         {"name": "temp", "unit": "°C", "today": [[5, 3.5]], "yesterday": [[5, 8]]})
+                         {"name": "temp", "label": "Outdoor", "unit": "°C", "today": [[5, 3.5]], "yesterday": [[5, 8]]})
 
     def test_the_second_axis_range(self):
         self.assertEqual(self._js("_tdY2Range({today:[[0,3.4]],yesterday:[[0,8.1]]})"), [2, 10])

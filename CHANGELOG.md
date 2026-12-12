@@ -5,6 +5,15 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **A water heater device.** Settings' **Add device** and the setup wizard offer a **Water Heater**: an immersion
+  heater on its own, on a timer, or fed by a solar diverter such as an Eddi. Like a heat pump, it's priced from
+  its share of your grid import: the solar a diverter sends it is normal, and only the part from the grid is
+  counted. With a power sensor it has its own Overview card; give it a tank temperature sensor too, and the
+  card shows the tank's temperature beside its power and on its chart, as a heat pump's shows the outdoor one.
+  Insights gives it a card of its own and a line against the period before. "Water heater" is also a kind of home era, so Compare can start a chapter there.
+
 ## [2026.12.8] — 2026-12-12
 
 - **Compare, a new Usage Stats view.** Pick an era, a tariff, or everything EMT holds, and it's broken into

@@ -6269,7 +6269,8 @@ async def _engine_tick(ha: HAClient):
             soc_s = meta.get("soc_sensor")
             inv_s = meta.get("inverter_power_sensor")
             dev_s = meta.get("device_power_sensor")
-            temp_s = meta.get("outdoor_temp_sensor")       # a heat pump's outdoor temperature
+            # a heat pump's outdoor temperature, or a water heater's tank (12 Dec 2026): one temp_c series
+            temp_s = meta.get("outdoor_temp_sensor") or meta.get("tank_temp_sensor")
             if not soc_s and not inv_s and not dev_s and not temp_s:
                 continue  # no sensors configured for this sub-meter
             soc_val = inv_val = temp_val = None
