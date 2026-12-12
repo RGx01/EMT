@@ -345,7 +345,8 @@ class TheColours(unittest.TestCase):
 def _split(expr, tariffs, rows, br):
     src = "\n".join([_prelude(), "var BAR_TARIFF_MOVING_DAYS = 7;"] + [_js_fn(CHARTS, f) for f in (
         "barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffPricesMove", "barTariffPricesAt",
-        "barCmpRatesOn", "barCmpSplitSide", "barCmpSplit")] + [
+        "barCmpRatesOn", "barCmpSplitSide", "barCmpSplit", "barCmpPriceMove", "barCmpMonthsOf", "barCmpBridge")] + [
+        "var BAR_ACC_MON = %s;" % json.dumps(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])] + [
         "var tariffs = %s, rows = %s, br = %s;" % tuple(json.dumps(x) for x in (tariffs, rows, br)),
         "function side(f) { return barCmpSplitSide(rows.filter(f), br, tariffs, 2.5); }",
         "console.log(JSON.stringify(%s));" % expr])
@@ -451,6 +452,35 @@ class WhereFrom(unittest.TestCase):
         self.assertAlmostEqual(T["exa"], -31 * 0.72, places=9)     # all of it exported more: no rate before to change
         self.assertAlmostEqual(T["exr"], 0, places=9)
 
+    def test_the_prices_on_the_rate_lines(self):
+        # the export rate fell inside the earlier line: its months are a year apart, so a rate moved though the later
+        # line holds one price
+        rows, br = _two(_days(2024, 3, 31, (10, 0.70), (10, 2.50), exp=(6, 0.90)),
+                        _days(2025, 3, 31, (15, 0.90), (5, 1.50), exp=(8, 0.96)))
+        got = _split("(function(T) { return [barCmpPriceMove(T.at, 'C', 'cheap '), barCmpPriceMove(T.at, 'S', 'standard '),"
+                     " barCmpPriceMove(T.at, 'E', '')]; })(barCmpSplit(side(%s), side(%s), [2]))" % (self.A, self.B),
+                     [IOG], rows, br)
+        self.assertEqual(got, ["cheap 7.00p → 6.00p", "standard 25.00p → 30.00p", "15.00p → 12.00p"])
+        same = _split("barCmpPriceMove({E: [10, 1.2, 20, 2.4]}, 'E', '')", [], [], {})
+        self.assertEqual(same, "12.00p unchanged")
+
+    def test_the_bridge_steps_from_one_net_to_the_other(self):
+        B = _split("barCmpBridge(100, [10, -30, 5])", [], [], {})
+        self.assertEqual([(s["a"], s["b"]) for s in B["steps"]], [(100, 110), (110, 80), (80, 85)])
+        self.assertEqual(B["end"], 85)
+        self.assertLess(B["lo"], 80); self.assertGreater(B["hi"], 110)
+        self.assertGreater(B["lo"], 0)                             # not from zero: the parts would be slivers
+
+    def test_the_months_each_side_holds_with_their_years(self):
+        # a chapter over New Year: its autumn is one year and its winter the next, in time order
+        c = {"months": {str(i): {"years": [{"y": 2025 if i >= 8 else 2026, "used": True}]} for i in (0, 1, 8, 9, 10, 11)}}
+        self.assertEqual(_split("barCmpMonthsOf(%s, [0, 1, 8, 9, 10, 11])" % json.dumps(c), [], [], {}),
+                         "Sep–Dec 2025, Jan–Feb 2026")
+        # a month held in two years names both; a year left out (part month) is not named
+        c = {"months": {"2": {"years": [{"y": 2024, "used": True}, {"y": 2025, "used": True}]},
+                        "3": {"years": [{"y": 2024, "used": True}, {"y": 2025, "used": False}]}}}
+        self.assertEqual(_split("barCmpMonthsOf(%s, [2, 3])" % json.dumps(c), [], [], {}), "Mar 2024–2025, Apr 2024")
+
 
 class ThePage(unittest.TestCase):
 
@@ -484,6 +514,19 @@ class ThePage(unittest.TestCase):
         self.assertIn("barCmpSplitToggle(' + c.n + ', event)", t)
         self.assertIn("'<tr class=\"bar-cmp-split-row\"><td colspan=\"11\">' + barCmpSplitHtml(m, c)", t)
         self.assertIn("barBrFetch('resolution=day&kind=all')", _js_fn(CHARTS, "barCmpBrReady"))
+
+    def test_where_from_says_which_years_it_compares(self):
+        # "Oct–Nov against 2" read as the same months: they are a year apart
+        f = _js_fn(CHARTS, "barCmpSplitHtml")
+        self.assertIn("a = barCmpMonthsOf(prev, T.months), b = barCmpMonthsOf(c, T.months)", f)
+        self.assertIn("came from</b>, ' + b +\n    ' against ' + a +", f)
+        self.assertIn("['The export rate changed', T.exr, barCmpPriceMove(T.at, 'E', '')", f)
+
+    def test_where_from_is_a_bridge_as_wide_as_the_table_shows(self):
+        f = _js_fn(CHARTS, "barCmpSplitHtml")
+        self.assertIn("barCmpBridge(T.net1, rows.map(", f)
+        self.assertIn("wrap.clientWidth - 48", f)
+        self.assertNotIn("<table>", f)                             # the rows were a table 760 px wide
 
     def test_chapters_or_years_is_a_switch_on_the_page(self):
         self.assertIn('data-v="years">Years</button>', CHARTS)

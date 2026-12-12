@@ -271,25 +271,27 @@
     font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: normal; color: var(--text); }
   .bar-cmp-why { margin-top: 4px; padding: 1px 6px; font-size: 11px; border: 1px solid var(--border); border-radius: 4px;
     background: transparent; color: var(--text); cursor: pointer; }
-  /* the width of the screen, not the table's, and held there while the table scrolls sideways */
-  .bar-cmp-split { position: sticky; left: 0; box-sizing: border-box; width: min(760px, calc(100vw - 64px)); padding: 6px 4px 10px;
-    font-family: var(--font, inherit); font-size: 12px; white-space: normal; }
-  .bar-cmp-split > div { color: var(--muted); margin: 2px 0 6px; }
-  .bar-cmp-split > div b { color: var(--text); }
-  .bar-cmp-split table { border-collapse: collapse; width: 100%; }
-  #bar-table .bar-cmp-split td { padding: 3px 8px; border: 0; white-space: normal; vertical-align: middle; }
-  #bar-table .bar-cmp-split td:nth-child(2) { text-align: right; white-space: nowrap; }
-  #bar-table .bar-cmp-split td:nth-child(3) { width: 36%; min-width: 120px; }
-  #bar-table .bar-cmp-split td:nth-child(4) { color: var(--muted); width: 50px; }
-  #bar-table .bar-cmp-split td:first-child { min-width: 200px; }
+  /* the width the table shows, not the table's, and held there while the table scrolls sideways */
+  .bar-cmp-split { position: sticky; left: 0; box-sizing: border-box; max-width: calc(100vw - 48px); padding: 8px 4px 12px;
+    font-family: var(--font, inherit); font-size: 12px; white-space: normal; color: var(--text); }
+  #bar-table td .bar-cmp-split, #bar-table td .bar-cmp-split > div { color: var(--text); }
+  .bar-cmp-split > div:first-child { margin: 0 0 8px; }
+  #bar-table td .bar-cmp-split > div:last-child { margin-top: 8px; color: var(--muted); }
+  .bar-cmp-split small { color: var(--muted); font-size: 11px; }
+  .bar-cmp-bridge-row { display: grid; grid-template-columns: minmax(180px, 380px) 92px 1fr; gap: 12px; align-items: center; min-height: 22px; }
+  .bar-cmp-bridge-row > span:nth-child(2) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .bar-cmp-bridge-total { font-weight: 600; }
+  .bar-cmp-bridge-total small { font-weight: 400; }
+  .bar-cmp-bridge-total > span:nth-child(2) small { display: block; }        /* the difference, under the net */
+  .bar-cmp-bridge-track { position: relative; align-self: stretch; min-height: 22px; }
+  .bar-cmp-bridge-track i { position: absolute; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bar-cmp-bridge-step { top: 50%; height: 12px; margin-top: -6px; border-radius: 2px; }
+  .bar-cmp-bridge-join { top: -6px; bottom: 50%; border-left: 1px dashed var(--muted); }
+  .bar-cmp-bridge-end { top: 50%; height: 16px; margin-top: -8px; width: 3px; margin-left: -1px; border-radius: 1px; background: var(--text); }
+  .bar-cmp-bridge-row:hover { background: rgba(127,127,127,0.08); }
   @media (max-width: 600px) {
-    #bar-table .bar-cmp-split td:first-child { min-width: 0; }
-    #bar-table .bar-cmp-split td:nth-child(3) { min-width: 60px; width: 25%; }
-    #bar-table .bar-cmp-split td:nth-child(4) { display: none; }      /* the pounds' sign says it */
+    .bar-cmp-bridge-row { grid-template-columns: minmax(0, 1fr) 74px 30%; gap: 6px; }
   }
-  .bar-cmp-split small { display: block; color: var(--muted); font-size: 11px; }
-  .bar-cmp-split-bar { position: relative; display: block; height: 10px; background: linear-gradient(var(--border), var(--border)) 50% 0 / 1px 100% no-repeat; }
-  .bar-cmp-split-bar i { position: absolute; top: 1px; height: 8px; border-radius: 2px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   #bar-cmp-menu { position: fixed; z-index: 40; width: 220px; padding: 8px; font-size: 12px; background: var(--surface); color: var(--text);
     border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,0.25); }
   #bar-cmp-menu small { display: block; color: var(--muted); font-size: 11px; }
@@ -6503,7 +6505,9 @@ function barCmpSplitSide(rows, br, tariffs, width) {
 // The parts, £ over the months (each at its length), from two lines' sides: {usage, when, price, paid, sc, exa, exr,
 // net1, net2, months, mixed}. They add up to net2 − net1. Pure.
 function barCmpSplit(A, B, months) {
-  var T = {usage: 0, when: 0, price: 0, paid: 0, sc: 0, exa: 0, exr: 0, net1: 0, net2: 0, months: [], split: 0, one: 0};
+  var T = {usage: 0, when: 0, price: 0, paid: 0, sc: 0, exa: 0, exr: 0, net1: 0, net2: 0, months: [], split: 0, one: 0,
+           at: {C: [0, 0, 0, 0], S: [0, 0, 0, 0], P: [0, 0, 0, 0], E: [0, 0, 0, 0]}};   // kWh and £ each side, for the prices shown
+  function add(k, q1, c1, q2, c2) { var a = T.at[k]; a[0] += q1; a[1] += c1; a[2] += q2; a[3] += c2; }
   months.forEach(function(i) {
     var x = A[i], y = B[i];
     if (!x || !y || !x.n || !y.n) return;
@@ -6524,14 +6528,16 @@ function barCmpSplit(A, B, months) {
         if (s2 === null) { s2 = s1; r2 = r1; }
         T.when += Qm * (s2 - s1) * (r1 + r2) / 2;
         T.price += Qm * (s1 + s2) / 2 * (r2 - r1);
+        add(at, Qm * s1, Qm * s1 * r1, Qm * s2, Qm * s2 * r2);
       });
-    } else { T.one++; T.paid += Qm * (p2 - p1); }
+    } else { T.one++; T.paid += Qm * (p2 - p1); add('P', Qm, Qm * p1, Qm, Qm * p2); }
     T.sc += y.sc * k2 - x.sc * k1;
     var E1 = x.ek * k1, E2 = y.ek * k2, e1 = E1 > 1e-9 ? x.ec / x.ek : null, e2 = E2 > 1e-9 ? y.ec / y.ek : null;
     if (e1 === null) e1 = e2 === null ? 0 : e2;
     if (e2 === null) e2 = e1;
     T.exa -= (E2 - E1) * (e1 + e2) / 2;
     T.exr -= (E1 + E2) / 2 * (e2 - e1);
+    add('E', (E1 + E2) / 2, (E1 + E2) / 2 * e1, (E1 + E2) / 2, (E1 + E2) / 2 * e2);
     T.net1 += C1 + x.sc * k1 - x.ec * k1;
     T.net2 += C2 + y.sc * k2 - y.ec * k2;
   });
@@ -6561,7 +6567,38 @@ function barCmpSplitToggle(n, ev) {
   _barCmpSplit = _barCmpSplit === barCmpKey(c) ? null : barCmpKey(c);
   barRender();
 }
-// The parts as a table under the line's row, a bar each: what added to the net cost and what saved
+// A line's months with the years each comes from, in time order: "Sep–Dec 2025, Jan–Feb 2026"; a month held in several
+// years names them all, "Mar 2025–2026". Pure.
+function barCmpMonthsOf(c, months) {
+  function yrs(i) {
+    var l = (((c.months || {})[i] || {}).years || []).filter(function(q) { return q.used; }).map(function(q) { return q.y; }).sort(), runs = [];
+    l.forEach(function(y) { var r = runs[runs.length - 1]; if (r && r[1] === y - 1) r[1] = y; else runs.push([y, y]); });
+    return {first: l[0] || 0, s: runs.map(function(r) { return r[0] + (r[1] > r[0] ? '–' + r[1] : ''); }).join(', ')};
+  }
+  var runs = [];
+  months.slice().sort(function(a, b) { return a - b; }).forEach(function(i) {
+    var y = yrs(i), r = runs[runs.length - 1];
+    if (r && r.to === i - 1 && r.y.s === y.s) r.to = i; else runs.push({from: i, to: i, y: y});
+  });
+  runs.sort(function(a, b) { return a.y.first - b.y.first || a.from - b.from; });
+  return runs.map(function(r) { return BAR_ACC_MON[r.from] + (r.to > r.from ? '–' + BAR_ACC_MON[r.to] : '') + ' ' + r.y.s; }).join(', ');
+}
+// A price each side, p/kWh over the months (£ over kWh), as "15.00p → 12.00p", or "12.00p unchanged"
+function barCmpPriceMove(at, k, what) {
+  var a = at[k], p1 = a[0] > 1e-9 ? a[1] / a[0] * 100 : null, p2 = a[2] > 1e-9 ? a[3] / a[2] * 100 : null;
+  if (p1 === null || p2 === null) return what + 'no price';
+  return what + p1.toFixed(2) + 'p' + (Math.abs(p2 - p1) < 0.005 ? ' unchanged' : ' → ' + p2.toFixed(2) + 'p');
+}
+// A bridge from one net to the other: each part a step that starts where the one before ended, on a scale over the
+// steps and both ends (not from zero: the parts are small beside the net). [{a, b}] a step each, and lo..hi. Pure.
+function barCmpBridge(net1, vals) {
+  var at = net1, steps = vals.map(function(v) { var s = {a: at, b: at + v}; at += v; return s; });
+  var all = [net1, at].concat(steps.map(function(s) { return s.b; }));
+  var lo = Math.min.apply(null, all), hi = Math.max.apply(null, all), pad = Math.max((hi - lo) * 0.04, 0.01);
+  return {steps: steps, end: at, lo: lo - pad, hi: hi + pad};
+}
+// Where the difference came from, under the line's row: a bridge from the earlier net to the later, a step a part,
+// across the width the table shows
 function barCmpSplitHtml(m, c) {
   var prev = m.lines[c.n - 2], yr = m.lines !== m.chapters;
   if (!prev || !c.vs) return '';
@@ -6569,25 +6606,42 @@ function barCmpSplitHtml(m, c) {
   var mo = c.vs.months, w = barBrWidth;
   var T = barCmpSplit(barCmpSplitSide(barCmpUsedRows(prev, mo), barBrDays, barTariffs, w),
                       barCmpSplitSide(barCmpUsedRows(c, mo), barBrDays, barTariffs, w), mo);
-  var rows = [['Used more or less from the grid', T.usage, 'its kWh at the average price of the two']];
-  if (T.split) rows.push(['Bought at the cheap rate', T.when, 'more, or less, of it at the cheap rate: a car charged by Octopus counts here'],
-                         ['The rates changed', T.price, 'the same mix of cheap and standard cost more, or less']);
-  if (T.one) rows.push(['The price paid', T.paid, T.split ? 'months on a tariff with no cheap rate, such as Agile' : 'a tariff with no cheap rate, such as Agile: the rate and the mix together']);
-  rows.push(['Standing charge', T.sc, ''], ['Exported more or less', T.exa, 'its kWh at the average export price of the two'],
-            ['The export rate changed', T.exr, '']);
+  // [what, £, its prices, what it means]
+  var rows = [['Used more or less from the grid', T.usage, '', 'the kWh imported, more or less, at the average price of the two']];
+  if (T.split) rows.push(['Bought at the cheap rate', T.when, '', 'more, or less, of the import at the cheap rate: a car charged by Octopus in the day counts here'],
+                         ['The rates changed', T.price, barCmpPriceMove(T.at, 'C', 'cheap ') + '; ' + barCmpPriceMove(T.at, 'S', 'standard '),
+                          'the same mix of cheap and standard cost more, or less']);
+  if (T.one) rows.push(['The price paid', T.paid, barCmpPriceMove(T.at, 'P', ''),
+                        (T.split ? 'months on a tariff with no cheap rate, such as Agile' : 'no cheap rate, such as Agile') + ': the rate and the mix together']);
+  rows.push(['Standing charge', T.sc, '', ''], ['Exported more or less', T.exa, '', 'the kWh exported, more or less, at the average export price of the two'],
+            ['The export rate changed', T.exr, barCmpPriceMove(T.at, 'E', ''), 'the same export paid more, or less']);
   rows = rows.filter(function(r, i) { return !i || Math.abs(r[1]) >= 0.005; });      // a part that moved nothing is left out
-  var big = rows.reduce(function(a, r) { return Math.max(a, Math.abs(r[1])); }, 0.01), d = T.net2 - T.net1;
+  var B = barCmpBridge(T.net1, rows.map(function(r) { return r[1]; })), d = T.net2 - T.net1;
+  var dark = barIsDark(), up = BAR_CMP_HUES[dark ? 'dark' : 'light'][1], down = BAR_CMP_HUES[dark ? 'dark' : 'light'][0];
+  function x(v) { return ((v - B.lo) / (B.hi - B.lo) * 100).toFixed(2) + '%'; }
   function money(v) { return (v < -0.005 ? '−' : v > 0.005 ? '+' : '') + barTrfMoney(Math.abs(v)); }
-  return '<div class="bar-cmp-split"><div><b>Where the difference came from</b>, ' + barCmpMonthNames(T.months) +
-    ', each month at its average day: net ' + barTrfMoney(T.net1) + ' → ' + barTrfMoney(T.net2) + ', ' + money(d) +
-    ' against ' + (yr ? prev.name : prev.n + '&nbsp; ' + _eraEsc(prev.name)) + '.</div><table>' +
-    rows.map(function(r) {
-      var v = r[1], pct = Math.abs(v) / big * 50;
-      return '<tr><td>' + r[0] + (r[2] ? '<small>' + r[2] + '</small>' : '') + '</td><td>' + money(v) + '</td><td><span class="bar-cmp-split-bar">' +
-        '<i style="' + (v < 0 ? 'right:50%;' : 'left:50%;') + 'width:' + pct.toFixed(1) + '%;background:' + (v < 0 ? '#257de0' : '#f47230') + ';"></i></span></td>' +
-        '<td>' + (Math.abs(v) < 0.005 ? '' : v < 0 ? 'saved' : 'added') + '</td></tr>';
-    }).join('') + '<tr><td><b>Total</b></td><td><b>' + money(d) + '</b></td><td></td><td></td></tr></table>' +
-    '<div>It says what moved, not why: more from the grid could be the car, the battery or a cold winter.</div></div>';
+  function line(what, sub, amt, track, tip, cls) {
+    return '<div class="bar-cmp-bridge-row' + (cls ? ' ' + cls : '') + '"' + (tip ? ' title="' + _eraEsc(tip) + '"' : '') + '><span>' + what +
+      (sub ? ' <small>' + sub + '</small>' : '') + '</span><span>' + amt + '</span><span class="bar-cmp-bridge-track">' + track + '</span></div>';
+  }
+  function end(v) { return '<i class="bar-cmp-bridge-end" style="left:' + x(v) + ';"></i>'; }
+  var wrap = document.getElementById('bar-table-wrap'), wide = wrap ? Math.max(280, wrap.clientWidth - 48) : 760;
+  var a = barCmpMonthsOf(prev, T.months), b = barCmpMonthsOf(c, T.months);
+  function who(l) { return yr ? l.name : l.n + '&nbsp; ' + _eraEsc(l.name); }
+  return '<div class="bar-cmp-split" style="width:' + Math.min(wide, 1400) + 'px;"><div><b>Where the difference came from</b>, ' + b +
+    ' against ' + a + (yr ? '' : ' (' + who(prev) + ')') + ', each month at its average day.</div>' +
+    '<div class="bar-cmp-bridge">' +
+    line('Net, ' + who(prev), '', barTrfMoney(T.net1), end(T.net1), a + ': what they came to, net of export', 'bar-cmp-bridge-total') +
+    rows.map(function(r, i) {
+      var s = B.steps[i], l = Math.min(s.a, s.b), v = r[1];
+      return line(r[0], r[2], money(v), '<i class="bar-cmp-bridge-join" style="left:' + x(s.a) + ';"></i>' +
+        '<i class="bar-cmp-bridge-step" style="left:' + x(l) + ';width:max(2px, ' + x(B.lo + Math.abs(v)) + ');background:' + (v < 0 ? down : up) + ';"></i>',
+        r[3] + (Math.abs(v) < 0.005 ? '' : v < 0 ? ': saved ' : ': added ') + (Math.abs(v) < 0.005 ? '' : barTrfMoney(Math.abs(v))));
+    }).join('') +
+    line('Net, ' + who(c), '', barTrfMoney(T.net2) + ' <small>' + money(d) + '</small>',
+         '<i class="bar-cmp-bridge-join" style="left:' + x(B.end) + ';"></i>' + end(T.net2), b + ': what they came to, net of export', 'bar-cmp-bridge-total') +
+    '</div><div>Orange added to the net cost, blue saved. It says what moved, not why: more from the grid could be the car, the battery ' +
+    'or a cold winter. Hover a line for what it means.</div></div>';
 }
 
 function barAccSyncUI() {
