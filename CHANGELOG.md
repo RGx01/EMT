@@ -5,21 +5,8 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
-## [Unreleased]
+## [2026.12.8] — 2026-12-12
 
-- **Tomorrow's Agile prices on Overview sooner.** On Agile (or Agile Outgoing), the card's prices came from
-  your tariff as EMT last read it, every six hours, so tomorrow's, out at about 4pm, could take until late
-  evening to appear. EMT now asks for them from 4:30pm, as it does for Agile in your region. After 4pm the card
-  no longer says tomorrow's come "from about 4pm"; it says they're not in yet.
-- **The rate brackets' scale holds still.** Hovering the Rate brackets scale named the bracket beside it, and
-  the scale grew or shrank to fit the name. It keeps one length now, and import's and export's line up.
-- **Where from in the PDF.** A Compare PDF with Where from open had its figures but no bridge: the PDF didn't
-  carry its styles. It does now, at the page's width, and without the Where from buttons.
-- **Overview's chart labels are readable in the light theme.** The 48-hour history's axis text was a pale grey
-  (2.5:1 on white); it's the darker grey of Overview's other charts now.
-- **Grey text you can read in the dark theme.** The dark theme's secondary grey — dates, notes, table cells, chart
-  axes and tooltips — was too dim against its background (3.4:1, where small text wants 4.5:1). It's lighter now,
-  about 5.9:1, and still a step below the main text.
 - **Compare, a new Usage Stats view.** Pick an era, a tariff, or everything EMT holds, and it's broken into
   chapters wherever your home or a tariff changed: solar, then solar with a battery, then those with a new
   export tariff. Each chapter is a line over January to December of what a day averaged, so you can set one
@@ -38,10 +25,22 @@ internal name for everything before the first public release and never appears i
   less, and the export rate changing. For chapters and years alike. It names the years each side's months come
   from — "Oct–Nov 2026 against Oct–Nov 2025" — and the prices on each rate line, "15.00p → 12.00p": a chapter's
   months are often a year from the one before's, so a rate can have moved though neither chapter's tariff did.
-  It's drawn as a bridge from one net to the other, a step a part, across the width of the table.
+  It's drawn as a bridge from one net to the other, a step a part, across the width of the table,
+  and in the PDF too.
 - **What a tariff's price change was.** Each price change in the Tariffs view's table now lists the prices that
   moved, before and after with the difference — "peak 25.40p → 27.77p (+2.37p)" — VAT included. Hovering a
   tariff says the same, as does Compare's list of changes.
+- **Tomorrow's Agile prices on Overview sooner.** On Agile (or Agile Outgoing), the card's prices came from
+  your tariff as EMT last read it, every six hours, so tomorrow's, out at about 4pm, could take until late
+  evening to appear. EMT now asks for them from 4:30pm, as it does for Agile in your region. After 4pm the card
+  no longer says tomorrow's come "from about 4pm"; it says they're not in yet.
+- **The rate brackets' scale holds still.** Hovering the Rate brackets scale named the bracket beside it, and
+  the scale grew or shrank to fit the name. It keeps one length now, and import's and export's line up.
+- **Overview's chart labels are readable in the light theme.** The 48-hour history's axis text was a pale grey
+  (2.5:1 on white); it's the darker grey of Overview's other charts now.
+- **Grey text you can read in the dark theme.** The dark theme's secondary grey — dates, notes, table cells, chart
+  axes and tooltips — was too dim against its background (3.4:1, where small text wants 4.5:1). It's lighter now,
+  about 5.9:1, and still a step below the main text.
 - **A tariff that's ended isn't "running".** With Span on an era that ended as a tariff did, the Tariffs view called
   that tariff running.
 - **An expanded Overview card keeps up.** Opened large, a card kept the readings it had when you opened it:
