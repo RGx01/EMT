@@ -7,7 +7,8 @@ bracket nothing fell in faded so the scale stays even. Hovering a segment names 
 A view with a dozen brackets or fewer keeps its named keys.
 
 Discriminating: every test here fails on the parent (the functions are new, or the legend listed every bracket),
-except the one marked GUARD. The page was also driven by hand in a browser.
+except the ones marked GUARD. The readout beside the strip is as wide as the widest thing it says, the same for import's
+and export's, so hovering never changes the strip's length (12 Dec 2026). The page was also driven by hand in a browser.
 """
 import json
 import os
@@ -52,7 +53,7 @@ class TheScale(unittest.TestCase):
 
     def _run(self, body):
         names = ("barBrPence", "barBrLabel", "barBrScaleTicks", "barBrTicksHidden", "barParseColor", "barBrFaded", "barDsColor",
-                 "barBrHighlight", "barBrScale", "barBuildLegend")
+                 "barBrHighlight", "barBrScale", "barBrFitRead", "barBuildLegend")
         src = (HARNESS + "var BAR_BR_KEYS_MAX = 12;\n" + "\n".join(_fn(n) for n in names) + "\n" + body)
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "t.js")
@@ -127,6 +128,26 @@ class TheScale(unittest.TestCase):
           listeners.mouseover({target: {dataset: {}}});
           console.log(JSON.stringify([read.textContent, updates]));""")
         self.assertEqual(out, ["as it was", 0])
+
+
+    def test_the_readout_is_as_wide_as_the_widest_thing_it_says(self):
+        # 12 Dec 2026, the user: hovering changed the strip's length, the readout's text being shorter or longer
+        out = self._run("""Object.defineProperty(read, 'scrollWidth', {get: function () { return this.textContent.length * 7; }});
+          read.style = {}; read.textContent = 'Rate, p/kWh';   // as the page's markup sets it
+          chart(ds(range(0, 12).concat([14]))); barBuildLegend();
+          var w0 = read.style.minWidth, t0 = read.textContent;
+          listeners.mouseover({target: {dataset: {n: '2'}}});
+          console.log(JSON.stringify([w0, t0, read.style.minWidth]));""")
+        # the widest is "32.5–35p: none" (14 characters) against "Rate, p/kWh" (11); the text is put back
+        self.assertEqual(out, ["98px", "Rate, p/kWh", "98px"])
+
+    def test_import_and_export_take_the_wider_of_their_two(self):
+        out = self._run("""function mk(w) { return {_texts: w, textContent: w[0], style: {},
+                                            get scrollWidth() { return this.textContent.length * 7; }}; }
+          var a = mk(['Import rate, p/kWh']), b = mk(['Export rate, p/kWh', 'Export 10–12.5p: none']);
+          barBrFitRead([a, b]);
+          console.log(JSON.stringify([a.style.minWidth, b.style.minWidth, a.textContent, b.textContent]));""")
+        self.assertEqual(out, ["147px", "147px", "Import rate, p/kWh", "Export rate, p/kWh"])
 
 
 class TheBars(unittest.TestCase):
