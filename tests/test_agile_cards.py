@@ -137,7 +137,8 @@ class TheDay(unittest.TestCase):
     def test_the_engine_records_whose_ask_it_was(self):
         src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "engine.py"),
                    encoding="utf-8").read()
-        self.assertIn('rec["asked_for"] = _agile_public_channels()', src)
+        # an own Agile direction's ask counted too (12 Dec 2026)
+        self.assertIn('rec["asked_for"] = chans + [_ap.own_name(ch) for ch in own]', src)
 
     def test_the_cap_holds_each_side(self):
         rec = {"import": {"prices": []}}

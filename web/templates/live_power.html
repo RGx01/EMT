@@ -2318,12 +2318,15 @@ function _agileSpan(list, now){
   if (list.length) end = Math.max(end, _agileMs(list[list.length - 1][0]) + 1800000);
   return [t0, end - t0];
 }
-// What the footer says: tomorrow's are in once the prices reach 22:00 tomorrow (they run to 23:00, local).
+// What the footer says: tomorrow's are in once the prices reach 22:00 tomorrow (they run to 23:00, local); short of
+// that, when they come — from about 4pm, and after 4pm that they are not in yet (12 Dec 2026: at 5pm it still said
+// "from about 4pm", as if they were not due).
 function _agileStatus(list, now){
   if (!list.length) return '';
   var last = _agileMs(list[list.length - 1][0]) + 1800000, d = new Date(now);
   if (last >= new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 22, 0).getTime()) return 'Tomorrow\u2019s published';
-  return 'Published to ' + _agileHHMM(last) + ' \u00b7 tomorrow\u2019s from about 4pm';
+  return 'Published to ' + _agileHHMM(last) + ' \u00b7 tomorrow\u2019s '
+    + (d.getHours() >= 16 ? 'not in yet' : 'from about 4pm');
 }
 // An hour's name: its time, and "tomorrow" if it is not today
 function _agileWhen(ms, now){

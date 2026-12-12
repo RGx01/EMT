@@ -7040,17 +7040,43 @@ def _agile_public_due() -> bool:
         return False
     import agile_public as _ap
     from zoneinfo import ZoneInfo
-    if not _ap.region_of(((_kraken_discovery.get("import") or {}).get("tariff_code")) or ""):
-        return False
-    chans = _agile_public_channels()
-    if not chans:
-        return False
     try:
+        rec = _reader().get_meta(_ap.META_KEY) or {}
+        chans = _agile_public_channels() if _ap.region_of(
+            ((_kraken_discovery.get("import") or {}).get("tariff_code")) or "") else []
+        own = _agile_own_through(rec)
+        if not chans and not own:
+            return False
         tz = ZoneInfo(_store.site_timezone() or "Europe/London")
         now = datetime.now(timezone.utc)
-        return _ap.due(_reader().get_meta(_ap.META_KEY) or {}, now.replace(tzinfo=None), now.astimezone(tz), tz, chans)
+        return _ap.due(rec, now.replace(tzinfo=None), now.astimezone(tz), tz, chans, own)
     except Exception:
         return False
+
+
+def _agile_own_through(rec: dict) -> dict:
+    """{direction: how far its prices reach (naive UTC), or None} for each direction the account is on
+    Agile for itself: its own schedule's end or the forward prices kept for the card (agile_public
+    `own`), the later. Its schedule is rebuilt only by the six-hourly poll (12 Dec 2026: tomorrow's
+    Agile Outgoing, out at 4pm, was not on the card at 5pm — the poll's next was at 8:43pm)."""
+    import tariff_prices as _tp
+    import agile_public as _ap
+    out = {}
+    for ch in ("import", "export"):
+        d = (_kraken_discovery or {}).get(ch) or {}
+        tc, product = d.get("tariff_code") or "", d.get("product_code")
+        sch = (_kraken_rate_schedules or {}).get(ch)
+        if not product or not _tp.is_dynamic_code(tc) or sch is None or sch.is_empty():
+            continue
+        end = sch.end()
+        if end is None:                     # open-ended: not an Agile day's prices
+            continue
+        t = datetime.fromisoformat(end)
+        kept = ((rec or {}).get("own") or {}).get(ch) or {}
+        if kept.get("tariff") == tc:
+            t = max(t, _ap.through_of(kept.get("prices") or []) or t)
+        out[ch] = t
+    return out
 
 
 def _start_agile_public_fetch() -> None:
@@ -7114,10 +7140,13 @@ async def _fetch_agile_public() -> dict:
         region = _ap.region_of(((_kraken_discovery or {}).get("import") or {}).get("tariff_code") or "")
         key = _ap.try_key(now_local)
         rec["asked"] = now_utc.isoformat()
-        rec["asked_for"] = _agile_public_channels()        # whose 90 minutes the next ask waits out
+        chans = _agile_public_channels() if region else []
+        own = _agile_own_through(rec)
+        # whose 90 minutes the next ask waits out
+        rec["asked_for"] = chans + [_ap.own_name(ch) for ch in own]
         rec["tries"] = {key: int((rec.get("tries") or {}).get(key, 0)) + 1}
         rec["region"] = region
-        if _ap.products_due(rec, now_utc) or not all((rec.get(ch) or {}).get("product") for ch in _agile_public_channels()):
+        if chans and (_ap.products_due(rec, now_utc) or not all((rec.get(ch) or {}).get("product") for ch in chans)):
             products = await client.get_products()
             for ch in ("import", "export"):
                 p = _ap.pick_product(products, ch)
@@ -7125,7 +7154,7 @@ async def _fetch_agile_public() -> dict:
                     rec.setdefault(ch, {})["product"] = p
             rec["products_checked"] = now_utc.isoformat()
         want = _ap.target_through(now_local, tz)
-        for ch in _agile_public_channels():
+        for ch in chans:
             c = rec.setdefault(ch, {})
             if not c.get("product") or not region:
                 continue
@@ -7143,6 +7172,25 @@ async def _fetch_agile_public() -> dict:
             c["fetched"] = now_utc.isoformat()
             logger.info("agile prices: %s %s to %s (%d half-hours kept)", ch, tc,
                         (_ap.through_of(c["prices"]) or now_utc).isoformat(), len(c["prices"]))
+        # a direction the account is on Agile for: its own tariff, from where its prices stop to `want`,
+        # for the card until the poll's schedule has them (agile_public `own`)
+        from kraken_rates import build_rate_schedule
+        for ch, have in own.items():
+            if have >= want:
+                continue
+            d = _kraken_discovery.get(ch) or {}
+            tc = d["tariff_code"]
+            o = rec.setdefault("own", {}).get(ch) or {}
+            if o.get("tariff") != tc:
+                o = {"tariff": tc, "prices": []}
+            sch = await build_rate_schedule(
+                client, d["product_code"], tc, vat=_vat_context(ch),
+                period_from=have.isoformat() + "Z", period_to=want.isoformat() + "Z", raise_on_error=True)
+            o["prices"] = _ap.own_prices(o.get("prices"), sch, have, want, now_utc)
+            o["fetched"] = now_utc.isoformat()
+            rec["own"][ch] = o
+            logger.info("agile prices: own %s %s to %s (%d half-hours ahead of the schedule)", ch, tc,
+                        (_ap.through_of(o["prices"]) or have).isoformat(), len(o["prices"]))
         _store.set_meta(_ap.META_KEY, rec)
         return rec
     except Exception as e:
@@ -10473,21 +10521,32 @@ def agile_prices(now=None, back_hours: int = 24, ahead_hours: int = 36) -> dict:
     """BL-100 (1 Nov 2026): the half-hourly prices of a dynamic (Agile) tariff, import and export,
     for the Overview's card: {channel: {"tariff", "prices": [[slot, pence]]}} from `back_hours`
     before now to the last published half-hour within `ahead_hours`. From the schedules the poll's
-    rate refresh already holds — no Octopus call of its own (import inc VAT, export as published).
+    rate refresh already holds, and past their end the forward prices `_fetch_agile_public` keeps for
+    the card (agile_public `own`) — no Octopus call of its own (import inc VAT, export as published).
     A channel not on a dynamic tariff, or with no schedule, is left out."""
     import tariff_prices as _tp
     from datetime import datetime as _dt, timedelta as _td, timezone as _tz
     now = now or _dt.now(_tz.utc).replace(tzinfo=None)
     t0 = (now - _td(hours=back_hours)).replace(minute=0 if now.minute < 30 else 30, second=0, microsecond=0)
     out = {}
+    try:
+        import agile_public as _ap
+        own = ((_reader().get_meta(_ap.META_KEY) or {}).get("own") or {}) if _store is not None else {}
+    except Exception:
+        own = {}
     for ch in ("import", "export"):
         tc = (((_kraken_discovery or {}).get(ch) or {}).get("tariff_code") or "")
         sch = (_kraken_rate_schedules or {}).get(ch)
         if not tc or sch is None or not _tp.is_dynamic_code(tc):
             continue
+        # where the schedule stops short, the forward prices the Agile ask kept (12 Dec 2026)
+        ahead = dict(map(tuple, (own.get(ch) or {}).get("prices") or [])) \
+            if (own.get(ch) or {}).get("tariff") == tc else {}
         prices, t = [], t0
         while t < now + _td(hours=ahead_hours):
             r = sch.resolve(t.isoformat())
+            if r is None:
+                r = ahead.get(t.isoformat())
             if r is not None:
                 prices.append([t.isoformat(), round(float(r), 4)])
             t += _td(minutes=30)
