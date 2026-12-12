@@ -4419,6 +4419,24 @@ function wizDeviceSource(sd, importRate) {
     ? 'sensor' : 'main';
 }
 
+// A device's settings the wizard asks for: on Change Setup each is the wizard's answer, set or cleared; any other
+// setting of the device is kept (wizApplyAndClose).
+var WIZ_DEVICE_META = ['meter_type', 'device', 'parent_meter', 'v2x_capable', 'soc_sensor', 'inverter_power_sensor',
+                       'inverter_power_invert', 'device_power_sensor', 'outdoor_temp_sensor', 'tank_temp_sensor'];
+
+// An existing device with the wizard's answers (`built`) laid over it: its other settings and channels kept, the
+// import channel's other keys too (history sensors, chart style). Pure.
+function wizMergeDevice(prev, built) {
+  prev = prev || {};
+  var keep = Object.assign({}, prev.meta || {});
+  WIZ_DEVICE_META.forEach(function(k) { delete keep[k]; });
+  var prevCh = prev.channels || {};
+  return {
+    meta: Object.assign(keep, built.meta),
+    channels: Object.assign({}, prevCh, {import: Object.assign({}, prevCh.import || {}, built.channels.import)})
+  };
+}
+
 async function wizApplyAndClose() {
   // B2: warn before a consequential recompute. A Change-Setup re-run that alters
   // the data source or billing source re-calculates the whole history — a large
@@ -4507,7 +4525,7 @@ async function wizApplyAndClose() {
     var existing = findExistingSubId(devId);
     var subId   = existing || ('sub_meter_' + Date.now() + Math.floor(Math.random()*1000));
 
-    config.meters[subId] = {
+    var built = {
       meta: {
         sub_meter:         true,
         meter_type:        def.meter_type,
@@ -4534,6 +4552,10 @@ async function wizApplyAndClose() {
         }
       }
     };
+    // Change Setup over an existing device keeps what the wizard does not ask (12 Dec 2026): a power
+    // sensor's invert and unit, the chart's colour and rate line, an archived date, history sensors —
+    // as the main meter's merge above. The wizard's own fields are its answer, a blank one clearing its key.
+    config.meters[subId] = existing ? wizMergeDevice(config.meters[existing], built) : built;
     if (devId === 'ev' && !existing) _inheritEvStyle(config.meters[subId].channels.import, evShown);   // BL-97
   });
 
