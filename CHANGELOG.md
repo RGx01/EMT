@@ -7,6 +7,8 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **The rate brackets' scale holds still.** Hovering the Rate brackets scale named the bracket beside it, and
+  the scale grew or shrank to fit the name. It keeps one length now, and import's and export's line up.
 - **Where from in the PDF.** A Compare PDF with Where from open had its figures but no bridge: the PDF didn't
   carry its styles. It does now, at the page's width, and without the Where from buttons.
 - **Overview's chart labels are readable in the light theme.** The 48-hour history's axis text was a pale grey

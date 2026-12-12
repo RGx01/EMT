@@ -4654,14 +4654,34 @@ function barBrScale(el, ds, title) {
     spans.forEach(function(s, i) { if (hide[i]) s.style.display = 'none'; });
   }
   if (window.ResizeObserver) new ResizeObserver(fitTicks).observe(tickRow);
+  function said(v) { return (title ? title + ' ' : '') + barBrLabel(v) + (byN[v] ? '' : ': none'); }
+  // the readout as wide as the widest thing it says, so hovering never moves the strip (12 Dec 2026, the user:
+  // "it changes length because of the legend text changing")
+  var texts = [rest];
+  for (var k = first; k <= last; k++) texts.push(said(k));
+  read._texts = texts;
+  barBrFitRead([read]);
   strip.addEventListener('mouseover', function(e) {
     var v = e.target.dataset && e.target.dataset.n;
     if (v === undefined) return;
     v = Number(v);
-    read.textContent = (title ? title + ' ' : '') + barBrLabel(v) + (byN[v] ? '' : ': none');
+    read.textContent = said(v);
     barBrHighlight(byN[v] ? v : null, side);
   });
   strip.addEventListener('mouseleave', function() { read.textContent = rest; barBrHighlight(null); });
+  return read;
+}
+
+// Readouts set to the widest text any of them says (`_texts`), the same for all, so a strip never changes length
+// on hover and import's and export's line up. Measured in place; nothing done while they are not laid out.
+function barBrFitRead(reads) {
+  var w = 0;
+  reads.forEach(function(r) {
+    var was = r.textContent;
+    (r._texts || []).forEach(function(t) { r.textContent = t; w = Math.max(w, r.scrollWidth); });
+    r.textContent = was;
+  });
+  if (w > 0) reads.forEach(function(r) { r.style.minWidth = Math.ceil(w) + 'px'; });
 }
 
 function barBuildLegend() {
@@ -4685,14 +4705,16 @@ function barBuildLegend() {
     var _ds = (barChartInstance ? barChartInstance.data.datasets : []).filter(function(d) { return d._bracket != null; });
     if (_ds.length > BAR_BR_KEYS_MAX && barBrBoth()) {
       // Import & export with many brackets: a strip each, import's then export's
+      var reads = [];
       [['import', 'Import'], ['export', 'Export']].forEach(function(sd) {
         var part = _ds.filter(function(d) { return d._side === sd[0]; });
         if (!part.length) return;
         var box = document.createElement('div');
         box.style.cssText = 'display:flex;flex:1 1 100%;width:100%;';
         el.appendChild(box);
-        barBrScale(box, part, sd[1]);
+        reads.push(barBrScale(box, part, sd[1]));
       });
+      barBrFitRead(reads);
       return;
     }
     if (_ds.length > BAR_BR_KEYS_MAX) { barBrScale(el, _ds); return; }

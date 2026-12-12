@@ -124,7 +124,7 @@ class TheWiring(unittest.TestCase):
     def test_many_brackets_a_strip_a_side(self):
         f = _fn("barBuildLegend")
         self.assertIn("if (_ds.length > BAR_BR_KEYS_MAX && barBrBoth()) {", f)
-        self.assertIn("barBrScale(box, part, sd[1]);", f)
+        self.assertIn("reads.push(barBrScale(box, part, sd[1]));", f)
         self.assertIn("barBrHighlight(byN[v] ? v : null, side);", _fn("barBrScale"))
         self.assertIn("(d._bracket === n && (!side || d._side === side))", _fn("barBrHighlight"))
 
