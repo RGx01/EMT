@@ -22,7 +22,10 @@ internal name for everything before the first public release and never appears i
 - **Where a difference came from.** Under Compare's "Against the one before", **Where from** splits the change
   in net cost into parts that add up to it: using more or less from the grid, buying more of it at the cheap rate
   (a car charged by Octopus in the day counts here), the rates changing, the standing charge, exporting more or
-  less, and the export rate changing. For chapters and years alike.
+  less, and the export rate changing. For chapters and years alike. It names the years each side's months come
+  from — "Oct–Nov 2026 against Oct–Nov 2025" — and the prices on each rate line, "15.00p → 12.00p": a chapter's
+  months are often a year from the one before's, so a rate can have moved though neither chapter's tariff did.
+  It's drawn as a bridge from one net to the other, a step a part, across the width of the table.
 - **What a tariff's price change was.** Each price change in the Tariffs view's table now lists the prices that
   moved, before and after with the difference — "peak 25.40p → 27.77p (+2.37p)" — VAT included. Hovering a
   tariff says the same, as does Compare's list of changes.

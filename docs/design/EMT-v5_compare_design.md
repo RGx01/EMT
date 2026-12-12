@@ -170,8 +170,13 @@ turned their signs. A made-up household shows the shape (the user's figures stay
 The second column is why it is worth having: after the new battery the net cost rose £30, and a lower export rate
 cost £140 of it.
 
-**Where it is shown:** click a chapter's, or a year's, *Against the one before* for a small table of the parts, with
-a bar each for what added and what saved. Chapters and Years alike.
+**Where it is shown:** click a chapter's, or a year's, *Against the one before* for a bridge across the width the
+table shows: the earlier net, a step a part (up for what added, down for what saved), the later net. Its scale is the
+steps' and the nets', not from zero, so the parts are not slivers beside the net. The heading names each side's months
+with their years, because a chapter and the one before are often a year apart (a rate can move inside the earlier
+chapter, so neither chapter's own tariff shows it); the rate lines give each side's price. Built first as a table 760
+px wide, under each row (11 Dec); a bridge from 12 Dec, when the table read as the same months and wasted the width.
+Chapters and Years alike.
 
 **The data:** Rate brackets' answer (`/api/energy?fields=brackets&resolution=day`) already holds each day's import by
 2.5p of price, kWh and £ including VAT, from the meter's slices at their own rates, so a car's half-hours on IOG keep
