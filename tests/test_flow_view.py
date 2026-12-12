@@ -330,11 +330,11 @@ class TheSpans(unittest.TestCase):
                   json.dumps(list(eras)), json.dumps(list(tariffs)), json.dumps(rows)) +
               "var barSpanRes = %s, barMonthOrder = %s, barPeriod = 'span', barSpanId = null;\n" % (
                   json.dumps(res), json.dumps(order)) +
-              "function barFlow() { return %s; }\n" % ("true" if flow else "false") +
+              "function barFlow() { return %s; }\nfunction barCmpSpans() { return []; }\n" % ("true" if flow else "false") +
               "function barAggRows(f) { return {imp_kwh: barData.filter(f).reduce(function (t, r) { return t + r.imp_kwh; }, 0)}; }\n" +
               "".join(_fn(n) for n in ("barAddDay", "barAddMonth", "barDayNo", "barFlowYmd", "erasGroups", "barEraLabel",
                                        "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly", "barAccDateLabel",
-                                       "barSpans", "barSpanCurrent", "barSpanResolution", "barSpanMonthFirst",
+                                       "barSpans", "barSpanList", "barSpanCurrent", "barSpanResolution", "barSpanMonthFirst",
                                        "barSpanOrder", "barGroupBreaks", "barSpanData")) + tail)
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
             fh.write(js)
@@ -491,7 +491,7 @@ class TheWiring(unittest.TestCase):
 
     def test_flow_is_a_view(self):
         self.assertIn("onclick=\"barSetShow('flow',this)\"", PAGE)
-        self.assertIn("['devices','brackets','flow','running','tariffs'].indexOf(st.show)", PAGE)
+        self.assertIn("['devices','brackets','flow','running','tariffs','compare'].indexOf(st.show)", PAGE)
         self.assertIn("if (barFlow()) { barLoadEras(); barLoadTariffs(); barFlowRender(pd.aggList); return; }", _fn("barRender"))
         self.assertIn("if (barFlow()) { barFlowBuildTable(tbl, aggList); return; }", _fn("barBuildTable"))
 
@@ -571,8 +571,8 @@ class TheWiring(unittest.TestCase):
     def test_a_remembered_span_waits_for_the_eras_and_tariffs(self):
         # a reload restored the period before the eras were read, and fell back to Monthly (the preview)
         self.assertIn("if (barPeriod === 'span' && !spanOk && !barSpansPending()) barPeriod = 'monthly';", _fn("barBrSyncUI"))
-        self.assertIn("if ((barEras.length || barPeriod === 'span' || barAccYearsWanted) && barInited && barData) barRender();", _fn("barLoadEras"))
-        self.assertIn("if ((barTariffs.length || barPeriod === 'span' || barAccYearsWanted || barTrf()) && barInited && barData) barRender();", _fn("barLoadTariffs"))
+        self.assertIn("if ((barEras.length || barPeriod === 'span' || barAccYearsWanted || barCmp()) && barInited && barData) barRender();", _fn("barLoadEras"))
+        self.assertIn("if ((barTariffs.length || barPeriod === 'span' || barAccYearsWanted || barTrf() || barCmp()) && barInited && barData) barRender();", _fn("barLoadTariffs"))
 
     def test_the_overlays_on_a_span(self):
         # on a span in date order; in month order (22 Nov 2026) the bars are not a time axis

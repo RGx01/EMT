@@ -98,7 +98,8 @@
     current half-hour, day, month or year, as far across it as now is through it; on the running totals, today's
     point; on the Billing tab, today's chart alone. It moves on each half-hour and whenever the chart redraws.
   </p>
-  <p>Four views, chosen under <strong>Show</strong> — five with solar panels:</p>
+  <p>The views, chosen under <strong>Show</strong>. Solar yield needs solar panels, Tariffs needs tariffs from your
+    supplier, and Compare needs those or your home's eras:</p>
   <h3>Devices</h3>
   <ul>
     <li>Bars split into the house and each device, with export below the axis.</li>
@@ -109,7 +110,7 @@
       row below picks the day, the month or the years.</li>
     <li><strong>Span</strong> shows a stretch you pick: a <em>tariff</em>, from its start to its end,
       with each stretch between its price changes under it; or an <em>era</em>, from its start to its own
-      end or today, listed by kind as in the eras menu. Its bars are a <strong>Day</strong>, a
+      end or today, listed by kind as in the eras menu; or, once you've used Compare, one of its chapters. Its bars are a <strong>Day</strong>, a
       <strong>Month</strong> or a <strong>Year</strong> (no HH on a span); until you choose, a bar a day for a
       span of up to two months, a bar a month for a longer one.</li>
     <li>By the <strong>Month</strong>, and on a span by the day or the month, <strong>Date</strong> puts the bars in
@@ -224,11 +225,8 @@
       in which a tariff changed is split at the change, so each bar sits under one tariff in each lane. Shown
       where your supplier's API has given EMT your tariffs.</li>
     <li>Months, because the seasons move the figures more than most tariff changes do: summer's solar export
-      makes a tariff that ran in the summer look cheaper. <strong>Date</strong> lays the months along the
-      tariffs, with a grid line at each month and a stronger one at each year; <strong>Month</strong> lays the
-      years over January to December, a line a year, with a hollow dot where a tariff started, so June sits
-      over June. Even then the difference between two years is the tariff, the weather and any change at
-      home — a battery, a car — together.</li>
+      makes a tariff that ran in the summer look cheaper. There is a grid line at each month and a stronger one at
+      each year. To set one year's months over another's, use <strong>Compare</strong>'s <strong>Years</strong>.</li>
     <li><strong>£ a day</strong> or <strong>p/kWh</strong>: the second puts import, the standing charge and
       export each over the kWh you imported, so they still add up to the net — what each kWh you took from
       the grid cost once export is taken off. A month with under half a kWh imported has no bar in p/kWh.</li>
@@ -240,7 +238,8 @@
       on that day, or a bar or a month for its figures and tariffs: the table lights the rows holding it and
       scrolls to them. Click a band, a bar, or a row of the table, to open that tariff or stretch in
       <strong>Span</strong>.</li>
-    <li>The table lists each tariff, newest first, and under it the stretches between its price changes:
+    <li>The table lists each tariff, newest first, and under it the stretches between its price changes,
+      each with the prices that moved, before and after, VAT included:
       the days, import, its average price per kWh, the standing charge, export, the net, and the net a day
       or a kWh imported, as the chart shows.
       Compare tariffs by the net a day: they ran for different lengths of time. Agile and Tracker, whose
@@ -250,6 +249,48 @@
       when that was more than one. So the import tariffs add up to the same total as the export tariffs.</li>
     <li>Days no tariff of yours covers are a row of their own, <em>No tariff held</em>. A tariff from before
       EMT's first day counts no days, and its stretch of the timeline is shaded.</li>
+  </ul>
+  <h3>Compare</h3>
+  <ul>
+    <li>Did the battery, the solar or the new tariff change anything? Pick a span — an era, a tariff, or everything
+      held — and it is cut into <strong>chapters</strong> wherever your home or a tariff changed inside it: solar, then
+      solar with a battery, then those with a new export tariff. Every day is in exactly one chapter.</li>
+    <li>Each chapter is a line over <strong>January to December</strong>, so June sits over June. A point is what a day
+      averaged that month. A chapter longer than a year holds some months twice: the dot is the average of them, and
+      hovering gives each year.</li>
+    <li>Only whole months count, give or take three days: the first half of one August would skew the next. A month a
+      chapter holds only part of is a hollow dot on a dotted line, and one it never held is a gap. The table's days and totals still
+      count every day.</li>
+    <li><strong>Chapters</strong> averages a set-up's years together, to show what a change did.
+      <strong>Years</strong> draws a line a calendar year instead, each month its own figure, to show what it cost and
+      how that compares with last year: choose Net p/kWh for what each kWh you imported cost once export is taken
+      off. A number on a line is where that chapter starts, and the strip says which it is. The table has a row a
+      year, each against the year before.</li>
+    <li>Choose what to compare beside the views: the net cost, import or export, the net p/kWh, CO₂, solar yield, or
+      one device's kWh, cost or CO₂.</li>
+    <li>The <strong>strip</strong> above the chart is the span, cut into its chapters, a colour each, and each with its line's number and, where there's room, its dates. Hover one to pick out its line
+      and see what changed and what was in place; click it to show or hide the line. The newest five are drawn to
+      begin with.</li>
+    <li><strong>Split at …</strong> lists every change inside the span, and each one ticked starts a new chapter. Untick one and the chapters either side become
+      one. Price changes inside a tariff, a tariff renewed under the same name, and meter changes start unticked. EMT remembers your ticks for each span, in
+      this browser. Changes within 14 days of one another start one chapter, at the last of them.</li>
+    <li>The table has a row a chapter, newest first. <strong>Against the one before</strong> sets it beside the
+      chapter before it, over the whole months both held, each month counting once; p/kWh is their £ over their kWh.</li>
+    <li>Click a dot, or a row of the table, to open its chapter in Devices, Flow or another view. There,
+      <strong>Span</strong>'s list starts with the chapters of the span you last compared; Compare itself comes back to
+      that span.</li>
+    <li><strong>Where from</strong>, under <em>Against the one before</em>, splits the difference in net cost into
+      parts that add up to it: using more or less from the grid; buying more or less of it at the cheap rate (a car
+      Octopus charged in the day counts here); the rates themselves changing; the standing charge; exporting more or
+      less; and the export rate changing. Over the same months as the column, each at its average day, and it names
+      the years each side's months come from: a chapter set against the one before is often a year apart, so a rate can
+      have changed though neither chapter's own tariff did. It is drawn as a bridge: from the earlier net, each part a
+      step up (orange, it added) or down (blue, it saved) to the later net; hover a line for what it means. The rate
+      lines give the prices each side, £ over kWh. On a
+      tariff with no cheap rate, such as Agile, the two rate parts are one: the price paid. It says what moved, not
+      why.</li>
+    <li>A gap between two lines is not the change's doing alone: prices, the weather and how you used your home
+      changed too.</li>
   </ul>
 </div>
 

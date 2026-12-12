@@ -125,7 +125,7 @@ class TheWiring(unittest.TestCase):
     def test_shown_on_the_bar_views_only(self):
         f = _fn("barZoomSync")
         self.assertIn(": !barRunning() && !barFlow() && barPeriod !== 'hh' && barZoomN >= 3;", f)
-        self.assertIn("barTrf() ? barTrfMode === 'date' && barZoomN >= 3", f)    # Tariffs, by Date
+        self.assertIn("barTrf() ? barZoomN >= 3", f)
         self.assertIn("barZoomSync();                                      // hidden on Running total, Flow and HH",
                       _fn("barRender"))
 

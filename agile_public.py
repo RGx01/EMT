@@ -9,6 +9,11 @@ list once a week. The prices are fetched once a day after Octopus publishes tomo
 through 23:00 local, where Agile's day ends, kept in the store's meta, so a restart asks for nothing it has — within the API rule (capped,
 paced, persisted). Display only: nothing that prices a half-hour reads them.
 
+A direction the account is on Agile for itself (12 Dec 2026) has its prices in the account's own rate
+schedule, rebuilt by the six-hourly poll — so tomorrow's, out at 4pm, could wait until nearly 10pm for
+the card. The same ask fetches that direction's own tariff forward, where the schedule stops short, and
+keeps them in the record's `own`, for the card only (`OWN_KEEP`).
+
 This module is the rules, pure; `engine._fetch_agile_public` asks Octopus and keeps the record.
 """
 import re
@@ -21,6 +26,7 @@ PRODUCTS_EVERY = timedelta(days=7)
 PUBLISH_LOCAL = (16, 30)        # Octopus publishes tomorrow's about 4pm; asked at 16:30 local
 DAY_END_HOUR = 23               # Agile's day runs 23:00 to 23:00, so what is published stops there
 RETRY_AFTER = timedelta(minutes=90)
+OWN_KEEP = timedelta(days=1)    # an own direction's forward prices: only what the schedule may not have yet
 MAX_TRIES = 4                   # either side of PUBLISH_LOCAL, each counted alone (try_key)
 _REGION = re.compile(r"[A-P]")
 
@@ -103,18 +109,28 @@ def try_key(now_local: datetime) -> str:
     return day + "-pm" if (now_local.hour, now_local.minute) >= PUBLISH_LOCAL else day
 
 
-def due(rec: dict, now_utc: datetime, now_local: datetime, tz, channels) -> bool:
+def own_name(ch: str) -> str:
+    """An own direction's name among the channels asked for ('own-export'), apart from the public one."""
+    return "own-" + ch
+
+
+def due(rec: dict, now_utc: datetime, now_local: datetime, tz, channels, own=None) -> bool:
     """Whether to ask Octopus now: a channel's prices short of `target_through`, and not asked in the
     last 90 minutes, nor more than MAX_TRIES times on this side of PUBLISH_LOCAL (try_key). Pure.
 
     The 90 minutes are the last ask's channels' (`asked_for`): a short channel that ask was not for — a
     card hidden then, shown since — need not wait them out (22 Nov 2026, the user: the Agile import card,
     shown at 17:18, had no new prices until the export ask's 90 minutes passed). It still counts against
-    the tries. A record from before `asked_for` waits, as it did."""
+    the tries. A record from before `asked_for` waits, as it did.
+
+    `own` {direction: how far its prices reach, or None} — a direction the account is on Agile for, its
+    schedule's end or the forward prices kept, the later — short alike, named `own_name`."""
     rec = rec or {}
     want = target_through(now_local, tz)
+    edge = want - timedelta(minutes=30)
     short = [ch for ch in channels
-             if (through_of((rec.get(ch) or {}).get("prices") or []) or datetime.min) < want - timedelta(minutes=30)]
+             if (through_of((rec.get(ch) or {}).get("prices") or []) or datetime.min) < edge]
+    short += [own_name(ch) for ch, t in (own or {}).items() if (t or datetime.min) < edge]
     if not short:
         return False
     last = rec.get("asked")
@@ -123,6 +139,21 @@ def due(rec: dict, now_utc: datetime, now_local: datetime, tz, channels) -> bool
     if last and now_utc - datetime.fromisoformat(last) < RETRY_AFTER and not new:
         return False
     return int((rec.get("tries") or {}).get(try_key(now_local), 0)) < MAX_TRIES
+
+
+def own_prices(kept: list, schedule, frm: datetime, to: datetime, now_utc: datetime) -> list:
+    """The forward prices kept for an own direction [[slot, pence]] with `schedule`'s half-hours from
+    `frm` to `to` laid over them (each as it resolves — the VAT the account's own schedule would give
+    it), none older than OWN_KEEP."""
+    by = {s: p for s, p in (kept or [])}
+    t = frm.replace(minute=0 if frm.minute < 30 else 30, second=0, microsecond=0)
+    while t < to:
+        v = schedule.resolve(t.isoformat())
+        if v is not None:
+            by[t.isoformat()] = round(float(v), 4)
+        t += timedelta(minutes=30)
+    floor = (now_utc - OWN_KEEP).isoformat()
+    return [[s, by[s]] for s in sorted(by) if s >= floor]
 
 
 def products_due(rec: dict, now_utc: datetime) -> bool:
