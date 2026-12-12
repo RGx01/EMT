@@ -3522,7 +3522,7 @@ function _phGetTheme() {
   var isDark = document.documentElement.getAttribute('data-theme') !== 'light';
   return {
     grid:   isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)',
-    text:   isDark ? '#9399a8' : '#9ca3af',
+    text:   isDark ? '#9399a8' : '#555566',      /* #9ca3af was 2.5:1 on white */
     zero:   isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.2)',
     import: '#ff6b6b',
     export: '#00d4aa',
