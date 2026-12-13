@@ -124,7 +124,9 @@ In order — the first that answers wins:
 2. **v4's sensor rate** for history v4 recorded before it had Octopus's API (`_sensor_band`).
 3. **EMT's prediction** (`predicted_band`): a dispatch slot moves the half-hour off-peak above 0.1 kWh;
    then, on a live half-hour, the dispatch lifecycle decides — a completed dispatch with no plan or
-   start while EMT was recording is a bump, and peak (under 0.4 kWh completed, it did not run).
+   start while EMT was recording is a bump, and peak (under 0.4 kWh completed, it did not run), decided as its completed lands. A
+   half-hour with a plan but no start waits 6 hours for its completed (`_RECONCILE_SETTLE_HOURS`); a bump
+   has none to wait for, since no plan or start ever arrived after a completed.
 
 The bill wins over the prediction; where they disagree the detail panel notes it (`band_note`).
 

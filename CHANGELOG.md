@@ -5,6 +5,14 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2026.12.10] — 2026-12-13
+
+- **A bump is priced at peak straight away.** A charge you bump outside a smart charge was priced off-peak, and
+  counted towards the 6-hour cap, for 6 hours after each half-hour, while EMT waited for a dispatch that can't
+  arrive for a bump. A bump that ran past noon, when a new cap day starts, showed its last few minutes as 30
+  minutes of that day's cap on the charger card. EMT now decides as soon as Octopus reports the charge complete,
+  usually within the hour: peak, and left out of the cap. Octopus's bill still has the last word when it arrives.
+
 ## [2026.12.9] — 2026-12-13
 
 - **A water heater device.** Settings' **Add device** and the setup wizard offer a **Water Heater**: an immersion
