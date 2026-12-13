@@ -12714,7 +12714,13 @@ def _lifecycle_band(bs: str, band: str, was_online: bool = True) -> "str | None"
     has_started = "started" in kinds
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     settle_cutoff = (now - timedelta(hours=_RECONCILE_SETTLE_HOURS)).isoformat()
-    if not has_started and bs >= settle_cutoff:
+    # The settle window waits for a completed that may still come. A completed with no plan or
+    # start has nothing left to wait for: no plan or start ever arrived after its completed
+    # (measured, 29 Nov 2026), and `started` needs a plan active during the half-hour. So a bump is
+    # decided as its completed lands — it was priced off-peak and counted in the cap for 6 hours
+    # (13 Dec 2026, a bump at 10:00–12:00, and its 0.07 kWh tail counted as 30 minutes).
+    if (not has_started and bs >= settle_cutoff
+            and ("planned" in kinds or "completed" not in kinds)):
         return None
     completed_energy = next((x["energy_kwh"] for x in drows
                              if x["kind"] == "completed" and x["energy_kwh"] is not None), None)
