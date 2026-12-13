@@ -1577,8 +1577,10 @@ function _tdSeries(d, kind, meterId, view){
   var e = dev.energy || {};
   var ser = {unit: 'kWh', lines: (dev.out ? ['in', 'out'] : ['in']).map(function(n){
     return {name: n, today: ((e.today || {})[n]) || [], yesterday: ((e.yesterday || {})[n]) || []}; })};
-  // a heat pump's outdoor temperature, on a second axis of its own (22 Nov 2026, the user)
-  if (dev.temp) ser.y2 = {name: 'temp', unit: '°C', today: dev.temp.today || [], yesterday: dev.temp.yesterday || []};
+  // a heat pump's outdoor temperature, on a second axis of its own (22 Nov 2026, the user); a water heater's tank
+  // the same way, named for it (12 Dec 2026)
+  if (dev.temp) ser.y2 = {name: 'temp', label: dev.temp_name || TD_NAME.temp, unit: '°C',
+                          today: dev.temp.today || [], yesterday: dev.temp.yesterday || []};
   return ser;
 }
 // The second axis's range: the temperatures' own, a degree either side, at least 4 degrees across. Pure.
@@ -1707,7 +1709,7 @@ function _tdHover(el, e){
   });
   if (st.ser.y2) {
     var y2 = st.ser.y2;
-    html += '<div><span style="color:' + TD_COL.temp + '">●</span> ' + TD_NAME.temp + ' <b>'
+    html += '<div><span style="color:' + TD_COL.temp + '">●</span> ' + (y2.label || TD_NAME.temp) + ' <b>'
       + _tdFmt(m <= st.now ? _tdAt(y2.today, m) : null, '°C') + '</b> <span class="m">· yday '
       + _tdFmt(_tdAt(y2.yesterday, m), '°C') + '</span></div>';
   }
@@ -1756,8 +1758,9 @@ function _tdRender(el){
   });
   if (ser.y2) {
     var l2 = ser.y2, sp2 = document.createElement('span');
-    sp2.title = 'The outdoor temperature: now, and yesterday at this time';
-    sp2.innerHTML = '<i style="background:' + TD_COL.temp + '"></i>' + TD_NAME.temp + ' <b></b> · yday <span></span>';
+    var t2 = l2.label || TD_NAME.temp;
+    sp2.title = 'The ' + t2.toLowerCase() + ' temperature: now, and yesterday at this time';
+    sp2.innerHTML = '<i style="background:' + TD_COL.temp + '"></i>' + t2 + ' <b></b> · yday <span></span>';
     sp2.querySelector('b').textContent = _tdFmt(_tdAt(l2.today, now), '°C');
     sp2.querySelector('span').textContent = _tdFmt(_tdAt(l2.yesterday, now), '°C');
     legend.appendChild(sp2);
@@ -2582,12 +2585,18 @@ function _getInvMax(mid) { return _invMaxKw[mid] || 5.0; }
 function _setInvMax(mid, kw) { _invMaxKw[mid] = Math.max(_getInvMax(mid), kw); }
 
 var _pvMaxKw = {};  // per-meter PV gauge scale, keyed by meter_id
-// The outdoor temperature's arc, from −10 °C (empty) to 30 °C (full). Pure.
-var TEMP_LO = -10, TEMP_HI = 30;
-function _tempFrac(t){ return Math.max(0, Math.min(1, (t - TEMP_LO) / (TEMP_HI - TEMP_LO))); }
+// The outdoor temperature's arc, from −10 °C (empty) to 30 °C (full); a water heater's tank, from 20 °C to 70 °C
+// (12 Dec 2026: a tank is kept about 50–60 °C, and a legionella cycle takes it past 60). Pure.
+var TEMP_LO = -10, TEMP_HI = 30, TANK_LO = 20, TANK_HI = 70;
+function _tempFrac(t, lo, hi){
+  lo = lo === undefined ? TEMP_LO : lo; hi = hi === undefined ? TEMP_HI : hi;
+  return Math.max(0, Math.min(1, (t - lo) / (hi - lo)));
+}
 function setTempGauge(meterId, t) {
   var arc = document.getElementById('temp-arc-' + meterId), el = document.getElementById('temp-c-' + meterId);
   if (!arc) return;
+  var card = document.getElementById('soc-card-' + meterId);
+  var tank = !!card && card.getAttribute('data-type') === 'water_heater';
   var L = 113.1;
   try { var _l = arc.getTotalLength(); if (_l && _l > 1) L = _l; } catch (e) {}
   if (t === null || t === undefined) {
@@ -2595,7 +2604,7 @@ function setTempGauge(meterId, t) {
     if (el) el.textContent = '—';
     return;
   }
-  var len = _tempFrac(t) * L;
+  var len = (tank ? _tempFrac(t, TANK_LO, TANK_HI) : _tempFrac(t)) * L;
   arc.style.strokeDasharray = len + ' ' + (L - len);
   if (el) el.textContent = t.toFixed(1) + '°';
 }
@@ -2637,6 +2646,7 @@ function setInvGauge(meterId, pkw) {
   var v2x      = cardEl && cardEl.getAttribute('data-v2x') === 'true';
   var isBatt   = cardType === 'battery';
   var isHeatPump = cardType === 'heat_pump';
+  var isWaterHeater = cardType === 'water_heater';
   var bidir    = isBatt || v2x;
 
   if (pkw === null || pkw === undefined) {
@@ -2675,8 +2685,8 @@ function setInvGauge(meterId, pkw) {
     var frac = Math.max(0, Math.min(1, Math.abs(pkw) / _getInvMax(meterId)));
     angle  = -90 + frac * 180;
     arcLen = frac * INV_ARC_LEN;
-    col   = isHeatPump ? '#f97316' : '#7c6af7';
-    label = isHeatPump ? 'Consumption' : 'Charging';
+    col   = isHeatPump || isWaterHeater ? '#f97316' : '#7c6af7';
+    label = isHeatPump ? 'Consumption' : isWaterHeater ? 'Heating' : 'Charging';
     arc.style.strokeDasharray  = arcLen + ' ' + (INV_ARC_LEN - arcLen);
     arc.style.strokeDashoffset = 0;
   }
@@ -2704,9 +2714,10 @@ function buildSocCard(meterId, info) {
   var isBatt  = type === 'battery';
   var isEV    = type === 'ev';
   var isHeatPump = type === 'heat_pump';
+  var isWaterHeater = type === 'water_heater';   // an immersion heater (12 Dec 2026)
   var isSolar = type === 'solar';          // the Site's PV dial with no battery to sit on (29 Nov 2026)
   var v2x     = info.v2x || false;
-  var icon    = isBatt ? '🔋' : (isEV ? '🚗' : (isSolar ? '☀️' : '♨️'));
+  var icon    = isBatt ? '🔋' : (isEV ? '🚗' : (isSolar ? '☀️' : (isWaterHeater ? '🚿' : '♨️')));
 
 
   // Battery icon + SoC — only for battery type
@@ -2753,7 +2764,7 @@ function buildSocCard(meterId, info) {
   var gaugeSection = '';
   var _invHtml = '';
   if (info.power_entity) {
-    var gaugeLabel = isBatt ? '⚡ Inverter' : (isEV ? '⚡ Charger' : '⚡ Heat Pump');
+    var gaugeLabel = isBatt ? '⚡ Inverter' : (isEV ? '⚡ Charger' : (isWaterHeater ? '⚡ Heater' : '⚡ Heat Pump'));
     var bidir = isBatt || v2x;
     var initOffset = bidir ? '141.5' : '283';
     var initRotate = bidir ? 'rotate(0 110 110)' : 'rotate(-90 110 110)';
@@ -2782,12 +2793,13 @@ function buildSocCard(meterId, info) {
       '</div>';
   }
 
-  // A heat pump's outdoor temperature (22 Nov 2026, the user): a gauge the PV dial's shape, −10 to 30 °C.
+  // A heat pump's outdoor temperature (22 Nov 2026, the user): a gauge the PV dial's shape, −10 to 30 °C; a water
+  // heater's tank (12 Dec 2026), 20 to 70 °C.
   var tempGauge = '';
-  if (isHeatPump && info.temp_entity) {
+  if ((isHeatPump || isWaterHeater) && info.temp_entity) {
     tempGauge =
       '<div class="dev-gauge" id="temp-gauge-' + meterId + '">' +
-        '<div class="dev-gauge-label">🌡️ Outdoor</div>' +
+        '<div class="dev-gauge-label">🌡️ ' + (isWaterHeater ? 'Tank' : 'Outdoor') + '</div>' +
         '<div class="pv-gauge-wrap"><svg viewBox="0 0 90 54" xmlns="http://www.w3.org/2000/svg">' +
           '<path d="M 9 48 A 36 36 0 0 1 81 48" class="gauge-arc-bg" fill="none" stroke="#2a2d3a" stroke-width="8" stroke-linecap="round"/>' +
           '<path id="temp-arc-' + meterId + '" d="M 9 48 A 36 36 0 0 1 81 48" fill="none" stroke="' + TD_COL.temp + '" stroke-width="8" stroke-linecap="round" stroke-dasharray="0 113" stroke-dashoffset="0"/>' +

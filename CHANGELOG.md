@@ -5,6 +5,23 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2026.12.9] — 2026-12-13
+
+- **A water heater device.** Settings' **Add device** and the setup wizard offer a **Water Heater**: an immersion
+  heater on its own, on a timer, or fed by a solar diverter such as an Eddi. Like a heat pump, it's priced from its
+  share of your grid import: the solar a diverter sends it is normal, and only the part from the grid is counted.
+  With a power sensor it has its own Overview card; give it a tank temperature sensor too, and the card shows the
+  tank's temperature beside its power and on its chart, as a heat pump's shows the outdoor one. Insights gives it a
+  card of its own and a line against the period before. "Water heater" is also a kind of home era, so Compare can
+  start a chapter there.
+- **A temperature sensor when you add a heat pump or water heater.** Settings' **Add device** and the setup
+  wizard now ask for a heat pump's outdoor temperature sensor, or a water heater's tank temperature sensor, beside
+  its power sensor. Before, you could only set it on the device's own tab once it was added.
+- **Change Setup keeps your devices' other settings.** Running Change Setup again rebuilt each device from the
+  wizard's questions alone, so saving it lost what the wizard doesn't ask: a power sensor's invert or unit
+  setting, the device's chart colour and rate line, an archived date. They're kept now; history sensors always
+  were.
+
 ## [2026.12.8] — 2026-12-12
 
 - **Compare, a new Usage Stats view.** Pick an era, a tariff, or everything EMT holds, and it's broken into

@@ -4,7 +4,8 @@
 version** (§1.1) — into the new EMT app. This is the artefact the rest of v5 depends on: the new schema, the charting rebuild and the
 legacy-column removal all assume history arrives correctly once, from here.*
 
-**Status:** v41 — revised 10 Dec 2026: v5's own `account_credits`, `account_statements` and `octoplus_events`
+**Status:** v42 — revised 12 Dec 2026: a water heater's `meters.tank_temp_sensor`, v5-only, carried as it is; a
+v4 database has none, so a v4 import is unchanged. v41, 10 Dec 2026: v5's own `account_credits`, `account_statements` and `octoplus_events`
 tables (the account credits design), which a v4 database never has, are dropped by the import like `solar_yield`; the daily fetch
 reads them from the supplier again. v40, 2 Dec 2026: v5's own `solar_arrays` and `solar_sensors` tables (the solar arrays
 design), which a v4 database never has, are dropped by the import like `solar_yield`; the Site's carried

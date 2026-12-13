@@ -28,7 +28,9 @@ CARRY = (
                 # v5-only (22 Nov 2026): a v4 database has none, a v5 one carried as it is
                 "outdoor_temp_sensor",
                 # v5-only (29 Nov 2026, the solar yield design): the Site's yield sensor
-                "solar_yield_sensor")),
+                "solar_yield_sensor",
+                # v5-only (12 Dec 2026): a water heater's tank temperature
+                "tank_temp_sensor")),
     ("meter_channels", ("id", "meter_id", "channel", "read_sensor", "rate_sensor",
                         "standing_charge_sensor", "mpan", "tariff", "rate_source",
                         "standing_charge_source")),

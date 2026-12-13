@@ -1532,7 +1532,7 @@ function renderComparison(d, c) {
   }
 
   // Sub-meters
-  var evKwh = 0, evCmpKwh = 0, batKwh = 0, batCmpKwh = 0, hpKwh = 0, hpCmpKwh = 0;
+  var evKwh = 0, evCmpKwh = 0, batKwh = 0, batCmpKwh = 0, hpKwh = 0, hpCmpKwh = 0, whKwh = 0, whCmpKwh = 0;
   Object.keys(d.sub_meters || {}).forEach(function(mid) {
     var sm = d.sub_meters[mid]; var cSm = (c.sub_meters || {})[mid];
     if (!cSm) return;
@@ -1542,6 +1542,8 @@ function renderComparison(d, c) {
       batKwh += sm.imp_kwh; batCmpKwh += cSm.imp_kwh;
     } else if (sm.meter_type === 'heat_pump') {
       hpKwh += sm.imp_kwh; hpCmpKwh += cSm.imp_kwh;
+    } else if (sm.meter_type === 'water_heater') {
+      whKwh += sm.imp_kwh; whCmpKwh += cSm.imp_kwh;
     }
   });
 
@@ -1581,6 +1583,19 @@ function renderComparison(d, c) {
         '♨️',
         'Heat pump <strong>' + sign(hpPct) + hpPct + '%</strong>'
         + ' (' + hpKwh.toFixed(0) + ' vs ' + hpCmpKwh.toFixed(0) + ' kWh)',
+        null
+      ));
+    }
+  }
+
+  // a water heater's grid kWh (12 Dec 2026): with a solar diverter, the summer's solar is not in it
+  if (whKwh > 0 || whCmpKwh > 0) {
+    var whPct = pct(whKwh, whCmpKwh);
+    if (whPct !== null) {
+      lines.push(line(
+        '🚿',
+        'Water heater <strong>' + sign(whPct) + whPct + '%</strong>'
+        + ' (' + whKwh.toFixed(0) + ' vs ' + whCmpKwh.toFixed(0) + ' kWh from the grid)',
         null
       ));
     }
@@ -2272,9 +2287,15 @@ function uDeviceMeta(sm) {
              sub: 'Grid energy consumed by your heat pump this period.',
              kwhLabel: 'Electricity Used', costLabel: 'Running Cost' };
   }
+  if (t === 'water_heater') {
+    // its grid share: a solar diverter's own solar is not in it (the clip, 12 Dec 2026)
+    return { icon: '🚿', title: 'Water Heater', order: 4,
+             sub: 'Grid energy used to heat your water this period.',
+             kwhLabel: 'Electricity Used', costLabel: 'Running Cost' };
+  }
   // An unrecognised meter_type used to render NOTHING — the three cards covered
   // three types and anything else fell through. It now gets a generic card.
-  return { icon: '🔌', title: 'Device', order: 4,
+  return { icon: '🔌', title: 'Device', order: 5,
            sub: 'Grid energy used by this device this period.',
            kwhLabel: 'Electricity Used', costLabel: 'Running Cost' };
 }
@@ -2388,7 +2409,8 @@ function generateUsageNarrative(cur, prev, cmpLabel) {
     var type     = (cs.meter_type || ps.meter_type || '').toLowerCase();
     var typeHint = type === 'ev' || type === 'ev_charger' ? ' — EV charging' :
                    type === 'battery' || type === 'inverter' ? ' — battery charging' :
-                   type === 'heat_pump' ? ' — heat pump' : '';
+                   type === 'heat_pump' ? ' — heat pump' :
+                   type === 'water_heater' ? ' — water heater' : '';
     var kwhSign  = subKwhDelta > 0 ? '+' : '';
 
     // Detect rate change by comparing effective avg rate (cost/kwh) — this is a weighted
@@ -2538,6 +2560,7 @@ function renderUsage(d, cmpData) {
     if (subTypes.some(function(t){ return t==='ev'||t==='ev_charger'; }))    excl.push('EV charging');
     if (subTypes.some(function(t){ return t==='battery'||t==='inverter'; })) excl.push('battery charging');
     if (subTypes.some(function(t){ return t==='heat_pump'; }))               excl.push('heat pump');
+    if (subTypes.some(function(t){ return t==='water_heater'; }))            excl.push('water heater');
     var fnEl = document.getElementById('u-peak-footnote');
     if (fnEl) {
       fnEl.textContent = (excl.length

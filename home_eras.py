@@ -18,7 +18,8 @@ META_KEY = "home_eras"
 DISMISSED_KEY = "home_eras_dismissed"
 POINTS_KEY = "meter_points_seen"
 MAX_ERAS = 100
-KINDS = ("solar", "battery", "heat_pump", "a2a", "ev", "insulation", "house_move", "meter_change", "other")
+KINDS = ("solar", "battery", "heat_pump", "a2a", "water_heater", "ev", "insulation", "house_move", "meter_change",
+         "other")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _ID = re.compile(r"[0-9a-f]{8,32}")
 _FOUND_KEY = re.compile(r"(move|meter):[0-9a-f]{16}")

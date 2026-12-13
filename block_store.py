@@ -158,7 +158,7 @@ CREATE TABLE IF NOT EXISTS meters (
     is_sub_meter       INTEGER NOT NULL DEFAULT 0,
     parent_meter_id    TEXT,               -- meter_id of parent (sub-meters only)
     device_label       TEXT,               -- display name e.g. "EV Charger"
-    meter_type         TEXT,               -- battery, ev, heat_pump, or NULL
+    meter_type         TEXT,               -- battery, ev, heat_pump, water_heater, or NULL
     protected          INTEGER DEFAULT 0,  -- protected load (EV, heat pump)
     inverter_possible  INTEGER DEFAULT 0,  -- battery / inverter capable
     power_sensor       TEXT,               -- HA entity_id (main meter only)
@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS meters (
                                            -- since 29 Nov 2026, the solar yield design — a battery's before)
     solar_yield_sensor  TEXT,              -- HA entity_id for the panels' yield, a kWh total (main meter only)
     outdoor_temp_sensor TEXT,              -- HA entity_id for a heat pump's outdoor temperature (informational)
+    tank_temp_sensor   TEXT,               -- HA entity_id for a water heater's tank temperature (informational)
     retired_at          TEXT,              -- ISO date from which this meter is retired (NULL = active)
     retired_reason      TEXT,              -- optional note e.g. "Device replaced", "Moved property"
     FOREIGN KEY (config_period_id) REFERENCES config_periods(id),
@@ -1666,6 +1667,8 @@ class BlockStore:
             # ── a heat pump's outdoor temperature, on its Overview card (22 Nov 2026)
             ("outdoor_temp_sensor",  "meters",         "TEXT",               _m_cols),
             ("temp_c",               "sub_meter_history", "REAL",            _smh_cols),
+            # ── a water heater's tank temperature, on its Overview card (12 Dec 2026)
+            ("tank_temp_sensor",     "meters",         "TEXT",               _m_cols),
             ("retired_at",            "meters",         "TEXT",               _m_cols),
             ("retired_reason",        "meters",         "TEXT",               _m_cols),
             ("supplier",              "config_periods",  "TEXT",              _cp_cols),
@@ -6848,6 +6851,7 @@ class BlockStore:
             dev_pwr_s   = meta.get("device_power_sensor")
             pv_pwr_s    = meta.get("pv_power_sensor")
             temp_s      = meta.get("outdoor_temp_sensor")
+            tank_s      = meta.get("tank_temp_sensor")
             solar_s     = None if meta.get("sub_meter") else meta.get("solar_yield_sensor")
 
             postcode_src = meta.get("postcode_source")
@@ -6858,8 +6862,8 @@ class BlockStore:
                         power_sensor, power_source, postcode_prefix, postcode_source, v2x_capable,
                         meter_type, soc_sensor, inverter_power_sensor, inverter_power_invert,
                         device_power_sensor, pv_power_sensor, rate_source, power_invert,
-                        device_power_invert, outdoor_temp_sensor, solar_yield_sensor)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        device_power_invert, outdoor_temp_sensor, solar_yield_sensor, tank_temp_sensor)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(config_period_id, meter_id) DO UPDATE SET
                        is_sub_meter            = excluded.is_sub_meter,
                        parent_meter_id         = excluded.parent_meter_id,
@@ -6882,12 +6886,13 @@ class BlockStore:
                        pv_power_sensor         = excluded.pv_power_sensor,
                        outdoor_temp_sensor     = excluded.outdoor_temp_sensor,
                        solar_yield_sensor      = excluded.solar_yield_sensor,
+                       tank_temp_sensor        = excluded.tank_temp_sensor,
                        retired_at              = COALESCE(meters.retired_at, excluded.retired_at),
                        retired_reason          = COALESCE(meters.retired_reason, excluded.retired_reason)""",
                 (period_id, meter_id, is_sub, parent, device,
                  protected, inv_poss, power_s, power_src, postcode, postcode_src, v2x,
                  meter_type, soc_s, inv_pwr_s, inv_invert, dev_pwr_s, pv_pwr_s, rate_src, pwr_invert,
-                 dev_invert, temp_s, solar_s)
+                 dev_invert, temp_s, solar_s, tank_s)
             )
             meter_row_id = cur.lastrowid or self._conn.execute(
                 "SELECT id FROM meters WHERE config_period_id=? AND meter_id=?",
@@ -7325,6 +7330,8 @@ class BlockStore:
                     meta["pv_power_sensor"] = m["pv_power_sensor"]
                 if "outdoor_temp_sensor" in m.keys() and m["outdoor_temp_sensor"]:
                     meta["outdoor_temp_sensor"] = m["outdoor_temp_sensor"]
+                if "tank_temp_sensor" in m.keys() and m["tank_temp_sensor"]:
+                    meta["tank_temp_sensor"] = m["tank_temp_sensor"]
                 if "solar_yield_sensor" in m.keys() and m["solar_yield_sensor"]:
                     meta["solar_yield_sensor"] = m["solar_yield_sensor"]
                 if m["retired_at"]:
