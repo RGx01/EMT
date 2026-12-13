@@ -5,7 +5,7 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
-## [Unreleased]
+## [2026.12.10] — 2026-12-13
 
 - **A bump is priced at peak straight away.** A charge you bump outside a smart charge was priced off-peak, and
   counted towards the 6-hour cap, for 6 hours after each half-hour, while EMT waited for a dispatch that can't
