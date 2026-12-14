@@ -12,6 +12,10 @@ internal name for everything before the first public release and never appears i
   a few bars and said nothing, as if EMT were at fault. It now says how far the forecast still reaches, when that's
   under a day, and that National Grid has none for now when it has run out: before, that said the postcode might be
   wrong. The bars fill again on their own once National Grid publishes.
+- **Help on eras and chapters.** Charts' help has a section of its own on what an era is, how to add one, what the
+  charts do with it, and how Compare cuts your history into chapters from your eras and tariffs, with examples:
+  solar then a battery, a battery replaced, a new export tariff, a heat pump and a tariff together, insulation and
+  a house move.
 
 ## [2026.12.10] — 2026-12-13
 
