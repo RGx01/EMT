@@ -5,7 +5,7 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
-## [Unreleased]
+## [2026.12.11] — 2026-12-14
 
 - **The Carbon Intensity card says when the forecast is short.** National Grid's forecast normally runs 48 hours
   ahead. When they stop publishing it for a while, what they had runs out a half-hour at a time, and the card showed
