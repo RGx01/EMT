@@ -107,9 +107,15 @@ the public repository's files by a PR there.
 ## Releasing
 
 Versions are CalVer, `YYYY.M.PATCH`, the month the release's: `2026.12.0` (the first release, 1 December
-2026), `2026.12.1`, `2027.1.0`. A beta is Home Assistant's `bN` on the version it leads to: `2027.1.0b1`,
-`2027.1.0b2`, then `2027.1.0`. `_version_key` (`web/server.py`) sorts a beta before its release. The betas
-before the first release were `2026.11.0b1` to `2026.11.0b33`; they never led to a `2026.11.0`.
+2026), `2026.12.1`, `2027.1.0`. A beta is `-bN` on the version it leads to: `2027.1.0-b1`, `2027.1.0-b2`, then
+`2027.1.0`. `_version_key` (`web/server.py`) sorts a beta before its release. The betas before the first
+release were `2026.11.0b1` to `2026.11.0b33`; they never led to a `2026.11.0`.
+
+**The dash, from `2026.12.12-b1` (14 Dec 2026).** Betas had no dash up to `2026.12.11b4`. Home Assistant's update entity compares versions with AwesomeVersion, which reads
+`2026.12.11b4` as no newer than `2026.12.11b3`: the store offered only the first beta of each round, and the
+rest needed `ha apps update` on the command line. With the dash (`2026.12.11-b4`) it orders them, `-b10` above
+`-b9` too; so does `_version_key`. Not `2026.12.11.4`: `_version_key` reads three parts, so that would be the
+release `2026.12.11` to the update notice.
 
 **`main` takes releases only.** Home Assistant's add-on store reads `config.yaml` on a repository's default
 branch and has no beta channel, so anything merged to `main` reaches every install. Until the first
@@ -148,7 +154,7 @@ last release's version.
    the top of `CHANGELOG.md`:** git merges this repository's new `[Unreleased]` entries in **without a
    conflict, under the last beta's heading** (b35's entry landed under b34's, 25 Nov 2026), so move
    them under the new beta's heading in step 2.
-2. Set the beta's version in EMT_beta's `config.yaml` — `b1`, `b2`, … on the version it leads to — and
+2. Set the beta's version in EMT_beta's `config.yaml` — `-b1`, `-b2`, … on the version it leads to — and
    rename its `[Unreleased]` heading `## [<version>] — <date>` (`tests/test_changelog_shape.py`, and the
    store shows the top of the changelog); run the suite, commit, push its `main`.
 3. Tag it there (`git tag -s vX -m X`) and make a GitHub release on EMT_beta marked **Latest** (24 Nov 2026:
@@ -158,7 +164,7 @@ last release's version.
 
 **EMT_beta always carries a beta version**, never a release's number, even when its code is exactly a
 release's (8 Dec 2026). To bring it in line after a release, merge this repository's `main` and make the
-next beta: after `2026.12.3`, `2026.12.4b1`, with a changelog heading of its own above the release's.
+next beta: after `2026.12.12`, `2026.12.13-b1`, with a changelog heading of its own above the release's.
 A release number there reads as a release on the beta add-on. EMT_beta's clone also fetches this
 repository's tags, so a tag of the same name already exists locally and points at this repository's
 commit. Before tagging a beta, check `git tag -l` for its name.

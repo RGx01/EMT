@@ -4806,8 +4806,9 @@ def _parse_version(v: str):
 
 def _version_key(v: str):
     """A version's sort key, pre-releases before their release: '2026.11.0b1' < '2026.11.0b2' <
-    '2026.11.0' < '2026.11.1'. CalVer with Home Assistant's `bN` betas (2 Nov 2026); any other
-    suffix after the third part is a pre-release numbered 0."""
+    '2026.11.0' < '2026.11.1'. CalVer with `bN` betas (2 Nov 2026), `-bN` from 2026.12.12-b1 (14 Dec 2026:
+    Home Assistant's store reads 2026.12.11b4 as no newer than b3): '2026.12.11-b5' > '2026.12.11b4'. Any
+    other suffix after the third part is a pre-release, numbered by its last digits, else 0."""
     v = (v or "").strip().lstrip("vV")
     third = (v.split(".") + ["", "", ""])[2]
     m = re.match(r"\d*(.*)$", third)
