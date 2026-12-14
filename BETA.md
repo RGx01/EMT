@@ -46,8 +46,10 @@ Please don't paste MPANs, your account number or your address into an issue.
 
 ## Updating and removing
 
-- **Updates** to EMT (beta) arrive in the add-on store like any other add-on's; each beta is `b1`, `b2`,
-  … on the version it leads to (`2027.1.0b1`).
+- **Updates** to EMT (beta) arrive in the add-on store like any other add-on's; each beta is `-b1`, `-b2`,
+  … on the version it leads to (`2027.1.0-b1`). Betas up to `2026.12.11b4` had no dash, and the store
+  offered only the first of each round: to reach `2026.12.12-b1` from one of those, update from the command
+  line once (`ha apps update` and the add-on's slug, shown on its Info page).
 - **Removing EMT (beta)** deletes its data (`/data`). Its backups are in
   `/share/energy_meter_tracker_backup_<site>/` and stay, unless you delete them. EMT and v4 are
   unaffected.

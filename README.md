@@ -147,7 +147,7 @@ starts, EMT copies its database aside, so you can go back to it if an update goe
 something you rely on says so under **⚠️ Breaking** in the [changelog](CHANGELOG.md).
 
 EMT uses CalVer, as Home Assistant does: `YYYY.M.PATCH` — `2026.12.0` is the first release, in
-December 2026, `2026.12.1` the next. A beta is `b1`, `b2`, … on the version it leads to (`2027.1.0b1`), and
+December 2026, `2026.12.1` the next. A beta is `-b1`, `-b2`, … on the version it leads to (`2027.1.0-b1`), and
 comes from [EMT_beta](https://github.com/RGx01/EMT_beta), never this repository.
 
 ## More than one property

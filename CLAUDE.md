@@ -59,7 +59,9 @@ archive clone to the public v4 repository.
 the first release was **2026.12.0, on 1 December 2026**, and from it `main` takes releases only. Betas
 ship from `RGx01/EMT_beta` (local clone `~/code/EMT_beta`: this repo's `dev` plus two commits — slug
 `emt_beta`, port 8090, its update notice reading its own releases), versioned, tagged and released there
-from `2026.11.0b34` (24 Nov 2026), each a full release marked Latest; the next is `2026.12.8b1`. The slug is `emt`, the direct port 8098.
+from `2026.11.0b34` (24 Nov 2026), each a full release marked Latest. From `2026.12.12-b1` a beta is `-bN`, with a dash
+(`2026.12.11b4` was the last without): Home Assistant reads `2026.12.11b4` as no newer than `b3`, so the store offered
+only each round's first beta (docs/DEVELOPMENT.md). The slug is `emt`, the direct port 8098.
 Releasing: `docs/DEVELOPMENT.md`. EMT's own backups must restore forward from revision 5
 (`EMT_SCHEMA_RELEASED`).
 

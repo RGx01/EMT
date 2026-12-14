@@ -4559,6 +4559,17 @@ class TestUpdateCheck(unittest.TestCase):
         self.assertTrue(server._is_prerelease("2026.11.0b1"))
         self.assertFalse(server._is_prerelease("2026.11.0"))
 
+    def test_dash_betas_sort_as_the_update_notice_needs(self):
+        """GUARD (passes on the parent too): betas are `-bN` from 2026.12.12-b1, 14 Dec 2026, because Home
+        Assistant's store read 2026.12.11b4 as no newer than b3. The update notice must order the new form,
+        and across the switch from the old one."""
+        k = server._version_key
+        self.assertLess(k("2026.12.11b4"), k("2026.12.11-b5"))
+        self.assertLess(k("2026.12.11-b9"), k("2026.12.11-b10"))
+        self.assertLess(k("2026.12.11-b10"), k("2026.12.11"))
+        self.assertLess(k("2026.12.11"), k("2026.12.12-b1"))
+        self.assertTrue(server._is_prerelease("2026.12.12-b1"))
+
     def _urlopen(self, body):
         m = MagicMock()
         m.read.return_value = json.dumps(body).encode()

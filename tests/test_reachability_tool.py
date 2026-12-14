@@ -111,6 +111,13 @@ class TestAgreesWithHandEstablishedCases(unittest.TestCase):
         is the tool lying about DEAD, the direction that deletes working code."""
         self._live("utc_to_local_label")
 
+    def test_a_librarys_callbacks_are_live(self):
+        """`help_search._Cards(HTMLParser)`: `HTMLParser.feed` calls `handle_starttag` and
+        `handle_endtag`, and nothing in the project names them, so the tool reported them dead
+        (14 Dec 2026). A method on a class with a base from outside the project is the library's to
+        call."""
+        self._live("handle_starttag", "handle_endtag")
+
     def test_dunders_are_never_reported_dead(self):
         """Found by the first real use of this tool. `IngressMiddleware.__call__`
         is the WSGI entry point — EVERY request goes through it — but nothing

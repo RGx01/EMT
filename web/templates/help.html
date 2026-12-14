@@ -9,7 +9,7 @@
 {% set blurbs = {
   'getting-started': "what EMT does, the first time, where your readings come from, what it needs from Home Assistant.",
   'overview': "live power and the devices, today and the bill, smart charging, Agile prices.",
-  'charts': "Billing, Heatmaps, Usage Stats, the settlement pill, home eras and bar colours, the PDF.",
+  'charts': "Billing, Heatmaps, Usage Stats, the settlement pill, eras and chapters (with examples), bar colours, the PDF.",
   'insights': "Carbon and Usage.",
   'data-management': "the health strip, the data heatmap, the tools on a selection, whole history, backups, a support file.",
   'settings': "the site, the main meter, each device, the EV with no device, carbon.",
@@ -23,5 +23,7 @@
     <li><a href="{{ url_for('help_section', section=slug) }}">{{ label }}</a> — {{ blurbs[slug] }}</li>
     {% endfor %}
   </ul>
+  <p>Or search: the box above the list finds every part of the help with all the words you type, and opens
+    it with them marked.</p>
 </div>
 {% endblock %}

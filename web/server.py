@@ -1054,6 +1054,25 @@ def help_section(section):
                            help_pages=HELP_PAGES, section=section)
 
 
+# The help's search reads every help page's cards (help_search.entries); built once a process, from the
+# templates, which do not change while it runs. The links are the page's own (`HELP_URLS`), not stored.
+_help_index_cache = None
+
+
+@app.route("/api/help/index")
+def api_help_index():
+    global _help_index_cache
+    if _help_index_cache is None:
+        import help_search
+        found = []
+        for slug, label in HELP_PAGES:
+            html = render_template("help/%s.html" % slug.replace("-", "_"), active="help",
+                                   help_pages=HELP_PAGES, section=slug)
+            found += [dict(e, page=slug, label=label) for e in help_search.entries(html)]
+        _help_index_cache = found
+    return jsonify(entries=_help_index_cache)
+
+
 @app.route("/logs")
 def logs_page():
     return render_template("logs.html", active="logs")
@@ -4787,8 +4806,9 @@ def _parse_version(v: str):
 
 def _version_key(v: str):
     """A version's sort key, pre-releases before their release: '2026.11.0b1' < '2026.11.0b2' <
-    '2026.11.0' < '2026.11.1'. CalVer with Home Assistant's `bN` betas (2 Nov 2026); any other
-    suffix after the third part is a pre-release numbered 0."""
+    '2026.11.0' < '2026.11.1'. CalVer with `bN` betas (2 Nov 2026), `-bN` from 2026.12.12-b1 (14 Dec 2026:
+    Home Assistant's store reads 2026.12.11b4 as no newer than b3): '2026.12.11-b5' > '2026.12.11b4'. Any
+    other suffix after the third part is a pre-release, numbered by its last digits, else 0."""
     v = (v or "").strip().lstrip("vV")
     third = (v.split(".") + ["", "", ""])[2]
     m = re.match(r"\d*(.*)$", third)

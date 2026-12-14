@@ -5,6 +5,27 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2026.12.11] — 2026-12-14
+
+- **The Carbon Intensity card says when the forecast is short.** National Grid's forecast normally runs 48 hours
+  ahead. When they stop publishing it for a while, what they had runs out a half-hour at a time, and the card showed
+  a few bars and said nothing, as if EMT were at fault. It now says how far the forecast still reaches, when that's
+  under a day, and that National Grid has none for now when it has run out: before, that said the postcode might be
+  wrong. The bars fill again on their own once National Grid publishes.
+- **Help on eras and chapters.** Charts' help has a section of its own on what an era is, how to add one, what the
+  charts do with it, and how Compare cuts your history into chapters from your eras and tariffs, with examples:
+  solar then a battery, a battery replaced, a new export tariff, a heat pump and a tariff together, insulation and
+  a house move.
+- **A search on the help.** The box above the help's list of pages finds every part of the help holding all the
+  words you type, from any help page, with a line of each. A result opens its page at that part, with your words
+  marked.
+- **EMT's icon in Safari's tab on Logs and Help.** Safari showed no icon in the tab on those two pages, though
+  every page names the same one, written into the page. Each page now names the icon's file as well, for Safari to
+  load.
+- **No build.yaml warning in the Supervisor's log.** Home Assistant has deprecated the file that named EMT's base
+  image, and the Supervisor warned about it on each build. The Dockerfile now names it, the same Alpine 3.22 image
+  as before.
+
 ## [2026.12.10] — 2026-12-13
 
 - **A bump is priced at peak straight away.** A charge you bump outside a smart charge was priced off-peak, and
