@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.12 is what the add-on runs: build.yaml pins the HA base image to Alpine
+        # 3.12 is what the add-on runs: the Dockerfile pins the HA base image to Alpine
         # 3.22, whose python3 is 3.12. 3.13 is the next one, so an Alpine bump is
         # not the first time the suite meets it. Nothing runs EMT below 3.12; the
         # 3.10 leg this replaces (4 Oct 2026) guarded a floor no install uses.
