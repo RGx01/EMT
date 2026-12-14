@@ -16,6 +16,9 @@ internal name for everything before the first public release and never appears i
   charts do with it, and how Compare cuts your history into chapters from your eras and tariffs, with examples:
   solar then a battery, a battery replaced, a new export tariff, a heat pump and a tariff together, insulation and
   a house move.
+- **A search on the help.** The box above the help's list of pages finds every part of the help holding all the
+  words you type, from any help page, with a line of each. A result opens its page at that part, with your words
+  marked.
 
 ## [2026.12.10] — 2026-12-13
 

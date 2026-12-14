@@ -173,8 +173,28 @@ def _invoked_by_syntax(name):
     return name.startswith("__") and name.endswith("__")
 
 
+def _base_name(b):
+    return b.attr if isinstance(b, ast.Attribute) else getattr(b, "id", None)
+
+
+def _library_overrides(trees):
+    """Methods of a class whose base comes from outside the project: the library calls them, not EMT.
+
+    `help_search._Cards(HTMLParser)` defines `handle_starttag` and `handle_endtag`, and `HTMLParser.feed`
+    calls them; no name in the project does, so a pure name-trace reported them dead (14 Dec 2026). A base
+    defined in the project is traced like anything else. Over-approximating toward life, as dunders are."""
+    ours = {n.name for t in trees for n in ast.walk(t) if isinstance(n, ast.ClassDef)}
+    out = set()
+    for t in trees:
+        for n in ast.walk(t):
+            if isinstance(n, ast.ClassDef) and any(_base_name(b) not in ours for b in n.bases):
+                out |= {m.name for m in n.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    return out
+
+
 def analyse():
     files = production_files()
+    trees = []
     defs = {}                # name -> [(rel, lineno, endline)]
     body_uses = {}           # (rel, name) -> set(names)
     module_uses = {}         # rel -> set(names) used at module level / by decorators
@@ -188,6 +208,7 @@ def analyse():
         except SyntaxError as e:
             parse_errors.append((rel, str(e)))
             continue
+        trees.append(tree)
 
         d = Defs(rel)
         d.visit(tree)
@@ -216,8 +237,9 @@ def analyse():
     # ── seed ────────────────────────────────────────────────────────────────
     # Module-level code of the entry point and everything it can import runs; a
     # decorated function (a Flask route) is called by the framework, not by name.
-    reachable = set(decorated)
-    frontier = list(decorated)
+    seeds = decorated | _library_overrides(trees)
+    reachable = set(seeds)
+    frontier = list(seeds)
     for rel, used in module_uses.items():
         for nm in used:
             if nm in defs and nm not in reachable:
