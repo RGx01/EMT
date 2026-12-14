@@ -22,6 +22,9 @@ internal name for everything before the first public release and never appears i
 - **EMT's icon in Safari's tab on Logs and Help.** Safari showed no icon in the tab on those two pages, though
   every page names the same one, written into the page. Each page now names the icon's file as well, for Safari to
   load.
+- **No build.yaml warning in the Supervisor's log.** Home Assistant has deprecated the file that named EMT's base
+  image, and the Supervisor warned about it on each build. The Dockerfile now names it, the same Alpine 3.22 image
+  as before.
 
 ## [2026.12.10] — 2026-12-13
 
