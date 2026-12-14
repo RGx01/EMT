@@ -847,6 +847,14 @@ body.ov-drag-active, body.ov-drag-active * { cursor: grabbing !important; }
 .carbon-index.high      { background: rgba(240,82,82,0.15);  color: #ff6b6b; }
 .carbon-index.very-high { background: rgba(240,82,82,0.20);  color: #dc2626; }
 
+/* National Grid's forecast short of a day ahead, or none at all (carbonForecastNote) */
+.carbon-note {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 6px;
+  line-height: 1.35;
+}
+
 .carbon-forecast {
   display: flex;
   gap: 2px;
@@ -1156,7 +1164,9 @@ function setMiniSource(enabled){
       <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Next 48 hours</div>
       <div class="carbon-forecast" id="carbon-forecast"></div>
       <div class="carbon-time-labels" id="carbon-time-labels"></div>
+      <div class="carbon-note" id="carbon-note" style="display:none;"></div>
     </div>
+    <div class="carbon-note" id="carbon-none" style="display:none;"></div>
     <div id="carbon-error" style="display:none;color:var(--muted);font-size:13px;">
       Could not load forecast. Check your postcode prefix in <a href="{{ url_for('settings_page') }}#site" style="color:var(--accent);">Meter Config</a>.
     </div>
@@ -2853,7 +2863,7 @@ var _agileOrigWrap = null; // an expanded Agile card's own .power-history-wrap
 var _expandSel = null;     // the expanded card
 var _EXPAND_PARTS = {
   power:  ['.card-title', '.dev-gauges'],
-  carbon: ['.carbon-current', '.carbon-index', '.carbon-forecast', '.carbon-time-labels'],
+  carbon: ['.carbon-current', '.carbon-index', '.carbon-forecast', '.carbon-time-labels', '.carbon-note'],
   agile:  ['.card-title', '.power-history-legend', '.agile-compare'],
   ph:     ['.power-history-legend']
 };
@@ -3324,20 +3334,52 @@ function carbonIndexClass(index) {
 
 var _lastCarbonData = null;
 
+// What the card says when National Grid's forecast is short: '' when it reaches a day ahead or more. Its forecast
+// normally runs 48 hours ahead, renewed each half-hour; when they stop publishing, what they had runs out a half-hour
+// at a time, and the card looked broken (14 Dec 2026: 3 bars, the forecast last renewed two days before). A day is
+// far below a working forecast's reach, so a late renewal does not show it. With no slots, the forecast has run out.
+// `now` a Date. Pure.
+function carbonForecastNote(slots, now) {
+  if (!slots || !slots.length) {
+    return 'National Grid has no forecast published for now. It shows here as soon as they publish one.';
+  }
+  var end = new Date(slots[slots.length - 1].to);
+  if (isNaN(end) || end - now >= 24 * 3600 * 1000) return '';
+  return "National Grid's forecast reaches only "
+    + end.toLocaleDateString([], {weekday: 'short'}) + ' '
+    + end.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})
+    + ' for now. The rest shows here when they publish more.';
+}
+
 function processCarbonData(d) {
   var loadingEl  = document.getElementById('carbon-loading');
   var contentEl  = document.getElementById('carbon-content');
   var errorEl    = document.getElementById('carbon-error');
+  var noteEl     = document.getElementById('carbon-note');
+  var noneEl     = document.getElementById('carbon-none');
   _lastCarbonData = d;
 
   if (!d.slots || !d.slots.length) {
     if (loadingEl) loadingEl.style.display = 'none';
-    if (errorEl)   errorEl.style.display = '';
+    // The API answered, with no forecast: not the postcode's fault (14 Dec 2026)
+    var none = Array.isArray(d.slots) && !d.error;
+    if (contentEl) contentEl.style.display = 'none';
+    if (errorEl)   errorEl.style.display = none ? 'none' : '';
+    if (noneEl) {
+      noneEl.textContent = none ? carbonForecastNote(d.slots, new Date()) : '';
+      noneEl.style.display = none ? '' : 'none';
+    }
     return;
   }
   if (loadingEl) loadingEl.style.display = 'none';
   if (errorEl)   errorEl.style.display = 'none';
+  if (noneEl)    noneEl.style.display = 'none';
   if (contentEl) contentEl.style.display = '';
+  if (noteEl) {
+    var note = carbonForecastNote(d.slots, new Date());
+    noteEl.textContent = note;
+    noteEl.style.display = note ? '' : 'none';
+  }
 
   // Current slot
   var now = new Date();

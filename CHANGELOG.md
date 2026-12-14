@@ -5,6 +5,14 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **The Carbon Intensity card says when the forecast is short.** National Grid's forecast normally runs 48 hours
+  ahead. When they stop publishing it for a while, what they had runs out a half-hour at a time, and the card showed
+  a few bars and said nothing, as if EMT were at fault. It now says how far the forecast still reaches, when that's
+  under a day, and that National Grid has none for now when it has run out: before, that said the postcode might be
+  wrong. The bars fill again on their own once National Grid publishes.
+
 ## [2026.12.10] — 2026-12-13
 
 - **A bump is priced at peak straight away.** A charge you bump outside a smart charge was priced off-peak, and
