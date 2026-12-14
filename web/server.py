@@ -1054,6 +1054,25 @@ def help_section(section):
                            help_pages=HELP_PAGES, section=section)
 
 
+# The help's search reads every help page's cards (help_search.entries); built once a process, from the
+# templates, which do not change while it runs. The links are the page's own (`HELP_URLS`), not stored.
+_help_index_cache = None
+
+
+@app.route("/api/help/index")
+def api_help_index():
+    global _help_index_cache
+    if _help_index_cache is None:
+        import help_search
+        found = []
+        for slug, label in HELP_PAGES:
+            html = render_template("help/%s.html" % slug.replace("-", "_"), active="help",
+                                   help_pages=HELP_PAGES, section=slug)
+            found += [dict(e, page=slug, label=label) for e in help_search.entries(html)]
+        _help_index_cache = found
+    return jsonify(entries=_help_index_cache)
+
+
 @app.route("/logs")
 def logs_page():
     return render_template("logs.html", active="logs")

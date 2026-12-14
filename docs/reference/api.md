@@ -137,6 +137,7 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
 | `/api/tariff-agreements*` | the account's agreements and their prices (display only); accepting a changed answer |
 | `/api/home-eras`, `/api/battery-sensor/*`, `/api/update-check` | home eras; the battery-sensor flag; whether a newer release is out |
 | `/api/customisations`, `/api/customisations/import` | the eras and chart colours as a file, from this database or a kept backup; a file applied (a preview without `apply`) |
+| `/api/help/index` | the help's search: each help page's cards and subheadings as plain text, with the anchor a result opens at (`help_search.py`; built once a process) |
 
 The retired sub-pages (`/bill-rounding`, `/delete-blocks`, `/corrections`, `/historical-probe`)
 redirect to where their tools now are.

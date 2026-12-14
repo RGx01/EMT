@@ -31,18 +31,30 @@
 .note-box { background: rgba(124,106,247,0.07); border: 1px solid rgba(124,106,247,0.25); border-radius: var(--radius); padding: 10px 14px; font-size: 13px; line-height: 1.7; color: var(--text); margin: 10px 0; }
 .warn-box { background: rgba(245,158,11,0.07); border: 1px solid rgba(245,158,11,0.3); border-radius: var(--radius); padding: 10px 14px; font-size: 13px; line-height: 1.7; color: var(--text); margin: 10px 0; }
 .help-pre { background: var(--bg); padding: 12px; border-radius: 6px; font-size: 12px; overflow-x: auto; white-space: pre; word-break: normal; -webkit-overflow-scrolling: touch; border: 1px solid var(--border); }
+.help-search { margin: 0 0 10px; }
+.help-search input { width: 100%; box-sizing: border-box; padding: 7px 10px; font-size: 13px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
+.help-results .hr-count { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.help-results ol { list-style: none; margin: 0 !important; padding: 0; }
+.help-results li { margin: 0 0 12px; }
+.help-results .hr-where { font-size: 13px; font-weight: 600; text-decoration: none; color: var(--accent); }
+.help-results .hr-snip { font-size: 12.5px; color: var(--muted); line-height: 1.55; margin-top: 2px; }
+.help-results mark, .help-section mark.help-hit { background: rgba(245,158,11,0.3); color: inherit; border-radius: 2px; padding: 0 1px; }
 .help-next { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 13px; }
 .help-next a { color: var(--accent); text-decoration: none; }
 @media (max-width: 768px) {
   .help-layout { grid-template-columns: 1fr; }
   .help-nav { position: static; flex-direction: row; flex-wrap: wrap; gap: 6px; }
   .help-nav .help-nav-h { display: none; }
+  .help-search { flex: 0 0 100%; margin-bottom: 4px; }
   .help-nav a { border: 1px solid var(--border); padding: 5px 9px; font-size: 12px; }
   .help-pre { font-size: 11px; }
 }
 </style>
 <div class="help-layout">
   <nav class="help-nav" aria-label="Help pages">
+    <div class="help-search" role="search">
+      <input type="search" id="help-q" placeholder="Search help" aria-label="Search the help" autocomplete="off">
+    </div>
     <div class="help-nav-h">Help</div>
     <a href="{{ url_for('help_page') }}" class="{{ 'on' if not section }}">Contents</a>
     {% for slug, label in help_pages %}
@@ -50,6 +62,8 @@
     {% endfor %}
   </nav>
   <div>
+    <div class="card help-results" id="help-results" hidden aria-live="polite"></div>
+    <div id="help-body">
     {% block help_body %}{% endblock %}
     {% if section %}
     {% set slugs = help_pages | map(attribute=0) | list %}
@@ -59,6 +73,160 @@
       <span>{% if i < help_pages|length - 1 %}<a href="{{ url_for('help_section', section=help_pages[i+1][0]) }}">{{ help_pages[i+1][1] }} →</a>{% endif %}</span>
     </div>
     {% endif %}
+    </div>
   </div>
 </div>
+<script>
+// The help's search: every help page's cards and subheadings (/api/help/index, help_search.py), found
+// here as you type. A result opens its page at the part, with what you searched for marked there.
+var HELP_URLS = {
+  {%- for slug, label in help_pages %}{{ slug|tojson }}: {{ url_for('help_section', section=slug)|tojson }}{{ ',' if not loop.last }}{% endfor -%}
+};
+
+// help_search.slug: the anchor a part has when the markup gives it none. The two must agree.
+function helpSlug(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+function helpNorm(s) {
+  return String(s || '').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"');
+}
+
+// Where t next starts a word in low (a lower-cased text), from `from` on: "era" finds "eras", not "operator".
+function helpAt(low, t, from) {
+  for (var at = low.indexOf(t, from || 0); at >= 0; at = low.indexOf(t, at + 1)) {
+    if (at === 0 || !/[a-z]/.test(low.charAt(at - 1))) return at;
+  }
+  return -1;
+}
+
+function helpTerms(q) {
+  return helpNorm(q).split(/\s+/).filter(function(t) { return t.length > 0; });
+}
+
+// The parts holding every term, best first: a term in the part's own heading counts most, then in the
+// page's name, then each time it is in the text (up to five).
+function helpSearch(entries, q) {
+  var terms = helpTerms(q);
+  if (!terms.length) return [];
+  var found = [];
+  entries.forEach(function(e, i) {
+    var head = helpNorm((e.title || '') + ' ' + (e.sub || '')), label = helpNorm(e.label), text = helpNorm(e.text);
+    var score = 0;
+    for (var k = 0; k < terms.length; k++) {
+      var t = terms[k], inHead = helpAt(head, t) >= 0, inLabel = helpAt(label, t) >= 0;
+      var n = 0, at = helpAt(text, t);
+      while (at >= 0 && n < 5) { n++; at = helpAt(text, t, at + t.length); }
+      if (!inHead && !inLabel && !n) return;
+      score += (inHead ? 10 : 0) + (inLabel ? 3 : 0) + n;
+    }
+    found.push({e: e, score: score, i: i});
+  });
+  found.sort(function(a, b) { return b.score - a.score || a.i - b.i; });
+  return found.map(function(f) { return f.e; });
+}
+
+function helpEsc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// The terms marked in s, the rest escaped.
+function helpMark(s, terms) {
+  var low = helpNorm(s), hits = [];
+  terms.forEach(function(t) {
+    for (var at = helpAt(low, t); at >= 0; at = helpAt(low, t, at + t.length)) hits.push([at, at + t.length]);
+  });
+  hits.sort(function(a, b) { return a[0] - b[0]; });
+  var out = '', pos = 0;
+  hits.forEach(function(h) {
+    if (h[0] < pos) return;
+    out += helpEsc(s.slice(pos, h[0])) + '<mark>' + helpEsc(s.slice(h[0], h[1])) + '</mark>';
+    pos = h[1];
+  });
+  return out + helpEsc(s.slice(pos));
+}
+
+// About 200 characters of the text around the first term it holds, cut at words.
+function helpSnippet(text, terms) {
+  var low = helpNorm(text), first = -1;
+  terms.forEach(function(t) { var at = helpAt(low, t); if (at >= 0 && (first < 0 || at < first)) first = at; });
+  if (first < 0) first = 0;
+  var a = Math.max(0, first - 70), b = Math.min(text.length, a + 200);
+  if (a > 0) { var sp = text.indexOf(' ', a); if (sp >= 0 && sp < first) a = sp + 1; }
+  if (b < text.length) { var sb = text.lastIndexOf(' ', b); if (sb > first) b = sb; }
+  return (a > 0 ? '… ' : '') + helpMark(text.slice(a, b), terms) + (b < text.length ? ' …' : '');
+}
+
+function helpLink(e, q) {
+  return HELP_URLS[e.page] + '?q=' + encodeURIComponent(q) + '#' + e.anchor;
+}
+
+function helpResultsHtml(entries, q) {
+  var terms = helpTerms(q), hits = helpSearch(entries, q).slice(0, 30);
+  if (!hits.length) return '<div class="hr-count">Nothing in the help matches \u201c' + helpEsc(q.trim()) + '\u201d.</div>';
+  var html = '<div class="hr-count">' + (hits.length === 30 ? 'The first 30' : hits.length)
+    + (hits.length === 1 ? ' part' : ' parts') + ' of the help match \u201c' + helpEsc(q.trim()) + '\u201d.</div><ol>';
+  hits.forEach(function(e) {
+    var where = e.label + ' \u203a ' + e.title + (e.sub ? ' \u203a ' + e.sub : '');
+    html += '<li><a class="hr-where" href="' + helpEsc(helpLink(e, q.trim())) + '">' + helpMark(where, terms) + '</a>'
+      + '<div class="hr-snip">' + helpSnippet(e.text, terms) + '</div></li>';
+  });
+  return html + '</ol>';
+}
+
+(function() {
+  var box = document.getElementById('help-q'), res = document.getElementById('help-results'),
+      body = document.getElementById('help-body'), index = null, asked = null;
+
+  // Each card and subheading an id, as help_search gives the index, so a result's link lands on it.
+  document.querySelectorAll('#help-body .help-section').forEach(function(card) {
+    var t = card.querySelector('.card-title');
+    if (!t) return;
+    if (!card.id) card.id = 'h-' + helpSlug(t.textContent);
+    card.querySelectorAll('h3').forEach(function(h) { if (!h.id) h.id = card.id + '--' + helpSlug(h.textContent); });
+  });
+
+  function load() {
+    if (!asked) asked = fetch(apiUrl('/api/help/index')).then(function(r) { return r.json(); })
+      .then(function(d) { index = d.entries || []; return index; })
+      .catch(function() { asked = null; return null; });
+    return asked;
+  }
+
+  function show() {
+    var q = box.value;
+    if (!helpTerms(q).length) { res.hidden = true; res.innerHTML = ''; body.hidden = false; return; }
+    load().then(function(entries) {
+      if (box.value !== q) return;
+      res.innerHTML = entries ? helpResultsHtml(entries, q) : '<div class="hr-count">The search could not load. Try again in a moment.</div>';
+      res.hidden = false; body.hidden = true;
+    });
+  }
+
+  box.addEventListener('focus', load);
+  box.addEventListener('input', show);
+  box.addEventListener('keydown', function(ev) {
+    if (ev.key === 'Escape') { box.value = ''; show(); }
+    if (ev.key === 'Enter') { var a = res.querySelector('a.hr-where'); if (a && !res.hidden) location.href = a.href; }
+  });
+
+  // Arrived from a result: mark what was searched for in the part, and go to it.
+  var q = new URLSearchParams(location.search).get('q'), terms = helpTerms(q);
+  var target = location.hash ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+  if (terms.length && target) {
+    var card = target.closest('.help-section') || target;
+    var walk = document.createTreeWalker(card, NodeFilter.SHOW_TEXT), nodes = [];
+    while (walk.nextNode()) nodes.push(walk.currentNode);
+    nodes.forEach(function(n) {
+      if (!n.nodeValue.trim() || n.parentNode.closest('script, style')) return;
+      var marked = helpMark(n.nodeValue, terms);
+      if (marked.indexOf('<mark>') < 0) return;
+      var span = document.createElement('span');
+      span.innerHTML = marked.replace(/<mark>/g, '<mark class="help-hit">');
+      n.parentNode.replaceChild(span, n);
+    });
+  }
+  if (target) target.scrollIntoView();
+})();
+</script>
 {% endblock %}

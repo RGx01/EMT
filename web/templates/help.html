@@ -23,5 +23,7 @@
     <li><a href="{{ url_for('help_section', section=slug) }}">{{ label }}</a> — {{ blurbs[slug] }}</li>
     {% endfor %}
   </ul>
+  <p>Or search: the box above the list finds every part of the help with all the words you type, and opens
+    it with them marked.</p>
 </div>
 {% endblock %}
