@@ -5,6 +5,12 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **Ready for a change Octopus has announced to its Mini telemetry.** Octopus will remove one of the figures EMT
+  asked for in each Home Mini reading, on or after 1 December 2027. EMT never used it, and no longer asks for it,
+  so Mini readings keep arriving after the change.
+
 ## [2026.12.11] — 2026-12-14
 
 - **The Carbon Intensity card says when the forecast is short.** National Grid's forecast normally runs 48 hours
