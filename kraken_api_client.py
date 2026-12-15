@@ -206,7 +206,7 @@ _EMT_GRAPHQL_FIELDS = {
     "smartDevices", "deviceId",
     # telemetry
     "smartMeterTelemetry", "readAt", "demand", "consumption",
-    "consumptionDelta", "costDelta",
+    "consumptionDelta",
     # dispatches (flexPlannedDispatches keyed by charge-point id;
     # completedDispatches account-keyed — neither is deprecated)
     "flexPlannedDispatches", "completedDispatches",
@@ -1520,15 +1520,17 @@ class KrakenAPIClient:
         """smartMeterTelemetry for a Mini device over [start, end].
 
         Returns the list of telemetry points; each dict has (per the schema):
-        readAt, demand, consumption, consumptionDelta, costDelta. The Mini
-        boundary logic (Chunk 7) picks the reading nearest the boundary.
+        readAt, demand, consumption, consumptionDelta. The Mini
+        boundary logic (Chunk 7) picks the reading nearest the boundary. `costDelta`
+        is not selected: EMT never read it, and Octopus deprecated it (removal on or
+        after 2027-12-01, #375).
         """
         query = (
             "query telemetry($id: String!, $start: DateTime!, $end: DateTime!, "
             "$grouping: TelemetryGrouping!) {"
             "  smartMeterTelemetry(deviceId: $id, grouping: $grouping, "
             "    start: $start, end: $end) {"
-            "    readAt demand consumption consumptionDelta costDelta } }"
+            "    readAt demand consumption consumptionDelta } }"
         )
         data = await self._graphql(query, {
             "id": device_id, "start": start, "end": end, "grouping": grouping})

@@ -576,14 +576,25 @@ class TestGraphQLQueries(unittest.TestCase):
     def test_get_telemetry(self):
         data = {"smartMeterTelemetry": [
             {"readAt": "2026-05-01T00:00:00Z", "demand": -250,
-             "consumption": 1234567, "consumptionDelta": 0.0,
-             "costDelta": 0.0}]}
+             "consumption": 1234567, "consumptionDelta": 0.0}]}
         c = self._client([_gql_data(data)])
         rows = run(c.get_telemetry("abc-123", "2026-05-01T00:00:00Z",
                                    "2026-05-01T00:30:00Z"))
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["demand"], -250)
         self.assertEqual(rows[0]["consumption"], 1234567)
+
+    def test_telemetry_does_not_select_the_deprecated_cost_delta(self):
+        # #375: Octopus deprecated SmartMeterTelemetryType.costDelta (removal on or after
+        # 2027-12-01). EMT never read it; selecting it would fail the query once it is removed.
+        import kraken_api_client as kac
+        c = self._client([_gql_data({"smartMeterTelemetry": []})])
+        run(c.get_telemetry("abc-123", "2026-05-01T00:00:00Z", "2026-05-01T00:30:00Z"))
+        body = c._session.post_calls[0][1]
+        query = body["query"]
+        self.assertIn("consumption", query)
+        self.assertNotIn("costDelta", query)
+        self.assertNotIn("costDelta", kac._EMT_GRAPHQL_FIELDS)
 
     def test_get_measurements_parses_cost_and_label(self):
         resp = _meas_page([
