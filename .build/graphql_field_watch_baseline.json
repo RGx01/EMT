@@ -117,6 +117,7 @@
     "marketName"
   ],
   "ConsumptionComparisonInterval": [
+    "enum:DAILY",
     "enum:HALF_HOURLY",
     "enum:SINGLE"
   ],

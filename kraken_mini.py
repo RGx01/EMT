@@ -2,9 +2,8 @@
 kraken_mini.py — Octopus Mini near-real-time provisional import layer (Chunk 7).
 
 `api+mini` mode. The Mini exposes the smart meter's live telemetry via GraphQL
-(smartMeterTelemetry: readAt / demand / consumption / consumptionDelta /
-costDelta). EMT uses the cumulative IMPORT register (`consumption`) read AT each
-block boundary to give a provisional import figure immediately — long before
+(smartMeterTelemetry: readAt / demand / consumption / consumptionDelta). EMT uses
+the cumulative IMPORT register (`consumption`) read AT each block boundary to give a provisional import figure immediately — long before
 DCC settlement arrives (~a day later). DCC always wins: a Mini-sourced block is
 provisional and gets overwritten when settlement lands.
 
