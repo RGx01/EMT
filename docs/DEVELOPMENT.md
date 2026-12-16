@@ -36,7 +36,12 @@ Always through `run_tests.sh`: it links the modules into `tests/` and runs each 
 because several install `sys.modules` stubs at import; a plain `pytest tests/` collides at collection.
 Everything runs against temporary SQLite databases — no Home Assistant, no Octopus, no real data. A
 few tests drive the pages' JavaScript in Node, and skip without `node` on the `PATH` (CI skips 8). CI
-runs the suite on every PR to `dev` (Python 3.12, the add-on's), and on `main` on 3.12 and 3.13.
+runs the suite on every PR (Python 3.12, the add-on's), and on `main` on 3.12 and 3.13.
+
+A PR into `dev` or `main` merges only once its checks pass: `tests (3.12)`, both `Analyze` jobs and
+`CodeQL`. The rulesets (Settings → Rules) name them, so renaming one, or moving to another Python, means
+changing the rulesets too, or nothing can merge. There is no bypass: if a check is broken for a reason
+outside EMT, take it off the ruleset, merge, and put it back.
 
 ## Looking at a change in the browser
 

@@ -96,6 +96,15 @@ class TheRepository(unittest.TestCase):
         self.assertIn("category: /language:${{ matrix.language }}", w)
         self.assertIn("language: [python, actions]", w)
 
+    def test_every_pull_request_runs_the_required_tests(self):
+        """16 Dec 2026, the user: passing checks before a merge. "tests (3.12)" is required on dev and main, so a
+        pull request it skips (it skipped docs alone) could never be merged."""
+        w = _read(".github", "workflows", "tests.yml")
+        on = w[w.index("\non:\n"):w.index("\npermissions:")]
+        self.assertTrue(on.rstrip().endswith("\n  pull_request:"), "pull_request has a filter")
+        self.assertIn("""github.event_name == 'pull_request' && '["3.12"]'""", w)
+        self.assertIn("\njobs:\n  tests:\n", w)
+
     def test_dependabot_raises_against_dev_and_keeps_the_actions(self):
         d = _read(".github", "dependabot.yml")
         self.assertEqual(d.count('target-branch: "dev"'), 2)
