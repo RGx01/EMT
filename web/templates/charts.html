@@ -4467,7 +4467,9 @@ function barZoomReset() { barZoom = [0, 1]; barRender(); }
 // row — the page would take the chart from under the finger — though it slides sideways to the column; and a
 // touch's marks stay when the finger lifts. Cleared when a mouse leaves the chart, and
 // when the table is rebuilt.
-var _barHover = {key: null, row: null, col: null};
+// Off the bars, the rest of the chart is a dead zone (17 Dec 2026, the user): the tooltip goes, as it did, and the
+// last segment's marks stay, so the figure can be read without it, until another segment or out of the chart.
+var _barHover = {key: null, row: null, col: null, seg: false};
 function barBrRowKey(side, n) { return side ? side + ':' + n : String(n); }
 // What a hover points at: {row, col, color} or null. `row` is a bar's index (a bracket's key in Rate brackets),
 // `col` the segment's column key or null (above a bar, or a line without one).
@@ -4484,6 +4486,11 @@ function barHoverPick(chart, e) {
   var at = chart.getElementsAtEventForMode(e, 'index', {intersect: false, axis: 'x'}, false)[0];
   if (!at) return null;
   return {row: String(at.index), col: (ds && ds._col) || null, color: color};
+}
+// Whether the marks stay as they are: a segment's are lit (`lit`, _barHover) and the pointer, not a finger, is on none
+// now (`p`, barHoverPick's: only a segment has a colour). A tap off the bars still moves or clears them. Pure.
+function barHoverHolds(lit, p, pointerType) {
+  return !!lit.seg && !(p && p.color) && pointerType !== 'touch';
 }
 // The marks' stylesheet: the row (`row`, its data-row) and the column (`k`, 1-based; 0 none), their meeting outlined
 // in `color`. Pure.
@@ -4510,7 +4517,7 @@ function barHoverStyle() {
   return el;
 }
 function barHoverClear() {
-  _barHover = {key: null, row: null, col: null};
+  _barHover = {key: null, row: null, col: null, seg: false};
   var el = document.getElementById('bar-hover-style');
   if (el) el.textContent = '';
 }
@@ -4524,7 +4531,7 @@ function barHoverShow(p) {
   var th = p.col ? tbl.querySelector('thead tr:first-child th[data-col="' + q(p.col) + '"]') : null;
   var k = th ? Array.prototype.indexOf.call(th.parentNode.children, th) + 1 : 0;
   var newRow = p.row !== _barHover.row, newCol = p.col !== _barHover.col;
-  _barHover = {key: key, row: p.row, col: p.col};
+  _barHover = {key: key, row: p.row, col: p.col, seg: !!p.color};
   barHoverStyle().textContent = barHoverCss(rowEl ? p.row : null, k, p.color);
   var cs = getComputedStyle(wrap), wr = wrap.getBoundingClientRect(), to = {behavior: 'smooth'}, go = false;
   if (rowEl && newRow && cs.overflowY !== 'visible' && wrap.scrollHeight > wrap.clientHeight + 1) {
@@ -4549,6 +4556,7 @@ function barHoverShow(p) {
     if (barTrf() || barCmp()) return;           // these mark their own rows (barTrfMarkRows, barCmpMark)
     if (!ch || barRunning() || barFlow() || barZoomDragging) { barHoverClear(); return; }
     var p = barHoverPick(ch, e);
+    if (barHoverHolds(_barHover, p, e.pointerType)) return;
     if (p) barHoverShow(p); else barHoverClear();
   }
   function move(e) {
