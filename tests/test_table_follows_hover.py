@@ -131,7 +131,8 @@ class ThePick(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "node not available")
 class OffTheBarsTheMarksHold(unittest.TestCase):
-    """17 Dec 2026, the user: off a bar its tooltip goes and its cell stays lit, until another bar or out of the chart.
+    """17 Dec 2026, the user: off a bar its tooltip goes and its cell stays lit, until another bar; and out of the
+    chart too (18 Dec 2026, the user: the leave test is the one that fails on its parent, which cleared).
     Runs the chart's own listeners over a stand-in; all but the guards fail on the parent."""
 
     BAR2 = {"row": "2", "col": "imp_ev", "color": "#9467bd"}
@@ -185,8 +186,11 @@ class OffTheBarsTheMarksHold(unittest.TestCase):
     def test_guard_the_next_bar_takes_over(self):
         self.assertEqual(self._lit(self.BAR2, self.ABOVE3, self.BAR3), ["3", "exp", True])
 
-    def test_guard_out_of_the_chart_clears(self):
-        self.assertEqual(self._lit(self.BAR2, None, "leave"), [None, None, False])
+    def test_out_of_the_chart_its_cell_stays(self):
+        self.assertEqual(self._lit(self.BAR2, None, "leave"), ["2", "imp_ev", True])
+
+    def test_guard_back_on_the_chart_the_next_bar_takes_over(self):
+        self.assertEqual(self._lit(self.BAR2, "leave", self.ABOVE3, self.BAR3), ["3", "exp", True])
 
     def test_guard_before_any_bar_the_row_follows(self):
         self.assertEqual(self._lit(dict(self.ABOVE3, row="2"), self.ABOVE3), ["3", None, True])

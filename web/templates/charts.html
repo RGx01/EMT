@@ -4465,10 +4465,10 @@ function barZoomReset() { barZoom = [0, 1]; barRender(); }
 // there the segment's bracket is the row and no column lights; Flow and the running totals have no row a bar
 // matches. On a phone the table is not its own scroller (it is as tall as its rows), so it is not scrolled to the
 // row — the page would take the chart from under the finger — though it slides sideways to the column; and a
-// touch's marks stay when the finger lifts. Cleared when a mouse leaves the chart, and
-// when the table is rebuilt.
+// touch's marks stay when the finger lifts. Cleared when the table is rebuilt.
 // Off the bars, the rest of the chart is a dead zone (17 Dec 2026, the user): the tooltip goes, as it did, and the
-// last segment's marks stay, so the figure can be read without it, until another segment or out of the chart.
+// last segment's marks stay, so the figure can be read without it, until another segment. Out of the chart they
+// stay too (18 Dec 2026, the user), to be read in the table, until the pointer is back.
 var _barHover = {key: null, row: null, col: null, seg: false};
 function barBrRowKey(side, n) { return side ? side + ':' + n : String(n); }
 // What a hover points at: {row, col, color} or null. `row` is a bar's index (a bracket's key in Rate brackets),
@@ -4566,9 +4566,8 @@ function barHoverShow(p) {
   cv.addEventListener('pointermove', move);
   cv.addEventListener('pointerdown', move);
   cv.addEventListener('pointerleave', function(e) {
-    if (e.pointerType === 'touch') return;     // a phone's tap keeps its marks to be scrolled down to
-    last = null; barHoverClear();
-    if (barCmp()) barCmpMark(null);
+    last = null;                               // the marks stay: they are read in the table below
+    if (e.pointerType !== 'touch' && barCmp()) barCmpMark(null);
   });
 })();
 

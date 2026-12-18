@@ -3,11 +3,13 @@ Billing's day tables follow the hover (18 Dec 2026, the user: "the same" as Usag
 
 With a day's data table open, hovering a bar lights the half-hour's row, the meter's columns and its kWh where
 they meet, outlined in the bar's colour. Off the bars the details box closes (it shows on a bar only now, the
-user's choice) and the last bar's marks stay, until another bar or out of the chart. Before any bar the row
-follows the pointer; a tap off the bars still moves or clears the marks.
+user's choice) and the last bar's marks stay, until another bar; out of the chart too (18 Dec 2026, the user),
+until the pointer is on a day chart again. Before any bar the row follows the pointer; a tap off the bars still
+moves or clears the marks.
 
-Discriminating: the functions are new, so every test fails on the parent, the GUARDs included (named so: they
-pin behaviour #382 gave Usage Stats, not a defect here).
+Discriminating: the functions were new in #383, so every test failed on its parent, the GUARDs included (named
+so: they pin behaviour #382 gave Usage Stats, not a defect here). The marks staying out of the chart: those two
+tests fail on #383, which cleared them.
 """
 import json
 import os
@@ -122,7 +124,8 @@ class TheHover(unittest.TestCase):
     ABOVE0 = {"x": 0}                                # in the plot, on no bar, over half-hour 0
     OFF = {"x": None}                                # over the axis labels
 
-    def _lit(self, *steps, table=True):
+    def _lit(self, *steps, table=True, before=None):
+        """`before`: another day's marks lit before the steps."""
         src = "\n".join([
             "var on = {};",
             "var tbl = {_built: %s, style: {display: %s}, scrollWidth: 1, clientWidth: 1," % (
@@ -143,6 +146,8 @@ class TheHover(unittest.TestCase):
             "\n".join(_fn(f) for f in ("tableKeys", "tableCols", "tablePick", "tableHolds", "tableCss",
                                         "hoverStyle", "hoverClear", "hoverShow", "bindHover")),
             "var hov = {day: null, key: null, seg: false};",
+            ("hov = {day: '2026-12-17', key: '2026-12-17|5|ev_charger', seg: true}; style.textContent = 'x';"
+             if before else ""),
             "bindHover(canvas, '2026-12-18');",
             "%s.forEach(function (s) {" % json.dumps(steps),
             "  var touch = Array.isArray(s); if (touch) s = s[0];",
@@ -163,8 +168,14 @@ class TheHover(unittest.TestCase):
     def test_guard_the_next_bar_takes_over(self):
         self.assertEqual(self._lit(self.BAR, self.ABOVE0, self.BAR_EXP), ["2026-12-18|0|electricity_main_export", True])
 
-    def test_guard_out_of_the_chart_clears(self):
-        self.assertEqual(self._lit(self.BAR, "leave"), [None, False])
+    def test_out_of_the_chart_its_marks_stay(self):
+        self.assertEqual(self._lit(self.BAR, "leave"), ["2026-12-18|1|ev_charger", True])
+
+    def test_on_another_days_chart_its_table_shut_the_marks_go(self):
+        self.assertEqual(self._lit(self.OFF, table=False, before=True), [None, False])
+
+    def test_guard_on_another_days_chart_its_own_take_over(self):
+        self.assertEqual(self._lit(self.ABOVE0, before=True), ["2026-12-18|0|null", True])
 
     def test_guard_before_any_bar_the_row_follows(self):
         self.assertEqual(self._lit(self.ABOVE0), ["2026-12-18|0|null", True])

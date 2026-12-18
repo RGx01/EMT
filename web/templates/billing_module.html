@@ -194,9 +194,10 @@ window.EMTBilling = (function () {
   // With a day's data table open, hovering a bar lights its half-hour's row, its meter's columns, and the meter's
   // kWh where they meet, outlined in the bar's colour; the table slides sideways to the meter. Off the bars the
   // rest of the chart is a dead zone: the details box closes (it shows on a bar only) and the last bar's marks
-  // stay, until another bar or out of the chart. Before any bar the row follows the pointer. The page is not
-  // scrolled down to the row: it would take the chart from under the pointer. A tap off the bars still moves or
-  // clears the marks. One day's marks at a time, as one stylesheet.
+  // stay, until another bar. Out of the chart they stay too (18 Dec 2026, the user), to be read in the table,
+  // until the pointer is on a chart again: this day's or another's. Before any bar the row follows the pointer.
+  // The page is not scrolled down to the row: it would take the chart from under the pointer. A tap off the bars
+  // still moves or clears the marks. One day's marks at a time, as one stylesheet.
   // Each meter's cells in a row, 1-based: {key: {a, b, kwh}} — the Period column first, then Total Import's
   // three (four with bill rounding: an import's exc and inc), then each meter's in tableKeys' order. Pure.
   function tableCols(d) {
@@ -275,7 +276,8 @@ window.EMTBilling = (function () {
       var e = last, ch = state.charts[day], row = state.cur && state.cur.dayRows[day];
       var wrap = canvas.closest('.day-chart-wrap'), tbl = wrap && wrap.querySelector('.day-data-tables');
       if (!e) return;
-      if (!ch || !row || !tbl || !tbl._built || tbl.style.display === 'none') { hoverClear(day); return; }
+      // another day's chart, its table shut: the marks on the day before go (only one day's are kept)
+      if (!ch || !row || !tbl || !tbl._built || tbl.style.display === 'none') { hoverClear(); return; }
       var p = tablePick(ch, e);
       if (hov.day === day && tableHolds(hov, p, e.pointerType)) return;
       if (p) hoverShow(day, row.chart, tbl, p); else hoverClear(day);
@@ -283,10 +285,7 @@ window.EMTBilling = (function () {
     function move(e) { last = e; if (!due) { due = true; requestAnimationFrame(run); } }
     canvas.addEventListener('pointermove', move);
     canvas.addEventListener('pointerdown', move);
-    canvas.addEventListener('pointerleave', function (e) {
-      if (e.pointerType === 'touch') return;          // a phone's tap keeps its marks to be scrolled down to
-      last = null; hoverClear(day);
-    });
+    canvas.addEventListener('pointerleave', function () { last = null; });   // the marks stay, to be read below
   }
 
   // ── day charts ────────────────────────────────────────────────────────────
