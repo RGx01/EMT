@@ -8,11 +8,12 @@ internal name for everything before the first public release and never appears i
 ## [Unreleased]
 
 - **Usage Stats' table stays lit when you move off a bar.** Hovering a bar lights its figure in the table below.
-  Moving off the bar now closes the bar's details and leaves the figure lit, until you reach another bar or leave
-  the chart.
+  Moving off the bar now closes the bar's details and leaves the figure lit until you reach another bar, and it
+  stays lit when you leave the chart, to be read in the table.
 - **Billing's day tables follow the hover.** With a day's data table open, hovering a bar lights its half-hour's
   row, the device's columns, and its kWh where they meet, as Usage Stats does. Moving off the bar leaves them
-  lit, until you reach another bar or leave the chart. A day chart's details now show on a bar only, as Usage
+  lit until you reach another bar, and they stay lit when you leave the chart, until you're on a day chart
+  again. A day chart's details now show on a bar only, as Usage
   Stats' do, so they no longer follow the pointer over the empty part of the chart.
 
 ## [2026.12.12] — 2026-12-15
