@@ -129,6 +129,76 @@ class ThePick(unittest.TestCase):
         self.assertIsNone(self._pick(brackets=True, seg=False))
 
 
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class OffTheBarsTheMarksHold(unittest.TestCase):
+    """17 Dec 2026, the user: off a bar its tooltip goes and its cell stays lit, until another bar; and out of the
+    chart too (18 Dec 2026, the user: the leave test is the one that fails on its parent, which cleared).
+    Runs the chart's own listeners over a stand-in; all but the guards fail on the parent."""
+
+    BAR2 = {"row": "2", "col": "imp_ev", "color": "#9467bd"}
+    BAR3 = {"row": "3", "col": "exp", "color": "#8c564b"}
+    ABOVE3 = {"row": "3", "col": None, "color": None}
+
+    def _lit(self, *steps):
+        """What is lit after the steps: a pick (None: off the plot), 'leave', or (pick, 'touch')."""
+        i = CHARTS.index("(function() {\n  var cv = document.getElementById('barChart'), last = null")
+        wire = CHARTS[i:CHARTS.index("})();", i) + 5]
+        show = _js_fn(CHARTS, "barHoverShow")
+        src = "\n".join([
+            "var on = {}, pick = null;",
+            "var cell = {getBoundingClientRect: function () { return {top: 0, left: 0, width: 1, height: 1}; }};",
+            "cell.parentNode = {children: [{}, cell]};",
+            "var tbl = {querySelector: function () { return cell; }}, style = {textContent: ''};",
+            "var wrap = {getBoundingClientRect: cell.getBoundingClientRect, scrollHeight: 1, clientHeight: 1,"
+            " scrollWidth: 1, clientWidth: 1};",
+            "var cv = {addEventListener: function (t, f) { on[t] = f; }};",
+            "var document = {getElementById: function (id) { return {barChart: cv, 'bar-table': tbl,"
+            " 'bar-table-wrap': wrap, 'bar-hover-style': style}[id]; }};",
+            "function getComputedStyle() { return {overflowY: 'auto'}; }",
+            "function requestAnimationFrame(f) { f(); }",
+            "function barTrf() { return false; } function barCmp() { return false; }",
+            "function barRunning() { return false; } function barFlow() { return false; }",
+            "var barChartInstance = {}, barZoomDragging = false;",
+            "function barHoverPick() { return pick; }",
+            "var _barHover = {key: null, row: null, col: null};",
+            "\n".join(_js_fn(CHARTS, f) for f in ("barHoverCss", "barHoverStyle", "barHoverClear"))]
+            + ([_js_fn(CHARTS, "barHoverHolds")] if "function barHoverHolds(" in CHARTS else []) + [
+            show, wire,
+            "%s.forEach(function (s) {" % json.dumps(steps),
+            "  var touch = Array.isArray(s), e = {pointerType: touch ? 'touch' : 'mouse'};",
+            "  if (s === 'leave') { on.pointerleave(e); return; }",
+            "  pick = touch ? s[0] : s; on.pointermove(e); });",
+            "console.log(JSON.stringify([_barHover.row, _barHover.col, style.textContent !== '']));"])
+        return _node(src)
+
+    def test_above_the_bar_its_cell_stays(self):
+        self.assertEqual(self._lit(self.BAR2, dict(self.BAR2, col=None, color=None)), ["2", "imp_ev", True])
+
+    def test_over_the_gap_by_another_bar_too(self):
+        self.assertEqual(self._lit(self.BAR2, self.ABOVE3), ["2", "imp_ev", True])
+
+    def test_over_the_axis_too(self):
+        self.assertEqual(self._lit(self.BAR2, None), ["2", "imp_ev", True])
+
+    def test_a_bracket_stays_too(self):
+        self.assertEqual(self._lit({"row": "11", "col": None, "color": "#9467bd"}, None), ["11", None, True])
+
+    def test_guard_the_next_bar_takes_over(self):
+        self.assertEqual(self._lit(self.BAR2, self.ABOVE3, self.BAR3), ["3", "exp", True])
+
+    def test_out_of_the_chart_its_cell_stays(self):
+        self.assertEqual(self._lit(self.BAR2, None, "leave"), ["2", "imp_ev", True])
+
+    def test_guard_back_on_the_chart_the_next_bar_takes_over(self):
+        self.assertEqual(self._lit(self.BAR2, "leave", self.ABOVE3, self.BAR3), ["3", "exp", True])
+
+    def test_guard_before_any_bar_the_row_follows(self):
+        self.assertEqual(self._lit(dict(self.ABOVE3, row="2"), self.ABOVE3), ["3", None, True])
+
+    def test_guard_a_tap_off_the_bars_clears(self):
+        self.assertEqual(self._lit([self.BAR2, "touch"], [None, "touch"]), [None, None, False])
+
+
 class TheTablesCarryTheirKeys(unittest.TestCase):
     """The rows and columns the marks name (guards on the markup the builders write)."""
 

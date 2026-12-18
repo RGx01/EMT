@@ -5,33 +5,21 @@ name: Tests
 # sys.modules stubs at import time). The suite includes
 # tests/test_graphql_deprecation_check.py.
 #
-# Actions minutes: this repo is private, so every run is billed.
-#  9 Oct 2026  A feature branch ran twice per PR (its push and the PR), two jobs each. Now a
-#              branch is tested through its pull request alone, on 3.12, the Python the add-on
-#              ships.
-# 10 Oct 2026  The merge to dev re-tested what its PR had just passed, on two Pythons: about
-#              7 of a PR's ~11 billed minutes. A push now runs only on main (both Pythons, so
-#              3.13 is still met before a release). And a change that touches only docs runs
-#              nothing, EXCEPT the page whose figures the suite asserts
-#              (docs/reference/architecture.md, tests/test_b_design_figures.py; since 2 Nov 2026
-#              the only one): editing it still runs the tests. There is
-#              no required check to wait on (a private repo on the free plan has no branch
-#              protection), so a skipped run blocks no merge.
+# Every pull request runs it, on 3.12, the Python the add-on ships. "tests (3.12)" is a required
+# check on dev and main (16 Dec 2026), and a required check that doesn't run blocks the merge for
+# good: so no `paths` on pull_request, not even for docs alone. (There was one while this repo was
+# private and every run was billed; Actions are free on a public one.) Renaming the job, or its
+# Python, means changing both rulesets too.
+#
+# A push runs it only on main, on both Pythons, so 3.13 is met before a release; docs alone run
+# nothing there, except the page whose figures the suite asserts (docs/reference/architecture.md,
+# tests/test_b_design_figures.py).
 # 21 Nov 2026  CHANGELOG.md runs the tests too (tests/test_changelog_shape.py): the b30 bump left
 #              an empty [Unreleased] heading above the release, and a changelog-only fix ran nothing.
 
 on:
   push:
     branches: [main]
-    paths:            # the same list as pull_request's: keep the two in step
-      - "**"
-      - "!docs/**"
-      - "!**/*.md"
-      - "!LICENSE"
-      - "!screenshots/**"
-      - "docs/reference/architecture.md"
-      - "CHANGELOG.md"
-  pull_request:
     paths:
       - "**"
       - "!docs/**"
@@ -40,6 +28,7 @@ on:
       - "!screenshots/**"
       - "docs/reference/architecture.md"
       - "CHANGELOG.md"
+  pull_request:
 
 permissions:
   contents: read
