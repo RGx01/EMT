@@ -14,7 +14,7 @@
   rounded, banded, collapsed and formatted. This file prints them and decides nothing —
   so the arithmetic stays where the suite can test it. (For a day, #21 carried a JS
   port of render_billing_summary, arithmetic and Python's number formatting included.)
-  The data table is the page's own _buildTableContent, unchanged.
+  The data table is the page's own _buildTableContent; hovering a bar lights its half-hour and meter in it.
 
   DAY CHARTS: Chart.js on a LINEAR x axis (bars at slot i, width 0.7) so the charged-
   rate lines keep Plotly's `shape: 'hv'` exactly — each rate point sits at i − 0.5 and
@@ -114,12 +114,17 @@ window.EMTBilling = (function () {
            (cols.length ? '<div class="sdivider"></div><div class="scols">' + cols.join('') + '</div>' : '') + '</div>';
   }
 
-  // ── the day data table: the page's _buildTableContent, unchanged ──────────
-  function buildTable(wrap, d) {
-    var cur = d.currency || '\xa3';
+  // ── the day data table: the page's _buildTableContent ─────────────────────
+  // Its meters' order, after Total Import: export, direct, then the devices by key. Pure.
+  function tableKeys(d) {
     var exportKey = 'electricity_main_export', directKey = 'electricity_main';
     var deviceKeys = Object.keys(d.meters).filter(function (k) { return k !== exportKey && k !== directKey; }).sort();
-    var orderedKeys = [exportKey, directKey].concat(deviceKeys).filter(function (k) { return d.meters[k]; });
+    return [exportKey, directKey].concat(deviceKeys).filter(function (k) { return d.meters[k]; });
+  }
+  function buildTable(wrap, d) {
+    hoverClear();                                    // the rows and columns it named are about to go
+    var cur = d.currency || '\xa3';
+    var orderedKeys = tableKeys(d);
     var colNames = ['Total Import'].concat(orderedKeys.map(function (k) { return d.meters[k].nice_name; }));
     var numMeters = colNames.length;
     var br = !!d.bill_rounding, ratio = d.exc_ratio || [], approx = d.exc_approx || [];
@@ -183,6 +188,105 @@ window.EMTBilling = (function () {
     });
     wrap.innerHTML = html + '</tr></tfoot></table></div>';
     wrap._built = true;
+  }
+
+  // ── the table follows the hover (18 Dec 2026, the user: as Usage Stats', #315 and #382) ──
+  // With a day's data table open, hovering a bar lights its half-hour's row, its meter's columns, and the meter's
+  // kWh where they meet, outlined in the bar's colour; the table slides sideways to the meter. Off the bars the
+  // rest of the chart is a dead zone: the details box closes (it shows on a bar only) and the last bar's marks
+  // stay, until another bar or out of the chart. Before any bar the row follows the pointer. The page is not
+  // scrolled down to the row: it would take the chart from under the pointer. A tap off the bars still moves or
+  // clears the marks. One day's marks at a time, as one stylesheet.
+  // Each meter's cells in a row, 1-based: {key: {a, b, kwh}} — the Period column first, then Total Import's
+  // three (four with bill rounding: an import's exc and inc), then each meter's in tableKeys' order. Pure.
+  function tableCols(d) {
+    var br = !!d.bill_rounding, at = 2 + (br ? 4 : 3), out = {};
+    tableKeys(d).forEach(function (k) {
+      var w = (br && !d.meters[k].is_export) ? 4 : 3;
+      out[k] = {a: at, b: at + w - 1, kwh: at + 1};
+      at += w;
+    });
+    return out;
+  }
+  // What a hover points at: {row, key, color} or null off the plot. `row` is the half-hour's index; `key` the
+  // bar's meter and `color` its colour, both null off the bars. Pure.
+  function tablePick(ch, e) {
+    var a = ch.chartArea;
+    if (!a || e.offsetX < a.left || e.offsetX > a.right || e.offsetY < a.top || e.offsetY > a.bottom) return null;
+    var seg = ch.getElementsAtEventForMode(e, 'nearest', {intersect: true}, false).filter(function (h) {
+      return !ch.data.datasets[h.datasetIndex]._rate; })[0];
+    if (seg) {
+      var ds = ch.data.datasets[seg.datasetIndex];
+      return {row: seg.index, key: ds._key || null, color: ds.backgroundColor || null};
+    }
+    var n = Math.round(ch.scales.x.max + 0.5), i = Math.round(ch.scales.x.getValueForPixel(e.offsetX));
+    return {row: Math.max(0, Math.min(n - 1, i)), key: null, color: null};
+  }
+  // Whether the marks stay as they are: a bar's are lit and the pointer, not a finger, is on none now. Pure.
+  function tableHolds(lit, p, pointerType) {
+    return !!lit.seg && !(p && p.color) && pointerType !== 'touch';
+  }
+  // The marks' stylesheet for a day's table: the row (0-based), the meter's cells `c` ({a, b, kwh}, or null) and
+  // their meeting outlined in `color`. Pure.
+  function tableCss(day, row, c, color) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(String(day)) || !(row >= 0)) return '';
+    var t = '.emt-bill .day-chart-wrap[data-day="' + day + '"] .day-meter-table ', shade = function (a) {
+      return 'background-image:linear-gradient(rgba(127,127,127,' + a + '),rgba(127,127,127,' + a + ')) !important;'; };
+    var r = t + 'tbody tr:nth-child(' + (Math.floor(row) + 1) + ') > td';
+    var out = r + '{' + shade(0.2) + 'color:var(--text);}';
+    if (c) {
+      out += t + 'tr > td:nth-child(n+' + c.a + '):nth-child(-n+' + c.b + '){' + shade(0.12) + '}';
+      var col = /^[#\w(),.%\s-]+$/.test(String(color || '')) ? color : 'var(--text)';
+      out += r + ':nth-child(' + c.kwh + '){' + shade(0.32) + 'box-shadow:inset 0 0 0 2px ' + col + ';}';
+    }
+    return out;
+  }
+  var hov = {day: null, key: null, seg: false};
+  function hoverStyle() {
+    var el = document.getElementById('emt-bill-hover-style');
+    if (!el) { el = document.createElement('style'); el.id = 'emt-bill-hover-style'; document.head.appendChild(el); }
+    return el;
+  }
+  // Clears the marks: a day's only if `day` is given
+  function hoverClear(day) {
+    if (day && hov.day !== day) return;
+    hov = {day: null, key: null, seg: false};
+    var el = document.getElementById('emt-bill-hover-style');
+    if (el) el.textContent = '';
+  }
+  function hoverShow(day, d, tbl, p) {
+    var key = day + '|' + p.row + '|' + p.key;
+    if (key === hov.key) return;
+    var newCol = hov.day !== day || p.key !== hov.col, c = p.key ? tableCols(d)[p.key] : null;
+    hov = {day: day, key: key, col: p.key, seg: !!p.color};
+    hoverStyle().textContent = tableCss(day, p.row, c, p.color);
+    var cell = c && newCol && tbl.querySelector('tbody tr:nth-child(' + (p.row + 1) + ') > td:nth-child(' + c.kwh + ')');
+    if (!cell || tbl.scrollWidth <= tbl.clientWidth + 1) return;
+    var first = tbl.querySelector('tbody td'), head = first ? first.offsetWidth : 0;    // the sticky Period column
+    var tr = tbl.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+    if (cr.left >= tr.left + head && cr.right <= tr.right) return;
+    tbl.scrollTo({left: Math.max(0, Math.round(tbl.scrollLeft + cr.left - tr.left - head - (tbl.clientWidth - head - cr.width) / 2)),
+                  behavior: 'smooth'});
+  }
+  function bindHover(canvas, day) {
+    var last = null, due = false;
+    function run() {
+      due = false;
+      var e = last, ch = state.charts[day], row = state.cur && state.cur.dayRows[day];
+      var wrap = canvas.closest('.day-chart-wrap'), tbl = wrap && wrap.querySelector('.day-data-tables');
+      if (!e) return;
+      if (!ch || !row || !tbl || !tbl._built || tbl.style.display === 'none') { hoverClear(day); return; }
+      var p = tablePick(ch, e);
+      if (hov.day === day && tableHolds(hov, p, e.pointerType)) return;
+      if (p) hoverShow(day, row.chart, tbl, p); else hoverClear(day);
+    }
+    function move(e) { last = e; if (!due) { due = true; requestAnimationFrame(run); } }
+    canvas.addEventListener('pointermove', move);
+    canvas.addEventListener('pointerdown', move);
+    canvas.addEventListener('pointerleave', function (e) {
+      if (e.pointerType === 'touch') return;          // a phone's tap keeps its marks to be scrolled down to
+      last = null; hoverClear(day);
+    });
   }
 
   // ── day charts ────────────────────────────────────────────────────────────
@@ -292,9 +396,9 @@ window.EMTBilling = (function () {
       ds.push(area
         ? {type: 'line', label: m.nice_name, data: m.y.map(function (v, i) { return {x: i, y: v}; }), stepped: 'middle',
            fill: 'origin', borderColor: m.bar_color, backgroundColor: m.bar_color, pointRadius: 0, borderWidth: 1,
-           yAxisID: 'y', stack: 'kwh', _meter: m, order: 2}
+           yAxisID: 'y', stack: 'kwh', _meter: m, _key: k, order: 2}
         : {type: 'bar', label: m.nice_name, data: m.y.map(function (v, i) { return {x: i, y: v}; }),
-           backgroundColor: m.bar_color, barPercentage: 0.7, categoryPercentage: 1, yAxisID: 'y', stack: 'kwh', _meter: m, order: 2});
+           backgroundColor: m.bar_color, barPercentage: 0.7, categoryPercentage: 1, yAxisID: 'y', stack: 'kwh', _meter: m, _key: k, order: 2});
       if (m.has_rate) ds.push(rateDataset(m));
     });
     // A label every half-hour at full width (the page's tickStep); thinned so rotated
@@ -315,7 +419,9 @@ window.EMTBilling = (function () {
       options: {
         animation: false, responsive: true, maintainAspectRatio: false,
         devicePixelRatio: Math.min(2, window.devicePixelRatio || 1),
-        interaction: {mode: 'index', intersect: false},
+        // the details box on a bar only, as Usage Stats' (18 Dec 2026, the user): off the bars the table's marks
+        // stay (bindHover). An area chart's (under 15-minute blocks) still follows the pointer: it has no bars.
+        interaction: {mode: 'index', intersect: !area},
         layout: {padding: {top: 8}},
         plugins: {
           emtPlotBg: {color: tc.plotBg},
@@ -353,10 +459,12 @@ window.EMTBilling = (function () {
       }
     });
     if (state.corr) bindCorrect(canvas, day);
+    bindHover(canvas, day);
   }
   function releaseChart(day) {
     var c = state.charts[day]; if (!c) return;
     c.destroy(); delete state.charts[day];
+    hoverClear(day);
     var el = state.section && state.section.querySelector('[data-day="' + day + '"] .chart-container');
     if (el) el.innerHTML = '';
   }
@@ -756,6 +864,7 @@ window.EMTBilling = (function () {
     var open = force !== undefined ? force : !(tbl.style.display === 'flex');
     if (open && row && !tbl._built) buildTable(tbl, row.chart);
     tbl.style.display = open && tbl._built ? 'flex' : 'none';
+    if (tbl.style.display === 'none') hoverClear(wrap.dataset.day);
     btn.classList.toggle('active', open);
   }
   function toggleAllData() {

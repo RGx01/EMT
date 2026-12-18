@@ -28,7 +28,11 @@
     <li><strong>Censor</strong> blurs the meter number, the readings and the site's name, for a screenshot.</li>
     <li><strong>Show Data</strong> shows or hides every day's data table.</li>
     <li>Each day has a chart: its half-hours' kWh as bars, a device each, and the rate as a line. Hover a
-      half-hour for each bar's kWh and its cost, and the half-hour's total.</li>
+      bar for each of the half-hour's bars, its kWh and its cost, and the half-hour's total.</li>
+    <li>With a day's data table open (<strong>&#9776; Data</strong> under its chart), hovering a bar lights its
+      half-hour's row in the table, the device's columns, and its kWh where they meet. Move off the bar and its
+      details go but the table stays lit, so you can read the figure; it changes at the next bar you're on, and
+      clears when the pointer leaves the chart. The page doesn't scroll down to the row.</li>
     <li id="ev-on-the-charts"><strong>The car's share</strong>, on Intelligent Octopus Go. Octopus splits each
       half-hour's grid import between the car and the house, a day or two later; until then EMT has the car's
       energy in the dispatch, which it records as it happens. The bill card's breakdown shows Octopus's split.
