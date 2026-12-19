@@ -8584,7 +8584,8 @@ class BlockStore:
         `mpan`; `bill_any` for any MPAN; `cost_only` the latest cached bill has a cost and no
         breakdown; `bill_imported` the bill cached for `mpan` is the import's own (label IMPORTED);
         `completed` a completed dispatch with energy; `slot` a dispatch slot the live pass asks for
-        (off-peak, or a completed smart charge)."""
+        (off-peak, or a completed smart charge); `split_ev_fetched` when the bill cached for `mpan` was
+        fetched, where it is a breakdown with the car in it (else None) — the re-ask's (19 Dec 2026)."""
         rows = self._conn.execute(
             "SELECT b.block_start, b.source, b.imp_kwh_api, COALESCE(b.rate_corrected, 0) AS corrected, "
             "  b.rate_source, (SELECT p.supplier FROM config_periods p WHERE p.id = b.config_period_id) "
@@ -8594,6 +8595,9 @@ class BlockStore:
             "  EXISTS (SELECT 1 FROM measured_cost m WHERE m.slot_start = b.block_start "
             "          AND m.mpan = ? AND m.direction = 'CONSUMPTION' AND m.label = 'IMPORTED') "
             "          AS bill_imported, "
+            "  (SELECT m.fetched_at FROM measured_cost m WHERE m.slot_start = b.block_start "
+            "          AND m.mpan = ? AND m.direction = 'CONSUMPTION' AND m.ev_kwh > 0) "
+            "          AS split_ev_fetched, "
             "  EXISTS (SELECT 1 FROM measured_cost m WHERE m.slot_start = b.block_start) AS bill_any, "
             "  EXISTS (SELECT 1 FROM measured_cost m WHERE m.slot_start = b.block_start "
             "          AND m.direction = 'CONSUMPTION' AND m.cost_incl > 0 "
@@ -8607,7 +8611,7 @@ class BlockStore:
             "          AND (s.off_peak = 1 OR s.source = 'smart-charge-completed')) AS slot "
             "FROM blocks b WHERE b.meter_id = ? AND (b.imp_kwh > 0 OR b.imp_kwh_api > 0) "
             "  AND b.block_start >= ? AND b.block_start < ? ORDER BY b.block_start",
-            (mpan or "", mpan or "", meter_id, floor, before)).fetchall()
+            (mpan or "", mpan or "", mpan or "", meter_id, floor, before)).fetchall()
         return [dict(r) for r in rows]
 
 
