@@ -166,7 +166,8 @@ The bill wins over the prediction; where they disagree the detail panel notes it
 - **One asker**, `run_measured_history_drain`, fed by `_ask_queue`: settled, not corrected,
   Intelligent, older than 6 hours, within Octopus's two years. Kinds: a bill, a split (an IOG-SMB
   breakdown, where the cached bill is cost-only and a completed dispatch drew — or the half-hour is an
-  API import's, which has no dispatch to say), an imported half-hour's own (asked after everything else).
+  API import's, which has no dispatch to say), an imported half-hour's own (asked after everything else),
+  and a re-ask (below).
   A half-hour with use is one with kWh on the meter **or a settled kWh**: a poll's settled kWh reaches
   `imp_kwh` only at its PASS 2 re-run, seconds after the poll's own ask, so a half-hour the meter had
   at 0 is asked in the same pass (`ask_candidate_facts`), and its answer is held against the settled
@@ -187,6 +188,15 @@ The bill wins over the prediction; where they disagree the detail panel notes it
   whatever its figure (Octopus's own record; at a charge's tail it can be a few Wh), or where the largest of
   EMT's split, a bill already cached and an EV meter's grid kWh under a completed dispatch (`emt_ev_at`) is
   over 0.05 kWh — the minimum that keeps a charger register's tick from counting (#277).
+- **Re-ask** (19 Dec 2026): Octopus's first IOG-SMB split is not always its last — a night's car can move
+  between the half-hours days later, their kWh unchanged — and a cached bill is otherwise not asked again.
+  A half-hour whose cached bill is a split with the car in it, fetched before the half-hour was 5 days
+  old (`_SPLIT_REASK_DAYS`), is asked once more when it is (kind `reask`); the answer is stored and the
+  half-hour re-settled, and its new `fetched_at` ends it. History back to the IOG-SMB agreement is asked
+  the same way. Unanswered, it is not asked again and the first split stands (its own record in
+  `octopus_ask`, kind `reask`); an answer with no car where the car drew is held, as above.
+  The pass's log line counts re-asks apart from bills, with how many came back with a different car
+  share (`… N split(s) re-asked (M changed) …`), and the scheduling line counts the pass by kind.
 
 ## The Import bill's states (Data Management's heatmap)
 

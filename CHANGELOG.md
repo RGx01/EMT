@@ -5,6 +5,17 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2026.12.14] — 2026-12-20
+
+- **Octopus's later House/EV split is picked up.** On an IOG-SMB tariff, Octopus sometimes changes how it
+  splits a night between the car and the house a day or two after its first answer, with the same kWh in
+  each half-hour. EMT kept the first answer, so the car's figures could differ from Octopus's until you
+  re-fetched the day. EMT now asks Octopus once more about each night the car charged, 5 days after it,
+  and takes the new split if it has changed. Earlier nights since your IOG-SMB agreement began, whose split
+  EMT fetched within 5 days, are asked once after the update.
+- **The log counts the re-asks apart.** A pass of Octopus asks now says how many were re-asked splits, and
+  how many of them Octopus had changed, rather than counting them all as bills cached.
+
 ## [2026.12.13] — 2026-12-18
 
 - **Usage Stats' table stays lit when you move off a bar.** Hovering a bar lights its figure in the table below.

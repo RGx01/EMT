@@ -71,7 +71,7 @@ How the coordinator came to be, and the figures as they stood then:
 | `blocks` | One row per meter per half-hour: import and export kWh (live and Octopus's settled `imp_kwh_api` / `exp_kwh_api`), the device's grid share (`imp_kwh_grid`), rate, cost, ex-VAT cost, standing charge, carbon, provenance (`source`, `rate_source`). |
 | `block_segments` | Each half-hour's priced legs: kWh, rate, band and attribution (house / EV). |
 | `measured_cost` | Octopus's bills: each half-hour's cost, label and kWh, and on IOG-SMB the house/EV buckets. |
-| `octopus_ask` | What has been asked of Octopus and its state — the asker's record, the hold-back. |
+| `octopus_ask` | What has been asked of Octopus and its state — the asker's record, the hold-back, the re-asked splits left unanswered. |
 | `ha_reads` | What Home Assistant reported for each device: live half-hours, and recorder hours kept as hours. |
 | `device_sensors` | Each device's primary sensor and its history sensors. |
 | `tariff_agreements`, `tariff_prices` | The account's agreements as Octopus states them; their prices, for display. |
@@ -91,7 +91,7 @@ query budgets, reachability (`check_reachability.py`, whose headline the archite
 the GraphQL deprecation and field watch. A change that moves one of these updates its baseline in the
 same PR.
 
-**Reachability today: 10 of 1,799 definitions unreachable** (`check_reachability.py`). The suite
+**Reachability today: 10 of 1,802 definitions unreachable** (`check_reachability.py`). The suite
 asserts this line (`tests/test_b_design_figures.py`): a PR that adds or removes a definition updates it.
 The history of the figure is in the [architecture record](../history/design/EMT-v5_architecture.md) §4.
 

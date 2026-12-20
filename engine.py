@@ -12360,6 +12360,17 @@ def _split_ask_save(store, a: dict) -> None:
     store.ask_record_save("split", a)
 
 
+def _reask_ask(store) -> dict:
+    """The re-asked splits Octopus left unanswered (`_SPLIT_REASK_DAYS`): not asked again — the
+    first split stands. A record of its own, because `_split_ask` drops every half-hour with a
+    breakdown cached, and a re-asked one always has one."""
+    return store.ask_record("reask")
+
+
+def _reask_ask_save(store, a: dict) -> None:
+    store.ask_record_save("reask", a)
+
+
 def _bill_ask_save(store, a: dict) -> None:
     store.ask_record_save("bill", a)
 
@@ -12757,11 +12768,13 @@ def _ss_other_supplier(supplier) -> bool:
 
 
 def _ask_queue(facts: list, store, mpan: str, now, considered: "dict | None" = None) -> dict:
-    """{slot: "bill" | "split"} the one selector (design §3) would ask: settled kWh (DCC, or an
-    imported block's own), not corrected, on an Intelligent agreement of its own, under the 6-hour
-    gate and above Octopus's two years; a bill where none is cached for this MPAN, a split where an
-    IOG-SMB bill is cost-only and a completed dispatch drew, or the half-hour is an API import's (it
-    has no dispatch to say); less what is kept, given up or resting.
+    """{slot: "bill" | "split" | "imported" | "reask"} the one selector (design §3) would ask: settled
+    kWh (DCC, or an imported block's own), not corrected, on an Intelligent agreement of its own, under
+    the 6-hour gate and above Octopus's two years; a bill where none is cached for this MPAN, a split
+    where an IOG-SMB bill is cost-only and a completed dispatch drew, or the half-hour is an API
+    import's (it has no dispatch to say); a re-ask where an IOG-SMB split with the car in it was
+    fetched before the half-hour was `_SPLIT_REASK_DAYS` old and it is that old now; less what is
+    kept, given up or resting.
     Imported history is asked like any other (decided (b)). `considered`, if given, is filled with
     why each half-hour read is left out (the first reason that holds), so a zero says why."""
     from datetime import timedelta as _td
@@ -12778,6 +12791,8 @@ def _ask_queue(facts: list, store, mpan: str, now, considered: "dict | None" = N
     gone = {"bill": _bill_ask_given_up(ask, mark=False) | _bill_ask_resting(ask, now),
             "split": _bill_ask_given_up(sask, mark=False) | _bill_ask_resting(sask, now)}
     gone["imported"] = gone["bill"]           # asked as a bill, on the bill's record
+    gone["reask"] = set(_reask_ask(store))     # asked once more, answered or not: no backoff
+    reask_age = _td(days=_SPLIT_REASK_DAYS)
     out = {}
     for f in facts:
         sl = f["block_start"]
@@ -12810,6 +12825,14 @@ def _ask_queue(facts: list, store, mpan: str, now, considered: "dict | None" = N
                 else "imported" if (f.get("bill_imported") and f["source"] == "imported_api")
                 else "split" if (split_at(sl) and f["cost_only"]
                                  and (f["completed"] or f["source"] == "imported_api")) else None)
+        if kind is None and split_at(sl) and f.get("split_ev_fetched"):
+            # Octopus's first split is not always its last (19 Dec 2026, the user: a night's car
+            # 3.419 kWh a half-hour on the day after, 3.513 the day after that, the half-hours' kWh
+            # the same), and a cached bill is not asked again: ask once more at 5 days, and the
+            # answer's new fetched_at ends it. History back to the IOG-SMB agreement is asked too.
+            due = (datetime.fromisoformat(str(sl)[:19]) + reask_age).isoformat()
+            if str(f["split_ev_fetched"]) < due <= now.isoformat():
+                kind = "reask"
         if kind is None:
             _out("bill cached"); continue
         if sl in gone[kind]:
@@ -12873,6 +12896,7 @@ async def run_ask_dry_run(out_dir: str) -> dict:
                    "queue": {"bill": sum(1 for v in queue.values() if v == "bill"),
                              "split": sum(1 for v in queue.values() if v == "split"),
                              "imported": sum(1 for v in queue.values() if v == "imported"),
+                             "reask": sum(1 for v in queue.values() if v == "reask"),
                              "first_pass": _ask_query_estimate(queue)},
                    # every half-hour with kWh in the two years read, and why each was left out
                    "considered": {"half_hours": len(facts),
@@ -13624,7 +13648,7 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
     pages = _ask_pages(sel)
     st.clear()
     st.update({"status": "running", "total": len(sel), "done": 0, "stored": 0, "held": 0,
-               "started": _dt_now_iso_safe(), "reason": None})
+               "reasked": 0, "reask_changed": 0, "started": _dt_now_iso_safe(), "reason": None})
     try:
         for page in pages[:max_batches]:          # pages, now (the drain's batches until step 3c)
             if not await _ask_allowance_ok():
@@ -13664,8 +13688,10 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
                                "again (none counted as unanswered)", failed)
                 break
             await asyncio.sleep(_MEASURED_HISTORY_DRAIN_PACE)
-        logger.info("octopus asks: %d of %d asked, %d bill(s) cached, %d held%s",
-                    st["done"], st["total"], st["stored"], st["held"],
+        logger.info("octopus asks: %d of %d asked, %d bill(s) cached, %d split(s) re-asked "
+                    "(%d changed), %d held%s",
+                    st["done"], st["total"], st["stored"] - st["reasked"], st["reasked"],
+                    st["reask_changed"], st["held"],
                     "" if not st.get("reason") else " — stopped (%s)" % st["reason"])
         return {"ok": True, "asked": st["done"], "stored": st["stored"], "held": st["held"],
                 "settled": st["stored"], "reason": st.get("reason")}
@@ -13682,12 +13708,15 @@ def _ask_write_page(store, mpan: str, page: list, sel: dict, nodes: dict, kwh: d
     wait, wait_before = wait_pair
     bills, bills_before = bills_pair
     splits, splits_before = splits_pair
+    reasks = _reask_ask(store)
+    reasks_before = _snapshot(reasks)
     for slot in page:
         kind = sel[slot]
-        rec = splits if kind == "split" else bills
+        split_kind = kind in ("split", "reask")
+        rec = reasks if kind == "reask" else splits if split_kind else bills
         k, node = nodes.get(slot, (None, None))
         row = parse_bill(node, k, kwh.get(slot))
-        if row is None or (kind == "split" and not row.get("breakdown")):
+        if row is None or (split_kind and not row.get("breakdown")):
             if not failed:
                 _bill_ask_unanswered(rec, slot)
             continue
@@ -13703,6 +13732,13 @@ def _ask_write_page(store, mpan: str, page: list, sel: dict, nodes: dict, kwh: d
             continue
         if bd:
             _bill_split_release(wait, slot)
+        if kind == "reask":
+            # counted apart in the pass's log line, with whether Octopus's split moved (20 Dec
+            # 2026, the user: a re-ask pass read as hundreds of bills cached)
+            first = store.get_measured_breakdown(slot) or {}
+            st["reasked"] = st.get("reasked", 0) + 1
+            if bd and abs(float(first.get("ev_kwh") or 0) - float(bd[2] or 0)) > 1e-6:
+                st["reask_changed"] = st.get("reask_changed", 0) + 1
         _store_bill(store, slot, mpan, row)
         st["stored"] += 1
         if kind == "imported":
@@ -13712,9 +13748,10 @@ def _ask_write_page(store, mpan: str, page: list, sel: dict, nodes: dict, kwh: d
                 settle_half_hour(store, slot)
             except Exception as e:
                 logger.warning("octopus asks: settle failed for %s: %s", slot, e)
-        if kind == "split":
-            # its cost-only bill was applied already, so the paced apply (unsettled blocks only)
-            # would not take the split: re-settle it here, as the drain's phase 2 did
+        if split_kind:
+            # its cost-only bill (or, re-asked, its first split) was applied already, so the paced
+            # apply (unsettled blocks only) would not take the split: re-settle it here, as the
+            # drain's phase 2 did
             try:
                 apply_measured_to_block(slot, cost_incl=row["cost_incl"],
                                         cost_excl=row["cost_excl"], label=row["label"])
@@ -13724,8 +13761,10 @@ def _ask_write_page(store, mpan: str, page: list, sel: dict, nodes: dict, kwh: d
     _save_changes(store, wait_before, wait, lambda: _bill_split_wait(store), _bill_split_wait_save)
     _save_changes(store, bills_before, bills, lambda: _bill_ask(store, mpan), _bill_ask_save)
     _save_changes(store, splits_before, splits, lambda: _split_ask(store), _split_ask_save)
+    _save_changes(store, reasks_before, reasks, lambda: _reask_ask(store), _reask_ask_save)
 
 
+_SPLIT_REASK_DAYS = 5         # an IOG-SMB split with the car, fetched younger, is asked once more then
 _ASK_PAGE_DAYS = 3            # local days of cost half-hours per page (one query a day)
 _ASK_PAGE_BREAKDOWN = 48      # IOG-SMB breakdown half-hours per page (runs under 12 a query)
 _ASK_HEADROOM = 0.25          # stop under this share of the allowance left (decided (c))
@@ -13789,6 +13828,20 @@ async def _ask_allowance_ok() -> bool:
     return not (rem is not None and lim and rem < _ASK_HEADROOM * lim)
 
 
+def _ask_schedule_text() -> str:
+    """The scheduling log line's count, by kind: "52 half-hour(s) to ask Octopus about (40 reask,
+    12 bill)" — a pass's size alone did not say what it asked (20 Dec 2026)."""
+    try:
+        sel = _ask_selection(_store) if _store is not None else {}
+    except Exception:
+        sel = {}
+    kinds: dict = {}
+    for k in sel.values():
+        kinds[k] = kinds.get(k, 0) + 1
+    by = ", ".join("%d %s" % (n, k) for k, n in sorted(kinds.items(), key=lambda kv: -kv[1]))
+    return "%d half-hour(s) to ask Octopus about%s" % (len(sel), " (%s)" % by if by else "")
+
+
 def _measured_history_backlog() -> int:
     """How many half-hours the one asker would ask Octopus about now (`_ask_selection`): its work
     signal, so it is scheduled only when there is something to ask (engine step 3c)."""
@@ -13849,8 +13902,7 @@ def _maybe_drain_measured_history():
                 _measured_history_drain_running = False
 
         _measured_history_drain_running = True
-        logger.info("octopus asks: scheduling — %d half-hour(s) to ask Octopus about",
-                    _measured_history_backlog())
+        logger.info("octopus asks: scheduling — %s", _ask_schedule_text())
         return loop.create_task(_task())
     except Exception as e:
         logger.warning("_maybe_drain_measured_history: schedule failed: %s", e)
