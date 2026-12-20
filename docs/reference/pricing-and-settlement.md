@@ -195,6 +195,8 @@ The bill wins over the prediction; where they disagree the detail panel notes it
   half-hour re-settled, and its new `fetched_at` ends it. History back to the IOG-SMB agreement is asked
   the same way. Unanswered, it is not asked again and the first split stands (its own record in
   `octopus_ask`, kind `reask`); an answer with no car where the car drew is held, as above.
+  The pass's log line counts re-asks apart from bills, with how many came back with a different car
+  share (`… N split(s) re-asked (M changed) …`), and the scheduling line counts the pass by kind.
 
 ## The Import bill's states (Data Management's heatmap)
 

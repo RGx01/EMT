@@ -13648,7 +13648,7 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
     pages = _ask_pages(sel)
     st.clear()
     st.update({"status": "running", "total": len(sel), "done": 0, "stored": 0, "held": 0,
-               "started": _dt_now_iso_safe(), "reason": None})
+               "reasked": 0, "reask_changed": 0, "started": _dt_now_iso_safe(), "reason": None})
     try:
         for page in pages[:max_batches]:          # pages, now (the drain's batches until step 3c)
             if not await _ask_allowance_ok():
@@ -13688,8 +13688,10 @@ async def run_measured_history_drain(max_batches: int = 5000) -> dict:
                                "again (none counted as unanswered)", failed)
                 break
             await asyncio.sleep(_MEASURED_HISTORY_DRAIN_PACE)
-        logger.info("octopus asks: %d of %d asked, %d bill(s) cached, %d held%s",
-                    st["done"], st["total"], st["stored"], st["held"],
+        logger.info("octopus asks: %d of %d asked, %d bill(s) cached, %d split(s) re-asked "
+                    "(%d changed), %d held%s",
+                    st["done"], st["total"], st["stored"] - st["reasked"], st["reasked"],
+                    st["reask_changed"], st["held"],
                     "" if not st.get("reason") else " — stopped (%s)" % st["reason"])
         return {"ok": True, "asked": st["done"], "stored": st["stored"], "held": st["held"],
                 "settled": st["stored"], "reason": st.get("reason")}
@@ -13730,6 +13732,13 @@ def _ask_write_page(store, mpan: str, page: list, sel: dict, nodes: dict, kwh: d
             continue
         if bd:
             _bill_split_release(wait, slot)
+        if kind == "reask":
+            # counted apart in the pass's log line, with whether Octopus's split moved (20 Dec
+            # 2026, the user: a re-ask pass read as hundreds of bills cached)
+            first = store.get_measured_breakdown(slot) or {}
+            st["reasked"] = st.get("reasked", 0) + 1
+            if bd and abs(float(first.get("ev_kwh") or 0) - float(bd[2] or 0)) > 1e-6:
+                st["reask_changed"] = st.get("reask_changed", 0) + 1
         _store_bill(store, slot, mpan, row)
         st["stored"] += 1
         if kind == "imported":
@@ -13819,6 +13828,20 @@ async def _ask_allowance_ok() -> bool:
     return not (rem is not None and lim and rem < _ASK_HEADROOM * lim)
 
 
+def _ask_schedule_text() -> str:
+    """The scheduling log line's count, by kind: "52 half-hour(s) to ask Octopus about (40 reask,
+    12 bill)" — a pass's size alone did not say what it asked (20 Dec 2026)."""
+    try:
+        sel = _ask_selection(_store) if _store is not None else {}
+    except Exception:
+        sel = {}
+    kinds: dict = {}
+    for k in sel.values():
+        kinds[k] = kinds.get(k, 0) + 1
+    by = ", ".join("%d %s" % (n, k) for k, n in sorted(kinds.items(), key=lambda kv: -kv[1]))
+    return "%d half-hour(s) to ask Octopus about%s" % (len(sel), " (%s)" % by if by else "")
+
+
 def _measured_history_backlog() -> int:
     """How many half-hours the one asker would ask Octopus about now (`_ask_selection`): its work
     signal, so it is scheduled only when there is something to ask (engine step 3c)."""
@@ -13879,8 +13902,7 @@ def _maybe_drain_measured_history():
                 _measured_history_drain_running = False
 
         _measured_history_drain_running = True
-        logger.info("octopus asks: scheduling — %d half-hour(s) to ask Octopus about",
-                    _measured_history_backlog())
+        logger.info("octopus asks: scheduling — %s", _ask_schedule_text())
         return loop.create_task(_task())
     except Exception as e:
         logger.warning("_maybe_drain_measured_history: schedule failed: %s", e)

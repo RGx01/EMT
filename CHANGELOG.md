@@ -13,6 +13,8 @@ internal name for everything before the first public release and never appears i
   re-fetched the day. EMT now asks Octopus once more about each night the car charged, 5 days after it,
   and takes the new split if it has changed. Earlier nights since your IOG-SMB agreement began, whose split
   EMT fetched within 5 days, are asked once after the update.
+- **The log counts the re-asks apart.** A pass of Octopus asks now says how many were re-asked splits, and
+  how many of them Octopus had changed, rather than counting them all as bills cached.
 
 ## [2026.12.13] — 2026-12-18
 
