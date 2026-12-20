@@ -161,5 +161,57 @@ class TheAnswer(_Base):
         applied.assert_not_called()
 
 
+class TheLog(_Base):
+    """The asker's log lines count re-asks apart (20 Dec 2026, the user: b2's first pass logged
+    every re-asked split as a bill cached, and the re-asks could not be told from bills).
+    All three fail on the parent: it had no re-ask count, no `_ask_schedule_text`."""
+
+    ROW = {"cost_incl": 0.2042, "cost_excl": 0.2042, "label": "OFF_PEAK", "kwh": 3.904,
+           "breakdown": (0.3915, 0.0523, 3.5125, 0.0523)}
+
+    def _drain(self, row):
+        async def _yes():
+            return True
+
+        async def _nodes(mpan, page):
+            return {s: ("breakdown", {}) for s in page}
+
+        async def _none():
+            return None
+
+        with mock.patch.object(engine, "_kraken_client", object()), \
+                mock.patch.object(engine, "_any_intelligent", lambda: True), \
+                mock.patch.object(engine, "_ask_selection", lambda st, now=None: {S: "reask"}), \
+                mock.patch.object(engine, "_ask_allowance_ok", _yes), \
+                mock.patch.object(engine, "_fetch_bill_nodes", _nodes), \
+                mock.patch.object(engine, "_apply_bills_paced", _none), \
+                mock.patch.object(engine, "_MEASURED_HISTORY_DRAIN_PACE", 0), \
+                mock.patch.object(engine, "parse_bill", lambda node, k, kwh: row), \
+                mock.patch.object(engine, "apply_measured_to_block"), \
+                self.assertLogs(engine.logger, level="INFO") as logs:
+            import asyncio
+            asyncio.run(engine.run_measured_history_drain())
+        return [m for m in logs.output if "octopus asks:" in m]
+
+    def test_a_changed_re_ask_is_counted_apart_from_bills(self):
+        self._blk(S)
+        self._split(S)
+        line = self._drain(self.ROW)[-1]
+        self.assertIn("1 of 1 asked, 0 bill(s) cached, 1 split(s) re-asked (1 changed), 0 held",
+                      line)
+
+    def test_an_unchanged_re_ask_is_not_counted_as_changed(self):
+        self._blk(S)
+        self._split(S, ev=3.5125, home=0.3915)
+        line = self._drain(self.ROW)[-1]
+        self.assertIn("1 split(s) re-asked (0 changed)", line)
+
+    def test_the_scheduling_line_names_the_kinds(self):
+        sel = {S: "reask", "2026-12-17T02:00:00": "reask", "2026-12-18T01:00:00": "bill"}
+        with mock.patch.object(engine, "_ask_selection", lambda st, now=None: sel):
+            self.assertEqual(engine._ask_schedule_text(),
+                             "3 half-hour(s) to ask Octopus about (2 reask, 1 bill)")
+
+
 if __name__ == "__main__":
     unittest.main()
