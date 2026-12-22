@@ -453,12 +453,6 @@
     "iosUri",
     "supportType"
   ],
-  "ThirdPartyTariffIntervalType": [
-    "daysOfWeek",
-    "endTime",
-    "startTime",
-    "tariffType"
-  ],
   "TimeOfUseBandUsageType": [
     "band",
     "qualities",

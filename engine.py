@@ -2274,6 +2274,25 @@ def select_closing_read(reads: list, boundary_dt: datetime) -> dict | None:
     return pre[-1] if pre else None
 
 
+def _device_boundary_read(reads: list, boundary_dt: datetime) -> dict | None:
+    """A device channel's register AT the boundary: the read there, else a straight line between
+    the last read before it and the first after. One value for both sides — the half-hour that
+    closes ends on it and the next opens from it.
+
+    None when there is nothing to draw the line between (a read missing on either side), or when
+    the register fell across the boundary (a session sensor reset): the caller then keeps the
+    reads as they are."""
+    boundary_iso = boundary_dt.isoformat()
+    pre  = [r for r in reads if r["ts"] <  boundary_iso]
+    post = [r for r in reads if r["ts"] >= boundary_iso]
+    if not pre or not post or post[0]["value"] < pre[-1]["value"]:
+        return None
+    if post[0]["ts"] == boundary_iso:
+        return post[0]
+    read = interpolate_value(pre[-1], post[0], boundary_dt)
+    return {"ts": boundary_iso, "value": read["value"]}
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Gap block builder
 # ─────────────────────────────────────────────────────────────────────────────
@@ -4877,6 +4896,9 @@ def finalise_block(ha: HAClient, block_data: dict | None = None, interpolated: b
     except Exception:
         _api_mode = False
 
+    # Each device channel's register at the block's end, which the next block opens from (below).
+    device_closers: dict = {}
+
     # ── PASS 1 — compute all meters with boundary interpolation ───────────
     for meter_name, meter_data in cb.get("meters", {}).items():
         meter_meta  = meter_data.get("meta", {})
@@ -5008,6 +5030,14 @@ def finalise_block(ha: HAClient, block_data: dict | None = None, interpolated: b
             else:
                 channel_for_compute          = dict(channel)
                 channel_for_compute["rates"] = valid_rates
+                # A device closes AT the boundary, not on the first read after it: the next block
+                # opens before that read, so the energy between the two was counted in both
+                # (21 Dec 2026).
+                closer = _device_boundary_read(reads, block_end_dt)
+                if closer is not None:
+                    device_closers[(meter_name, channel_name)] = closer
+                    channel_for_compute["reads"] = [
+                        r for r in reads if r["ts"] < block_end_dt.isoformat()] + [closer]
 
             result = compute_channel(channel_for_compute, parent_rates, is_sub_meter=is_sub,
                                      meter_id=meter_name, channel_id=channel_name)
@@ -5128,8 +5158,13 @@ def finalise_block(ha: HAClient, block_data: dict | None = None, interpolated: b
                 pruned_rates = [rates[-1]]
 
             # Carry last pre-boundary read as opener seed for next block
+            # — a device's is the register it closed on, so the two half-hours meet.
             pre_boundary = [r for r in reads if r["ts"] < iso(block_end_dt)]
-            if pre_boundary:
+            closer = device_closers.get((meter_name, channel_name))
+            if closer is not None:
+                if pruned_reads[0]["ts"] != closer["ts"]:
+                    pruned_reads.insert(0, closer)
+            elif pre_boundary:
                 last_pre = pre_boundary[-1]
                 if not any(r["ts"] == last_pre["ts"] for r in pruned_reads):
                     pruned_reads.insert(0, last_pre)
