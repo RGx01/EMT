@@ -2017,6 +2017,9 @@ async function _barFetchFresh() {
     var ver = await _fetchDataVersion();
     var json = Object.assign({}, await EMTDayRows.get(ver), {data_version: ver});
     if (car !== EMT.carFigure()) return;   // the EV Split moved while it was fetched: its own fetch draws
+    // The HH view's rows are fetched apart from these: whoever notes a new token drops them too, or the next
+    // poll finds nothing new and the finished half-hour stays off the chart (22 Dec 2026, the user)
+    if (!ver || ver !== _lastDataVersion) barHHDataDate = null;
     _applyBarJson(json);
     barLastFetch = Date.now();
     // Read at the redraw, not before the fetch: the reader may have scrolled while it ran.
