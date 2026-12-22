@@ -5,7 +5,7 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
-## [Unreleased]
+## [2026.12.15] — 2026-12-22
 
 - **A device's half-hours no longer overlap.** While a car or battery was charging across a half-hour boundary,
   EMT could count up to a minute of its energy in both half-hours, so the device's total read slightly high and
