@@ -32,7 +32,7 @@ missing and where it stands; the done history, with every decision's story, is i
   nothing to build until one is issued.
 - **Credits for EDF, and the hours on the charts.** The bill card's credits (2026.12.7) are Octopus's alone: EDF's
   are very likely read the same way, but stay off (`suppliers.offers`) until one EDF account's answer has been seen
-  (`.build/probe_account_credits.py`). And Weekend Happy Hours and Saving Sessions, whose hours EMT now holds,
+  in a support file from a beta, which looks at them once a day. And Weekend Happy Hours and Saving Sessions, whose hours EMT now holds,
   could be marked on the day charts ([design](design/EMT-v5_account_credits_design.md) §7a, §9).
 - **Comparing eras.** Home eras mark the home's changes on the charts; usage, cost and carbon *per
   era*, compared like for like, is not built (history G.1). Designed as *Compare*: a span broken into its

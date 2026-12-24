@@ -11,6 +11,11 @@ internal name for everything before the first public release and never appears i
   its "now" line on without adding the half-hour that had just finished, most often when the page was in the
   background. It affected Solar yield, Devices and Rate brackets, and lasted until something else changed or you
   reloaded the page. The new bar now appears within a few minutes of the half-hour ending.
+- **EDF's free electricity credits, a first look (betas only).** EMT doesn't show EDF's credits, such as Power Perks
+  or Weekend Saver, on the bill yet, because we haven't seen how EDF lists them. With an EDF login, a beta now
+  reads them once a day and notes in the log and the support file what each is called and how many there are,
+  without amounts, dates or account details. If you're with EDF and have been paid one, a support file from the
+  beta would help. Nothing on your bill changes.
 
 ## [2026.12.15] — 2026-12-22
 

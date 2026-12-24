@@ -183,7 +183,9 @@ Home Assistant lower-cases it in an entity id. Site names —
 every billing period's, each home era's, the live config's and the Instance name — become `SITE-1` …
 only where the name stands whole (a column holding exactly it, the name quoted in JSON or the log, the
 backup folder's slug), so a site called "Home" leaves "Home Assistant" alone. The API key, an EDF password and a login's token
-are never in it: they live in their own files, which it does not read. A size estimate warns over 10 MB.
+are never in it: they live in their own files, which it does not read. On a beta with an EDF login, `support.json`'s
+`supplier_credits_look` says what EDF's credits are called and how many there are, with no amounts
+(`engine._maybe_look_at_credits`): EMT does not show them yet. A size estimate warns over 10 MB.
 
 ## Devices
 
