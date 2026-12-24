@@ -229,9 +229,19 @@ Two capabilities in `suppliers.py`, beside the others there:
   whatever its reason; only `WEEKEND_HAPPY_HOUR` is matched to an hour (§5), and the re-bill rule (§6:
   negative or reversed) reads no reason code. An EDF credit would read "Goodwill credit · 4 Feb · £5.00" with
   no EDF code written.
-- **Turning EDF on** is the switch, after one run of `.build/probe_account_credits.py` against an EDF account
-  (its `--host` for EDF's Kraken, added when that run is due) — from any EDF user willing, not asked of the
-  current tester.
+- **A beta looks** (24 Dec 2026, the user: the log and a support file, not commands to run). Once a day, with an
+  EDF login and a `-bN` version, EMT reads the credits and statements and puts what they are like in the log and
+  in `support.json` (`supplier_credits_look`): each title and reason code with how many there are, how EMT would take
+  them, and whether each names its statement. No amount, date, note, account number or email; no credit is
+  stored and nothing reaches the bill. A release asks nothing.
+- **Turning EDF on** is the switch, once one such answer from an account paid a rebate has been read.
+- **What EDF pays, by its own terms** (read 24 Dec 2026): the free hours' kWh × the unit rate, as a credit to the
+  account afterwards — so the half-hours keep their price, as with Octopus (§3). *Power Perks*, which its EV tariffs
+  get, shows as "Power Perks Free Electricity", in the first week of the next month; *Weekend Saver*, which those
+  tariffs may not join, by the middle of it.
+- **The hours are not in EDF's Kraken.** Weekend Saver's booked hours and the one-off events are on two undocumented
+  screens of EDF's own app; Power Perks is announced by text message alone. So EDF's credits would come without
+  their hours at first.
 
 ## 8. Not done, and why
 

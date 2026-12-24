@@ -259,3 +259,50 @@ def card_rows(credits, events, points, local_from: str, local_to: str, utc_from:
                                                            if worth is not None else ""),
                      "value": ""})
     return rows
+
+
+# ── A supplier whose credits EMT does not show yet (the design §7a, 24 Dec 2026) ──
+_EMAIL = re.compile(r"\S+@\S+")
+_ANY_ACCOUNT = re.compile(r"\bA-[0-9A-Z]{6,}\b", re.I)
+_LONG_NUMBER = re.compile(r"\d(?:[ -]?\d){4,}")        # five digits or more: a year is left
+
+
+def masked(text) -> str:
+    """The supplier's free text with no email, account number or long number (an MPAN, a phone) in it."""
+    text = _ANY_ACCOUNT.sub("A-…", _EMAIL.sub("<email>", str(text or "")))
+    return " ".join(_LONG_NUMBER.sub("<number>", text).split())
+
+
+def look_lines(credits, statements, seen) -> list:
+    """What has to be known of a supplier's credits before EMT shows them, as lines for the log and a support
+    file: what they are called, how its corrections look, and whether each names its statement. Counts alone:
+    no amount, date or note. `credits` or `statements` None: not read. `seen`: [(type, id)], every transaction."""
+    n = lambda xs: sum(bool(x) for x in xs)                                          # noqa: E731
+    out = []
+    if credits is not None:
+        kinds = {}
+        for k, _ in seen or []:
+            kinds[k or "?"] = kinds.get(k or "?", 0) + 1
+        out.append("transactions %d (%d distinct): %s" % (
+            len(seen or []), len({i for _, i in seen or []}),
+            ", ".join("%s %d" % kv for kv in sorted(kinds.items())) or "none"))
+        out.append("credits %d (%d distinct)" % (len(credits), len({c["id"] for c in credits})))
+        ids = {str(s["id"]) for s in statements or []}
+        groups = {}
+        for c in credits:
+            groups.setdefault((masked(c.get("title")) or "no title", masked(c.get("reason_code")) or "none"),
+                              []).append(c)
+        for (title, reason), cs in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+            out.append("%d x '%s', reason %s: counted %d, corrections %d, negative %d, zero %d, no amount %d, "
+                       "reversed %d, with VAT %d, with a note %d, naming a statement %d (held: %s)" % (
+                           len(cs), title, reason, n(counted(c) for c in cs), n(correction(c) for c in cs),
+                           n((c.get("gross_p") or 0) < 0 for c in cs), n(c.get("gross_p") == 0 for c in cs),
+                           n(c.get("gross_p") is None for c in cs), n(c.get("is_reversed") for c in cs),
+                           n(c.get("tax_p") for c in cs), n(c.get("note") for c in cs),
+                           n(c.get("billing_document_id") for c in cs),
+                           "not read" if statements is None
+                           else n(str(c.get("billing_document_id")) in ids for c in cs)))
+    if statements is not None:
+        out.append("statements %d, saying which days they charge for %d" % (
+            len(statements), n(s.get("charged_from") and s.get("charged_to") for s in statements)))
+    return out

@@ -471,7 +471,10 @@ class TheDailyFetch(unittest.TestCase):
         self.assertEqual(len(self.asked), n)                              # once
 
     def test_edf_is_asked_nothing(self):
+        """On a release. A beta looks, without storing: test_edf_credits_look.py."""
         self.client.base_url = suppliers.EDF_HOST
+        p = mock.patch.object(engine, "_read_config_version", lambda: "2026.12.16")
+        p.start(); self.addCleanup(p.stop)
         self.assertEqual(asyncio.run(engine._maybe_fetch_credits(now=T0)), {})
         self.assertEqual(self.asked, [])
 

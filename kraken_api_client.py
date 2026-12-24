@@ -1552,10 +1552,11 @@ class KrakenAPIClient:
         "}")
 
     async def get_account_credits(self, from_date: str, account_number: Optional[str] = None,
-                                  *, max_pages: int = 20) -> list:
+                                  *, max_pages: int = 20, seen: Optional[list] = None) -> list:
         """The account's Credit transactions posted on or after `from_date` (YYYY-MM-DD) — the filter
         takes charge categories, not "credit", so every transaction is read and the credits kept.
-        [{id, posted_date, created_at, title, note, reason_code, is_reversed, net_p, tax_p, gross_p}]."""
+        [{id, posted_date, created_at, title, note, reason_code, is_reversed, net_p, tax_p, gross_p}].
+        `seen`, a list, gains (type, id) of every transaction read, the credits among them."""
         acct = account_number or self.account_number
         if not acct:
             raise ValueError("account_number required for get_account_credits")
@@ -1571,6 +1572,8 @@ class KrakenAPIClient:
             t = ((data.get("account") or {}).get("transactions")) or {}
             for e in t.get("edges") or []:
                 n = (e or {}).get("node") or {}
+                if seen is not None and n:
+                    seen.append((n.get("__typename"), n.get("id")))
                 if n.get("__typename") != "Credit" or not n.get("id") or not n.get("postedDate"):
                     continue
                 out.append({"id": str(n["id"]), "posted_date": n["postedDate"], "created_at": n.get("createdAt"),
