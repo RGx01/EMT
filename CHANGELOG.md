@@ -16,6 +16,10 @@ internal name for everything before the first public release and never appears i
   shown under the statement it was on, with their total and the bill after credits. The Total Bill and the price of
   each half-hour don't change. EDF doesn't say which hours a free electricity credit was for, so it shows by the
   date it was given. If one doesn't match your EDF statement, please let us know.
+- **A bump charge no longer uses up the 6-hour cap once it's billed.** On IOG-SMB, EMT left a bump out of the 6 hours,
+  then counted it when Octopus billed it at the off-peak rate. The Smart Charging card and the Overview could then
+  say you were over the cap, and smart charging later that day showed at the peak rate until its own bill arrived.
+  A bump now stays out of the count however it's billed. What it cost still follows Octopus's bill.
 
 ## [2026.12.15] — 2026-12-22
 

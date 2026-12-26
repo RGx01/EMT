@@ -141,8 +141,10 @@ The bill wins over the prediction; where they disagree the detail panel notes it
   charger itself reports: Ohme's charge-mode select reading Max charge while the charger charges, which
   the capture records as a `boost` row in `dispatch_history` (`_ohme_boost_slot`; settle prices that
   half-hour's EV leg at peak by the same row); a charge whose EV bucket
-  Octopus billed at peak; with no EV bucket billed, a lifecycle-peak charge outside the guaranteed
-  window. A charge past the 6 hours not yet billed still counts. A charge left out adds no time but still
+  Octopus billed at peak; a lifecycle-peak charge outside the guaranteed window, which is a bump — also when
+  Octopus bills it off-peak, as it has since IOG-SMB: the bill sets its cost, not what it used of the cap, and
+  Octopus planned a full 6 hours after one (26 Dec 2026). Billed off-peak with a plan or a start, it is a smart
+  charge and counts. A charge past the 6 hours not yet billed still counts. A charge left out adds no time but still
   sets the charge power (it is passed with `counted` False): taken from what was left, a trickle after a
   bump was the fullest half-hour and counted 30 minutes (29 Nov 2026).
 - On a capped half-hour with EV, the cap's four rates price the legs (EV off-peak within the allowance,
