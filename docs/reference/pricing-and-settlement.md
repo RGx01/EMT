@@ -31,7 +31,7 @@ EDF's settled data uses Octopus's older band labels (`OFF_PEAK`, `STANDARD_RATE`
 reads. EDF's GoElectric (`…GOELEC…`) is its Intelligent tariff and goes through the same rules as
 Octopus's IOG before the cap: `engine._is_intelligent_code` matches `IOG`, `INTELLI` or `GOELEC`, so a
 dispatch re-bands a half-hour and EDF's own cost is asked for and settles it. It is not IOG-SMB, so no
-6-hour cap. How EDF bills a daytime dispatch is still to be confirmed on the tester's account.
+6-hour cap. EDF's costs price a planned daytime dispatch off-peak (seen on one account, Dec 2026).
 
 EDF does not publish every product: its export (`EDF_EXPORT_SEG_12M_V2`) answers 404 on the products
 API. A 404 on a rate fetch (`kraken_rates.rate_not_published`) reads the rate the account states for that
@@ -299,8 +299,8 @@ Fetched once a day (`engine._maybe_fetch_credits`, after the agreements' daily c
 `account.transactions` (from a month before the latest held; the first fetch from the first agreement), the
 statements from `account.bills` (`STATEMENT`s only; from a month before the first credit held, then from a month
 before the latest issued), the events from Octopus's app backend (`kraken_api_client.BACKEND_GRAPHQL_URL`, the Kraken token sent
-bare). Each is asked only where the supplier offers it (`suppliers.offers`: Octopus both, EDF neither until an
-EDF account's answer is seen). An update that asks for more (`_CREDITS_ASK`) asks at once and in full, not a day later. A
+bare). Each is asked only where the supplier offers it (`suppliers.offers`: Octopus both; EDF its credits and
+statements alone, so its free electricity credits come without their hours). An update that asks for more (`_CREDITS_ASK`) asks at once and in full, not a day later. A
 failure keeps what is held and warns once until it answers again. A support
 file drops a credit's `note`.
 

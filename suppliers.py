@@ -24,13 +24,13 @@ EDF_HOST = "https://api.edfgb-kraken.energy"
 # What a supplier is asked beyond the meter (the account credits design §7a, 10 Dec 2026):
 #   account_credits — the account's credits (Kraken's own `account.transactions`), on the bill;
 #   octoplus_events — the events joined and the Octopoints held (Octopus's app backend).
-# EDF has neither until an EDF account's answer has been seen: its credits are very likely Kraken's
-# too, but what its re-bill entries look like is not known, and a wrong guess puts money on the bill.
+# EDF's credits read as Octopus's do (one account's answer, 26 Dec 2026): each a positive amount naming its
+# statement. Its re-bill entries are not seen yet; the events are Octopus's alone.
 SUPPLIERS = {
     "octopus": {"label": "Octopus Energy", "host": OCTOPUS_HOST, "auth": "key",
                 "account_credits": True, "octoplus_events": True},
     "edf":     {"label": "EDF",            "host": EDF_HOST,     "auth": "login",
-                "account_credits": False, "octoplus_events": False},
+                "account_credits": True, "octoplus_events": False},
 }
 
 API_CAPABLE = frozenset(SUPPLIERS)

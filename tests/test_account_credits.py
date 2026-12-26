@@ -470,13 +470,12 @@ class TheDailyFetch(unittest.TestCase):
         asyncio.run(engine._maybe_fetch_credits(now=T0 + 7200))
         self.assertEqual(len(self.asked), n)                              # once
 
-    def test_edf_is_asked_nothing(self):
-        """On a release. A beta looks, without storing: test_edf_credits_look.py."""
+    def test_edf_is_asked_its_credits_and_not_octopuss_events(self):
         self.client.base_url = suppliers.EDF_HOST
-        p = mock.patch.object(engine, "_read_config_version", lambda: "2026.12.16")
-        p.start(); self.addCleanup(p.stop)
-        self.assertEqual(asyncio.run(engine._maybe_fetch_credits(now=T0)), {})
-        self.assertEqual(self.asked, [])
+        self.assertEqual(asyncio.run(engine._maybe_fetch_credits(now=T0)), {"credits": 1, "events": 0})
+        self.assertEqual([a[0] for a in self.asked], ["credits", "statements"])
+        self.assertEqual(len(self.st.get_account_statements()), 1)
+        self.assertIsNone(self.st.get_meta(engine._POINTS_KEY))
 
     def test_a_failure_keeps_what_is_held_and_warns_once(self):
         asyncio.run(engine._maybe_fetch_credits(now=T0))
@@ -533,10 +532,10 @@ class TheSupportFile(unittest.TestCase):
 
 class TheSuppliers(unittest.TestCase):
 
-    def test_octopus_on_edf_off(self):
+    def test_credits_for_both_events_for_octopus(self):
         self.assertTrue(suppliers.offers("octopus", "account_credits"))
         self.assertTrue(suppliers.offers("octopus", "octoplus_events"))
-        self.assertFalse(suppliers.offers("edf", "account_credits"))
+        self.assertTrue(suppliers.offers("edf", "account_credits"))
         self.assertFalse(suppliers.offers("edf", "octoplus_events"))
         self.assertFalse(suppliers.offers(None, "account_credits"))
 

@@ -6178,8 +6178,6 @@ def _support_summary(store) -> dict:
                  ("whole_house_sensor_evidence", lambda: store.get_meta("whole_house_sensor_evidence")),   # BL-108
                  ("battery_sensor_flagged", lambda: store.get_meta("battery_sensor_flagged")),
                  ("battery_sensor_confirmed", lambda: store.get_meta("battery_sensor_confirmed")),
-                 # what a supplier's credits look like, where EMT does not show them yet (a beta, EDF)
-                 ("supplier_credits_look", lambda: store.get_meta(_eng._CREDITS_LOOK_KEY)),
                  ("missing", lambda: _missing_half_hours(store, _config_timezone())),
                  ("host", lambda: __import__("support_file").host_info(
                      DATA_DIR or _eng.DATA_DIR, _supervisor_info())),

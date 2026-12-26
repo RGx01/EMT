@@ -10357,45 +10357,6 @@ def _credits_from_date(today=None, full: bool = False) -> str:
     return (today - timedelta(days=_CREDITS_FIRST_DAYS)).isoformat()
 
 
-# A supplier whose credits EMT does not show yet (EDF): on a beta, looked at once a day, and what they are like
-# — titles, reason codes, counts — put in the log and kept for a support file (the design §7a, 24 Dec 2026).
-# No credit is stored and nothing reaches the bill.
-_CREDITS_LOOK_KEY = "supplier_credits_look"
-
-
-async def _maybe_look_at_credits(sup, acct, now: float) -> bool:
-    """The look. Whether the supplier was asked."""
-    import suppliers as _sup
-    import account_credits as _ac
-    if sup not in _sup.API_CAPABLE or _sup.offers(sup, "account_credits") or not acct \
-            or "-b" not in _read_config_version():
-        return False
-    held = _store.get_meta(_CREDITS_LOOK_KEY)
-    held = held if isinstance(held, dict) else {}
-    try:
-        if held.get("supplier") == sup and now - float(held.get("asked") or 0) < _CREDITS_EVERY_S:
-            return False
-    except (TypeError, ValueError):
-        pass
-    look = {"supplier": sup, "asked": now, "at": datetime.utcnow().replace(microsecond=0).isoformat(),
-            "lines": (held.get("lines") or []) if held.get("supplier") == sup else [], "not_read": []}
-    _store.set_meta(_CREDITS_LOOK_KEY, look)            # asked once a day, answered or not
-    frm, seen, got, not_read = _credits_from_date(full=True), [], {}, []
-    for kind, ask in (("credits", lambda: _kraken_client.get_account_credits(frm, acct, seen=seen)),
-                      ("statements", lambda: _kraken_client.get_statements(frm, acct))):
-        try:
-            got[kind] = await ask()
-        except Exception as e:
-            not_read.append("%s not read: %s: %s" % (kind, type(e).__name__, _ac.masked(e)[:200]))
-    # with the credits unread, an earlier day's answer stays: it is what the support file is for
-    lines = (look["lines"] if look["lines"] and "credits" not in got
-             else _ac.look_lines(got.get("credits"), got.get("statements"), seen))
-    for line in (lines if lines != look["lines"] else []) + (not_read if not_read != held.get("not_read") else []):
-        logger.info("supplier credits (%s, not on the bill): %s", sup, line)
-    _store.set_meta(_CREDITS_LOOK_KEY, dict(look, lines=lines, not_read=not_read))
-    return True
-
-
 async def _maybe_fetch_credits(now: float = None) -> dict:
     """The daily fetch. {credits, events} written, or {} where nothing was asked."""
     import suppliers as _sup
@@ -10404,11 +10365,9 @@ async def _maybe_fetch_credits(now: float = None) -> dict:
     sup = _api_supplier()
     want_c, want_e = _sup.offers(sup, "account_credits"), _sup.offers(sup, "octoplus_events")
     acct = _kraken_account_number or get_db_account()
-    now = time.time() if now is None else now
-    if not want_c:
-        await _maybe_look_at_credits(sup, acct, now)
     if not (want_c or want_e) or not acct:
         return {}
+    now = time.time() if now is None else now
     try:
         last = float(_store.get_meta(_CREDITS_FETCHED_KEY) or 0)
     except (TypeError, ValueError):
