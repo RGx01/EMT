@@ -11,11 +11,11 @@ internal name for everything before the first public release and never appears i
   its "now" line on without adding the half-hour that had just finished, most often when the page was in the
   background. It affected Solar yield, Devices and Rate brackets, and lasted until something else changed or you
   reloaded the page. The new bar now appears within a few minutes of the half-hour ending.
-- **EDF's free electricity credits, a first look (betas only).** EMT doesn't show EDF's credits, such as Power Perks
-  or Weekend Saver, on the bill yet, because we haven't seen how EDF lists them. With an EDF login, a beta now
-  reads them once a day and notes in the log and the support file what each is called and how many there are,
-  without amounts, dates or account details. If you're with EDF and have been paid one, a support file from the
-  beta would help. Nothing on your bill changes.
+- **EDF's credits on the bill.** With an EDF login, the Billing tab's Bill Summary now lists the credits EDF has given
+  you, as it does for Octopus: Power Perks free electricity, the smart charging saving, a referral reward. Each is
+  shown under the statement it was on, with their total and the bill after credits. The Total Bill and the price of
+  each half-hour don't change. EDF doesn't say which hours a free electricity credit was for, so it shows by the
+  date it was given. If one doesn't match your EDF statement, please let us know.
 
 ## [2026.12.15] — 2026-12-22
 

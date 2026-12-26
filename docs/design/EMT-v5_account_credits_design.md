@@ -104,8 +104,8 @@ credit on a short statement between the two that there is no PDF for.
   when the user turns them into a credit, which then appears as a credit.
 - **Credits are any Kraken supplier's; the events are Octopus's** (the user, 10 Dec 2026: "do we need to
   consider EDF who may do similar things?"). `account.transactions` is Kraken's own, so the fetch and the
-  section are written for any supplier, behind a switch per supplier (§7a): **on for Octopus, off for EDF**
-  until an EDF account's answer has been seen. The joined events are Octopus's app backend, with no EDF
+  section are written for any supplier, behind a switch per supplier (§7a): **on for Octopus, and for EDF**
+  since an EDF account's answer was seen (26 Dec 2026). The joined events are Octopus's app backend, with no EDF
   counterpart known: Octopus only.
 - **Not on the half-hours.** A Weekend Happy Hour's import is still priced and settled as Octopus billed it;
   the credit is a separate line. Marking the hours on the day charts is later (§9).
@@ -218,10 +218,10 @@ Two capabilities in `suppliers.py`, beside the others there:
 
 | Capability | Octopus | EDF |
 |---|---|---|
-| `account_credits` — the transactions fetch and the Bill Summary's credits | on | **off** until seen |
+| `account_credits` — the transactions fetch and the Bill Summary's credits | on | on, since 26 Dec 2026 |
 | `octoplus_events` — the backend's joined events and the points balance | on | off |
 
-- **Why EDF waits.** Its Kraken very likely answers `account.transactions` the same way — the transaction types
+- **Why EDF waited.** Its Kraken very likely answers `account.transactions` the same way — the transaction types
   and their fields are Kraken's — but it has not been seen: whether an EDF login (email and password) may
   read it, what its credits are titled and coded, and what its re-bill entries look like. A wrong guess at
   the last would put money on the bill that never came back.
@@ -229,19 +229,25 @@ Two capabilities in `suppliers.py`, beside the others there:
   whatever its reason; only `WEEKEND_HAPPY_HOUR` is matched to an hour (§5), and the re-bill rule (§6:
   negative or reversed) reads no reason code. An EDF credit would read "Goodwill credit · 4 Feb · £5.00" with
   no EDF code written.
-- **A beta looks** (24 Dec 2026, the user: the log and a support file, not commands to run). Once a day, with an
-  EDF login and a `-bN` version, EMT reads the credits and statements and puts what they are like in the log and
-  in `support.json` (`supplier_credits_look`): each title and reason code with how many there are, how EMT would take
-  them, and whether each names its statement. No amount, date, note, account number or email; no credit is
-  stored and nothing reaches the bill. A release asks nothing.
-- **Turning EDF on** is the switch, once one such answer from an account paid a rebate has been read.
+- **A beta looked** (2026.12.16-b3 alone; removed once it had answered. 24 Dec 2026, the user: the log and a support
+  file, not commands to run). Once a day, with an EDF login, it read the credits and statements and put what they were
+  like in the log and in `support.json`: each title and reason code with how many there were, how EMT would take
+  them, and whether each named its statement. No amount, date, note, account number or email; no credit was
+  stored and nothing reached the bill.
+- **What it found** (an EDF tester's support file, 26 Dec 2026): `SMART_CHARGING_SAVING`, `POWER_PERKS_FREE_ELECTRICITY` and `REFERRED_ACCOUNT_REFERRAL_REWARD` credits, each positive,
+  not reversed, without VAT, and naming a statement held; no statement says which days it charges for, as most of
+  Octopus's do not (§2b).
+  So the rules here hold as they are, and the switch is on. The smart charging saving is taken to be EDF's monthly
+  reward for staying on smart charging, not a refund: EDF's half-hourly costs already price a planned daytime dispatch
+  off-peak. **Not seen:** an EDF correction. A negative or reversed one is listed and not counted; a positive one
+  under a code of EDF's own would be counted, so the first is to be checked.
 - **What EDF pays, by its own terms** (read 24 Dec 2026): the free hours' kWh × the unit rate, as a credit to the
   account afterwards — so the half-hours keep their price, as with Octopus (§3). *Power Perks*, which its EV tariffs
   get, shows as "Power Perks Free Electricity", in the first week of the next month; *Weekend Saver*, which those
   tariffs may not join, by the middle of it.
 - **The hours are not in EDF's Kraken.** Weekend Saver's booked hours and the one-off events are on two undocumented
   screens of EDF's own app; Power Perks is announced by text message alone. So EDF's credits would come without
-  their hours at first.
+  their hours.
 
 ## 8. Not done, and why
 
@@ -278,7 +284,7 @@ page nor a support file.
 
 ## 12. Open
 
-- **EDF's credits**: switched on once an EDF account's answer is seen (§7a).
+- **EDF's corrections**: none seen yet (§7a).
 
 - **Where in the Bill Summary**: under its total as sketched, or a card of its own beside it — decided on a
   first build with the user's data.

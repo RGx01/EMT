@@ -30,10 +30,9 @@ missing and where it stands; the done history, with every decision's story, is i
   `auth.oegb-kraken.energy`) offering the device-code grant, which would let EMT sign in without the
   password — but it is not self-serve: the supplier issues the `client_id`. A request to EDF is drafted;
   nothing to build until one is issued.
-- **Credits for EDF, and the hours on the charts.** The bill card's credits (2026.12.7) are Octopus's alone: EDF's
-  are very likely read the same way, but stay off (`suppliers.offers`) until one EDF account's answer has been seen
-  in a support file from a beta, which looks at them once a day. And Weekend Happy Hours and Saving Sessions, whose hours EMT now holds,
-  could be marked on the day charts ([design](design/EMT-v5_account_credits_design.md) §7a, §9).
+- **The hours of a credit.** Weekend Happy Hours and Saving Sessions, whose hours EMT holds, could be marked on the
+  day charts ([design](design/EMT-v5_account_credits_design.md) §9). EDF's credits (on since 26 Dec 2026, §7a) come
+  without their hours; and no EDF correction has been seen yet, so how EDF writes one is to be checked when it is.
 - **Comparing eras.** Home eras mark the home's changes on the charts; usage, cost and carbon *per
   era*, compared like for like, is not built (history G.1). Designed as *Compare*: a span broken into its
   chapters, laid over January to December ([design](design/EMT-v5_compare_design.md)).
