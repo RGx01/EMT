@@ -654,9 +654,11 @@ def cap_excluded(slot_start: str, store=None) -> bool:
     - a bump or boost by its source (`_iog_slot_is_boost`) — which Octopus no longer sends: on the
       user's account every planned dispatch reads `smart-charge` and every completed one `unknown`;
     - the bill priced the EV's bucket at peak (`_bucket_bands`, Octopus's own rate);
-    - with no EV bucket billed, a bump by EMT's own rule: outside the guaranteed window, the
-      dispatch lifecycle's verdict is peak (`_lifecycle_band` — completed with no plan or start while
-      EMT was recording), as `predicted_band` prices it.
+    - a bump by EMT's own rule: outside the guaranteed window, the dispatch lifecycle's verdict is
+      peak (`_lifecycle_band` — completed with no plan or start while EMT was recording), as
+      `predicted_band` prices it. Billed off-peak too: Octopus bills a bump off-peak, and gave a full
+      6 hours of smart charging after one (26 Dec 2026). The bill sets its cost, not what it used of the
+      cap. A charge billed off-peak that had a plan or a start is a smart charge, and counts.
     A charge past the 6 hours not billed yet still counts, so the boundary stays where it is."""
     st = store if store is not None else _store
     if st is None:
@@ -666,7 +668,10 @@ def cap_excluded(slot_start: str, store=None) -> bool:
             return True
         bd = st.get_measured_breakdown(slot_start)
         if bd and bd.get("ev_kwh") is not None and float(bd["ev_kwh"]) > 1e-9:
-            return _bucket_bands(slot_start, bd).get("ev") == "peak"
+            if _bucket_bands(slot_start, bd).get("ev") == "peak":
+                return True
+            if any(r["kind"] in ("planned", "started") for r in st.get_dispatch_history_for_slot(slot_start)):
+                return False
         sched = _kraken_rate_schedules.get("import")
         if sched is None or sched.is_off_peak(slot_start) is True:
             return False
