@@ -66,7 +66,7 @@ class TheLine(unittest.TestCase):
     def _series(self, metric, aggs):
         src = ("var barMetric = %s, barPeriod = 'daily';\n"
                "function barIncStanding() { return false; } function barStandingVal() { return 0; }\n"
-               % json.dumps(metric) + _fn("barNetRaw") + _fn("barNetVal") + _fn("barNetSeries") +
+               % json.dumps(metric) + "function barCreditVal() { return 0; }\n" + _fn("barNetRaw") + _fn("barNetVal") + _fn("barNetSeries") +
                "\nconsole.log(JSON.stringify(barNetSeries(%s, false, true)));" % json.dumps(aggs))
         return _node(src)
 

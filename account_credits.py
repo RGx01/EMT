@@ -20,6 +20,8 @@ no store, no clock.
                               Rows of the card's own kinds, every figure formatted, so the page, the PDF and
                               the copy print them as they print the rest. With no statement held (none
                               fetched yet), the credits by the date they were posted, as first built;
+  * usage_credits(...)      — the counted credits as Usage Stats draws them: each on one local day, its own
+                              date kept inside the bill the card lists it on, and whether it is free electricity;
   * without_account_numbers — a referral credit's title names the other customer's account: never stored.
 """
 import re
@@ -33,6 +35,9 @@ _ACCOUNT = re.compile(r"\bA-[0-9A-F]{8}\b")
 # the events shown with their points, by type; a Weekend Happy Hour is shown by its credit
 EVENT_LABELS = {"TURN_DOWN": "Saving Sessions", "TURN_UP": "Power Ups"}
 _NOTE_MAX = 60
+# a credit for free electricity, by its reason code or title: Octopus's WEEKEND_HAPPY_HOUR and
+# FREE_ELECTRICITY_REWARD, EDF's POWER_PERKS_FREE_ELECTRICITY, and the schemes named but not seen yet
+_FREE = re.compile(r"free electric|free energy|happy hour|power perks|power up|weekend saver|sunday saver", re.I)
 
 
 def without_account_numbers(text):
@@ -169,6 +174,36 @@ def _credit_text(c, event, tz) -> str:
             note = (cut[:cut.rfind(" ")] if " " in cut else cut).rstrip() + "…"
         text += " — “%s”" % note
     return text
+
+
+def is_free_electricity(c: dict) -> bool:
+    return any(_FREE.search((t or "").replace("_", " ")) for t in (c.get("reason_code"), c.get("title")))
+
+
+def usage_credits(credits, statements, periods, tz=None, today: str = None) -> list:
+    """[{day, free, title, gbp}] for Usage Stats, oldest first: each counted credit on its posted date, moved to
+    the nearest day of the bill period card_rows lists it in where that date is outside it — so a bill's bars and
+    its card hold the same credits. Neither supplier says which day a credit's electricity was used (27 Dec 2026).
+    `periods`: the bill periods, [(first day, day after the last)], ISO; `today`: for a credit on no statement yet,
+    which the card lists in the period holding today."""
+    out = []
+    for c in _sort([c for c in credits or [] if counted(c)]):
+        day, at = c["posted_date"][:10], None
+        if statements:
+            st = statement_of(c, statements, tz)
+            if st:
+                at = charged_day(st)
+            elif not before_statements(c, statements, tz):
+                at = today
+        for frm, to in periods or []:
+            if at and frm <= at < to:
+                last = (datetime.fromisoformat(to) - timedelta(days=1)).date().isoformat()
+                day = min(max(day, frm), last)
+                break
+        out.append({"day": day, "free": is_free_electricity(c), "gbp": round(c["gross_p"] / 100.0, 2),
+                    "title": STATEMENT_TITLES.get(c.get("reason_code") or "")
+                    or without_account_numbers(c.get("title")) or "Credit"})
+    return out
 
 
 def _span(st) -> str:

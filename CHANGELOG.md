@@ -25,6 +25,13 @@ internal name for everything before the first public release and never appears i
   Home by EMT's own estimate. It now shows one line per rate there too, on earlier bills as well. In a billing
   period where you moved to or from IOG-SMB, only its half-hours are split. The totals and prices are the same, and
   the car still shows in the breakdown by meter, on the charts and in Usage Stats.
+- **Your credits in Usage Stats.** In Cost, a new **Inc. credits** box takes what your supplier has credited to you
+  off the net, as **Inc. standing charge** adds that. Choose **Free electricity** (Weekend Happy Hours, EDF's Power
+  Perks and the like) or **All credits**, which adds referrals, Octopoints and the rest. They're drawn below the axis
+  in their own colour, listed when you hover, and given a column in the table. Running total can include them too, or
+  show them on their own. Neither supplier says which day a credit was for, so each sits on its own date, or the
+  nearest day in the bill that lists it. No half-hour's price, device's cost or kWh changes, and the box is off until
+  you tick it. It's there only if you have credits, by the day or longer.
 
 ## [2026.12.15] — 2026-12-22
 

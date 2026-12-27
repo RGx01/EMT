@@ -309,6 +309,14 @@ oldest joined `WEEKEND_HAPPY_HOUR` event not yet paid with the same reward that 
 (`match_happy_hours`); no match, "hour not found", never a guess. Saving Sessions and Power Ups that took place
 in the period are listed with their Octopoints, not netted; the points held now beneath.
 
+**In Usage Stats** (27 Dec 2026) the counted credits are a category of their own, as the standing charge is: "Inc.
+credits", Free electricity or All, drawn below the axis and taken off the net in the bars, the table and Running total.
+`account_credits.usage_credits` gives each one a day — its posted date, moved to the nearest day of the bill period the
+card lists it in where it falls outside — so a bill's bars and its card hold the same credits. Free electricity is told
+by the reason code or title (`is_free_electricity`). They are not in a half-hour's cost, a device's or a day row's net:
+showing the free hours at 0p was considered and dropped the same day, as EDF's hours cannot be read reliably and the two
+suppliers are kept alike.
+
 Fetched once a day (`engine._maybe_fetch_credits`, after the agreements' daily check) into `account_credits`,
 `account_statements` and `octoplus_events`, the points into `store_meta` `octoplus_points`: the credits from
 `account.transactions` (from a month before the latest held; the first fetch from the first agreement), the
