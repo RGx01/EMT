@@ -92,3 +92,38 @@ def from_channel(imp):
         return None
     r = imp.get("rate_ev")
     return float(k), float(imp.get("cost_ev") or 0.0), (float(r) if r is not None else None)
+
+
+# ── which half-hours the supplier's statement splits ─────────────────────────
+
+def statement_split(agreements, first_split=None):
+    """A predicate on a half-hour's naive-UTC start: does the statement split its import into EV and
+    Home? (27 Dec 2026.) Only IOG-SMB's does. Every other Intelligent tariff, EDF's or Octopus's,
+    prints one line per rate, and the car's share EMT holds there is its own, from the dispatch.
+
+    `agreements`: the account's (BlockStore.get_tariff_agreements). A half-hour they cover is split
+    where the agreement is IOG-SMB. They are the CURRENT account's only, so after a change of supplier
+    the old one's IOG-SMB bills have none: `first_split`, the first half-hour outside them the supplier
+    sent a House/EV split for (BlockStore.first_split_outside), starts a split run that ends at the next
+    agreement held."""
+    held = agreement_windows(agreements)
+    end = min((vf for vf, _vt, _c in held if first_split and vf > first_split), default=None)
+
+    def split(start) -> bool:
+        s = str(start or "")[:19]
+        for vf, vt, code in held:
+            if vf <= s and (vt is None or s < vt):
+                return "IOG-SMB" in code
+        return bool(first_split) and first_split <= s and (end is None or s < end)
+    return split
+
+
+def agreement_windows(agreements):
+    """[(valid_from, valid_to | None, TARIFF CODE)] of the import agreements, naive UTC as stored,
+    without the zero-length ones a supplier leaves at a change."""
+    out = []
+    for a in agreements or []:
+        vf, vt = str(a.get("valid_from") or "")[:19], (str(a["valid_to"])[:19] if a.get("valid_to") else None)
+        if a.get("direction") == "import" and vf and vf != vt:
+            out.append((vf, vt, (a.get("tariff_code") or "").upper()))
+    return out

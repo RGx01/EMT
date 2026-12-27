@@ -456,20 +456,23 @@ def _records_from_rows(rows, segments):
 
 
 def calculate_billing_summary_for_period(blocks, period_start, period_end, store=None, *, tz_name,
-                                         statement_export=None):
+                                         statement_export=None, statement_split=None):
     return _summarise(_records_from_blocks(blocks), period_start, period_end, store,
-                      tz_name=tz_name, statement_export=statement_export)
+                      tz_name=tz_name, statement_export=statement_export,
+                      statement_split=statement_split)
 
 
 def summarise_bill_rows(rows, segments, period_start, period_end, store=None, *, tz_name,
-                        statement_export=None):
+                        statement_export=None, statement_split=None):
     """calculate_billing_summary_for_period over BlockStore.get_bill_rows (#48): the
     same summary, from flat rows instead of block dicts."""
     return _summarise(_records_from_rows(rows, segments), period_start, period_end, store,
-                      tz_name=tz_name, statement_export=statement_export)
+                      tz_name=tz_name, statement_export=statement_export,
+                      statement_split=statement_split)
 
 
-def _summarise(records, period_start, period_end, store=None, *, tz_name, statement_export=None):
+def _summarise(records, period_start, period_end, store=None, *, tz_name, statement_export=None,
+               statement_split=None):
     """The period's bill summary over records `(start_utc, timezone, meters)`, in start
     order. A meter is `(name, is_sub, site, device, standing_charge, channels)`; a
     channel is the tuple _channel_from_dict documents by building it, or None (skipped).
@@ -481,7 +484,11 @@ def _summarise(records, period_start, period_end, store=None, *, tz_name, statem
     `statement_export`, a predicate on a half-hour's UTC start (energy_charts.billing_context: the
     agreements on Agile Outgoing), takes the main meter's export there as the statement prices it:
     its kWh to 0.01, half to even, at the half-hour's rate (statement_kwh, 26 Nov 2026). The export's
-    raw totals (`main_export_raw`) stay the meter's."""
+    raw totals (`main_export_raw`) stay the meter's.
+
+    `statement_split`, a predicate on the same start (ev_split.statement_split), says whether the
+    supplier's statement splits that half-hour into EV and Home. One it doesn't goes to
+    `unsplit_by_rate` whole, at the half-hour's rate. None: every half-hour may be split."""
     meter_summary  = defaultdict(lambda: defaultdict(lambda: {"kwh": 0.0, "cost": 0.0, "read_start": None, "read_end": None}))
     meter_totals   = defaultdict(lambda: {"kwh": 0.0, "cost": 0.0, "read_start": None, "read_end": None})
     main_import_raw = defaultdict(lambda: {"kwh": 0.0, "cost": 0.0})
@@ -491,6 +498,7 @@ def _summarise(records, period_start, period_end, store=None, *, tz_name, statem
     # from each block's own exc/inc ratio (flat VAT → exact, even across a VAT change).
     ev_by_rate   = defaultdict(lambda: {"kwh": 0.0, "cost": 0.0, "cost_exc": 0.0})
     home_by_rate = defaultdict(lambda: {"kwh": 0.0, "cost": 0.0, "cost_exc": 0.0})
+    unsplit_by_rate = defaultdict(lambda: {"kwh": 0.0, "cost": 0.0, "cost_exc": 0.0})
     # Boundary (cap-transition) blocks carry a mixed band and a per-day blended
     # rate; collapse them into ONE transition row each rather than a row per blend.
     ev_transition   = {"kwh": 0.0, "cost": 0.0, "cost_exc": 0.0}
@@ -613,7 +621,12 @@ def _summarise(records, period_start, period_end, store=None, *, tz_name, statem
                     # a boundary block simply presents its constituent rate rows — the
                     # mixed-band "transition" special-case is retired for segment blocks.
                     # Legacy blocks (pre-backfill / no segments) keep the column path.
-                    if _segs:
+                    if statement_split is not None and not statement_split(start):
+                        _g = unsplit_by_rate[rate]
+                        _g["kwh"]      += kwh
+                        _g["cost"]     += cost
+                        _g["cost_exc"] += cost * _ratio
+                    elif _segs:
                         for _sk, _si, _sxr, _s_ev in _segs:
                             if _sk <= 1e-9:
                                 continue
@@ -716,7 +729,7 @@ def _summarise(records, period_start, period_end, store=None, *, tz_name, statem
         main_import_raw[rate]["cost"] = round(main_import_raw[rate]["cost"], 2)
     # BL-9: round the house/EV split — costs to 3dp so the per-rate breakdown shows
     # like the statement (e.g. £8.001), while the section Total stays 2dp.
-    for _grp in (ev_by_rate, home_by_rate):
+    for _grp in (ev_by_rate, home_by_rate, unsplit_by_rate):
         for _r in _grp:
             # B6: keep the UNROUNDED cost for the per-band RATE derivation in
             # _bill_split_rows. Rounding the cost to 3dp BEFORE the rate = Σcost ÷ Σkwh
@@ -811,6 +824,7 @@ def _summarise(records, period_start, period_end, store=None, *, tz_name, statem
         "main_import_raw":   dict(main_import_raw),
         "ev_by_rate":        dict(ev_by_rate),
         "home_by_rate":      dict(home_by_rate),
+        "unsplit_by_rate":   dict(unsplit_by_rate),
         "ev_transition":     ev_transition,
         "home_transition":   home_transition,
         "main_import_reads": main_import_reads,
