@@ -130,10 +130,7 @@
       its own axis — its last point is the table's Total. Not in month order. <strong>Inc. standing
       charge</strong> adds it to the cost.</li>
     <li><strong>Inc. credits</strong>, in Cost and by the day or longer, takes what your supplier credited to you off
-      the net: <strong>Free electricity</strong> alone, or <strong>All credits</strong>. Each sits on its own date, not
-      the day you used the electricity, which the credit doesn't say; or on the nearest day in the bill that lists it,
-      so a billing month here holds the same credits as its Bill Summary. Hover to see what they were. The price of
-      each half-hour and the cost of each device stay as charged. It shows only if you have credits.</li>
+      the net (<a href="{{ url_for('help_section', section='charts') }}#usage-credits">Credits</a>, below).</li>
     <li><strong>Tariffs</strong> lays your Octopus tariffs along the bars (import above, export below);
       hover one for its prices. <strong>Eras</strong> marks your home's changes
       (<a href="{{ url_for('help_section', section='charts') }}#eras-and-chapters">eras and chapters</a>).</li>
@@ -149,6 +146,44 @@
       the chart. On a phone a tap lights them, and the
       table doesn't scroll down to the row.</li>
   </ul>
+  <h3 id="usage-credits">Credits</h3>
+  <p>
+    Your supplier gives some money back as a credit on your account, not as a lower price: free electricity, a
+    referral, Octopoints you turned into money. <strong>Inc. credits</strong> takes them off the net, in
+    <strong>Cost</strong>, by the day or longer. It's off until you tick it, and there only if you have credits.
+  </p>
+  <ul>
+    <li><strong>Free electricity</strong> counts Weekend Happy Hours, free electricity sessions, EDF's Power Perks and
+      the like; <strong>All credits</strong> counts everything your supplier gave you. The choice shows only if you have
+      both kinds. EMT goes by the credit's name, so a new kind it doesn't know is under All credits alone.</li>
+    <li>They're drawn below the axis, listed when you hover the bar, and have a column of their own in the table.
+      <a href="{{ url_for('help_section', section='charts') }}#running-total">Running total</a> can take them off its net
+      too, or show them on their own.</li>
+    <li><strong>Their colour</strong> is teal until you change it: the ⚙︎ beside <strong>PDF</strong>, then
+      <a href="{{ url_for('help_section', section='charts') }}#h-bar-colours">Bar colours</a>, the
+      <strong>Credits</strong> row.</li>
+    <li>Corrections, such as a charge reversed, are left out, as on the Bill Summary. Flow, Tariffs, Compare and the HH
+      view don't include credits.</li>
+  </ul>
+  <p>
+    <strong>Why a credit isn't on the day you earned it.</strong> It's on the day your supplier credited you, which can be
+    days or weeks later. You used the free electricity on Sunday and were charged for it as usual; the money came back
+    afterwards. So Sunday's bar shows the full cost, and the credit is on a later day, sometimes in the next month.
+    A single day can even show more credit than cost.
+  </p>
+  <ul>
+    <li>The credit itself doesn't say which day it was for. EMT can often match a Weekend Happy Hour to its hour, and the
+      Bill Summary shows it, but not every credit, and none of EDF's. A guess could put money on the wrong day, so
+      every credit follows the same rule.</li>
+    <li>It keeps your bills right. Your supplier's statement has the full charge and the credit as separate lines, and so
+      does EMT: no half-hour's price and no device's cost changes.</li>
+    <li>Now and then a statement lists a credit dated outside the period it charges for. That credit moves to the nearest
+      day in the period, so a <strong>Billing</strong> month here holds the same credits as its Bill Summary.
+      <strong>Calendar</strong> months are cut on other days, so theirs can differ.</li>
+  </ul>
+  <p>
+    To see what free electricity has saved you, look at a month, a year or Running total, not at one day.
+  </p>
   <h3>Solar yield</h3>
   <p>
     With solar on the Site (Settings → Site → <strong>Solar</strong>), what your panels made: a bar a half-hour,
@@ -212,7 +247,7 @@
     <li>EMT meters the grid side only: what your solar or battery supplied is not shown, so export can be
       larger than the house's grid import.</li>
   </ul>
-  <h3>Running total</h3>
+  <h3 id="running-total">Running total</h3>
   <ul>
     <li>Your running totals side by side — <strong>Cost</strong>, <strong>Usage</strong> and, with carbon,
       <strong>Carbon</strong> — for Net, Import, Export, a device, the standing charges, or your credits. Net can include
@@ -418,8 +453,9 @@
     place, as on each device's Settings tab. Each row's <strong>Show on Billing charts</strong> switch says whether
     that meter's rate line is drawn on the Billing tab's day charts. Switched off, the line starts hidden: it stays in
     each chart's legend, struck through, and clicking its name there draws it. Usage Stats and the Heatmaps have no
-    rate lines, so nothing else changes. If your supplier has given you credits, <strong>Credits</strong> has a colour here too, for
-    Usage Stats, and no rate line. The choice is kept for every browser and goes into the eras &amp; colours
+    rate lines, so nothing else changes. If your supplier has given you credits, the last row is
+    <strong>Credits</strong>: their colour in Usage Stats, with no rate line, as a credit has no rate.
+    <strong>Default</strong> puts a row's own colour back. The choice is kept for every browser and goes into the eras &amp; colours
     file.
   </p>
 </div>
