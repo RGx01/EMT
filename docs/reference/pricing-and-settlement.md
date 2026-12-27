@@ -272,6 +272,19 @@ them away. The help page *How EMT counts* explains the difference to users (`#ke
 The Billing tab's picker labels take the same rounding by the day, and the Overview's This Bill, whose
 rows are the meter's, shows a **?** on Agile ([api.md](api.md)); Today and This Year are what was used.
 
+### EV and Home lines on the bill card
+
+The import section shows EV and Home at each rate only for the half-hours the supplier's statement does
+(`ev_split.statement_split`, 27 Dec 2026): those on an **IOG-SMB** agreement. The statement of every other
+Intelligent tariff, EDF's or Octopus's, has one line per rate, and the `ev` segments EMT holds there are its own,
+from the dispatches. `billing._summarise` puts those half-hours whole in `unsplit_by_rate`; with nothing split, the
+card prints its plain rate rows. In a period with both, the unsplit rows come first, with no label.
+
+`tariff_agreements` holds the current account's agreements only, so after a change of supplier the old one's
+IOG-SMB bills have none. There, the first half-hour outside every agreement with a supplier's House/EV split in
+`measured_cost` starts a split run, up to the next agreement held. The totals, the breakdown by meter, the charts
+and Usage Stats don't read this.
+
 ### Credits and Octoplus events on the bill card
 
 Under the Total Bill, the bill card lists the supplier's credits (`account_credits.card_rows`, added in

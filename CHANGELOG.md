@@ -20,6 +20,11 @@ internal name for everything before the first public release and never appears i
   then counted it when Octopus billed it at the off-peak rate. The Smart Charging card and the Overview could then
   say you were over the cap, and smart charging later that day showed at the peak rate until its own bill arrived.
   A bump now stays out of the count however it's billed. What it cost still follows Octopus's bill.
+- **The bill shows EV and Home lines only where your statement does.** That is IOG-SMB. On EDF's Intelligent tariff
+  and Octopus's older ones, the statement has one line per rate, but the Bill Summary split each rate into EV and
+  Home by EMT's own estimate. It now shows one line per rate there too, on earlier bills as well. In a billing
+  period where you moved to or from IOG-SMB, only its half-hours are split. The totals and prices are the same, and
+  the car still shows in the breakdown by meter, on the charts and in Usage Stats.
 
 ## [2026.12.15] — 2026-12-22
 

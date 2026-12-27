@@ -99,6 +99,7 @@ def summary_json(summary):
         "main_import_raw":   _by_rate(summary.get("main_import_raw")),
         "ev_by_rate":        _by_rate(summary.get("ev_by_rate")),
         "home_by_rate":      _by_rate(summary.get("home_by_rate")),
+        "unsplit_by_rate":   _by_rate(summary.get("unsplit_by_rate")),
         "ev_transition":     dict(summary.get("ev_transition") or {}),
         "home_transition":   dict(summary.get("home_transition") or {}),
         "main_import_reads": dict(summary.get("main_import_reads") or {}),

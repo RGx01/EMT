@@ -4527,6 +4527,18 @@ class BlockStore:
             "FROM tariff_agreements WHERE account = ? AND superseded_at IS NULL "
             "ORDER BY direction DESC, valid_from", (account,))]
 
+    def first_split_outside(self, windows):
+        """The first half-hour with the supplier's House/EV split that none of `windows` [(from,
+        to | None)] covers, or None: ev_split.statement_split's evidence of an earlier account's
+        IOG-SMB, whose agreements this account does not hold."""
+        sql, params = "", []
+        for vf, vt in windows:
+            sql += " AND NOT (slot_start >= ?" + (" AND slot_start < ?)" if vt else ")")
+            params += [vf, vt] if vt else [vf]
+        return self._conn.execute(
+            "SELECT MIN(slot_start) FROM measured_cost WHERE direction = 'CONSUMPTION' "
+            "AND ev_kwh IS NOT NULL" + sql, params).fetchone()[0]
+
     def own_labelled_outside(self, windows, account: str = "octopus",
                              meter_id: str = "electricity_main") -> dict:
         """Main-meter half-hours with kWh in a config period labelled with the account's supplier
