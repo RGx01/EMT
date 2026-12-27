@@ -31,7 +31,8 @@ internal name for everything before the first public release and never appears i
   in their own colour, listed when you hover, and given a column in the table. Running total can include them too, or
   show them on their own. Neither supplier says which day a credit was for, so each sits on its own date, or the
   nearest day in the bill that lists it. No half-hour's price, device's cost or kWh changes, and the box is off until
-  you tick it. It's there only if you have credits, by the day or longer.
+  you tick it. It's there only if you have credits, by the day or longer. Their colour can be changed with the
+  others, in the Charts page's **Bar colours**, and goes into the eras & colours file.
 
 ## [2026.12.15] — 2026-12-22
 
