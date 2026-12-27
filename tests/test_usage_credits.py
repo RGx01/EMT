@@ -119,7 +119,7 @@ class BesideTheRows(unittest.TestCase):
         after = self._stats()
         self.assertEqual(after["rows"], before["rows"])
         self.assertEqual(sum(1 for c in after["credits"] if c["free"]), 4)
-        self.assertEqual({k: v for k, v in after.items() if k != "credits"}, before)
+        self.assertEqual({k: v for k, v in after.items() if k not in ("credits", "credits_color")}, before)
 
 
 def _fn(name):

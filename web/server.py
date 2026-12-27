@@ -2592,6 +2592,7 @@ def _config_token(store) -> str:
             "FROM config_periods").fetchone()
         _mc = store._conn.execute(      # the EV's style (BL-97) and the settings in the same statement:
             "SELECT COUNT(*) AS n, (SELECT value FROM store_meta WHERE key = 'ev_style') AS ev, "
+            "(SELECT value FROM store_meta WHERE key = 'credits_style') AS cr, "
             "(SELECT value FROM store_meta WHERE key = 'settings') AS st, "   # the poll runs every minute
             # Each device's name: the kept rows carry the names they were drawn with, and a rename
             # on Settings moved nothing else here, so the charts kept the old name until some day's
@@ -2620,6 +2621,8 @@ def _config_token(store) -> str:
         # something else moved the token.
         if _mc["ev"] and _mc["ev"] != "null":       # set_meta(None) stores 'null': cleared
             _cfgf += "/ev%d" % _zlib.crc32(_mc["ev"].encode())
+        if _mc["cr"] and _mc["cr"] != "null":       # the credits' colour, kept as the EV's is
+            _cfgf += "/cr%d" % _zlib.crc32(_mc["cr"].encode())
         # Settings' custom export displacement intensity changes every export carbon figure; only
         # where chosen, so the grid-average install's token is as it was
         try:
@@ -10601,7 +10604,9 @@ def api_chart_styles():
     the engine restart a config save makes; the page's change poll sees it (`_config_token`).
     `shown` (3 Dec 2026): whether the meter's rate line starts drawn on the Billing day charts, or hidden
     — in the legend until clicked (`meter_channels.rate_hidden`, `ev_style.rate_hidden`). Only a boolean
-    counts; absent or anything else leaves it as it is, so a page from before it changes nothing."""
+    counts; absent or anything else leaves it as it is, so a page from before it changes nothing.
+    The supplier's credits (27 Dec 2026), where the account has any, are a row too, `credits`: a colour
+    alone (`line` false: no rate line), with `def`, the default it goes back to."""
     import energy_charts as _ec
     cfg = load_config()
     store = store_access.store()
@@ -10635,13 +10640,20 @@ def api_chart_styles():
             ev, saved = _ec.ev_dispatch_style(store), _ev_style_saved(store)
             out.append({"key": "ev_dispatch", "label": "EV", "bar": ev["bar"], "dashed": ev["dashed"],
                         "shown": not ev["hidden"], "chosen": "bar_color" in saved})
+        if _chart_style.credits_held(store):
+            own = _chart_style.credits_chosen(store)
+            out.append({"key": "credits", "label": "Credits", "bar": own or _chart_style.CREDITS_COLOR,
+                        "def": _chart_style.CREDITS_COLOR, "line": False, "chosen": bool(own)})
         return jsonify({"styles": out, "palette": _chart_style.PALETTE, "rate_mix": _chart_style.RATE_MIX})
     body = request.get_json(force=True, silent=True) or {}
-    rows, ev = [], None
+    rows, ev, credits = [], None, None
     for s in body.get("styles") or []:
         if not isinstance(s, dict):
             continue
         bar = _chart_style.clean_color(s.get("bar_color"))
+        if s.get("key") == "credits":
+            credits = (bar,)
+            continue
         line = _chart_style.clean_rate_line(s.get("rate_line"))
         shown = _chart_style.clean_rate_shown(s.get("shown"))
         if s.get("key") == "ev_dispatch" and ev_shown:
@@ -10659,6 +10671,8 @@ def api_chart_styles():
         n = _engine_write(lambda st: _chart_style.apply_styles(st, period, rows))
         if ev is not None:
             _engine_write(lambda st: st.set_meta("ev_style", ev or None))
+        if credits is not None:
+            _engine_write(lambda st: _chart_style.set_credits_color(st, credits[0]))
     except Exception as e:
         return _error_reply(e, {"ok": False})
     return jsonify({"ok": True, "written": n})
@@ -10720,7 +10734,7 @@ def api_customisations_import():
     try:
         store = store_access.store()
         cfg = load_config()
-        tgts = _cz.targets(cfg, _theme_ev_shown(store, cfg))
+        tgts = _cz.targets(cfg, _theme_ev_shown(store, cfg), _chart_style.credits_held(store))
         p = _cz.plan(parsed, tgts)
         out = dict(_cz.summary(parsed, p, len(_he.load(store))), ok=True, applied=False)
         if body.get("apply"):

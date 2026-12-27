@@ -1286,7 +1286,8 @@ document.addEventListener('keydown', function(e) {
 
 // ── Bar colours (BL-101 PR 4, home eras design §4) ────────────────────────────────────────────────
 // Every meter's chart style in one place, as each one's Settings tab has it: a palette swatch or any
-// colour, the default again, and the rate line solid or dashed. Saved together to /api/chart-styles,
+// colour, the default again, and the rate line solid or dashed. The credits' row (`line` false) is a colour
+// alone. Saved together to /api/chart-styles,
 // without the engine restart a config save makes; the charts follow at once.
 var _colours = [], _coloursPalette = [], _coloursMix = 0.3, _coloursEdit = {};
 function _colRate(bar) {                // chart_style.rate_line_color
@@ -1323,7 +1324,7 @@ function coloursRender() {
     var same = _colours.filter(function(o) { return o.key !== s.key && now[o.key].bar === n.bar; })
                        .map(function(o) { return _eraEsc(o.label); });
     return '<div class="col-row"><div class="col-head"><span class="col-prev" style="background:' + n.bar + ';">' +
-        '<i style="border-top-color:' + line + ';' + (n.dashed ? 'border-top-style:dashed;' : '') + '"></i></span>' +
+        (s.line === false ? '' : '<i style="border-top-color:' + line + ';' + (n.dashed ? 'border-top-style:dashed;' : '') + '"></i>') + '</span>' +
         _eraEsc(s.label) + '</div>' +
       '<div class="cs-row">' + _coloursPalette.map(function(c) {
           return '<button type="button" class="col-sw' + (c === n.bar ? ' on' : '') + '" style="background:' + c + ';" title="' + c +
@@ -1332,10 +1333,10 @@ function coloursRender() {
         '<input type="color" value="' + n.bar + '" title="Any colour" onchange="coloursSet(\'' + k + '\', \'bar\', this.value)">' +
         (n.chosen ? '<button type="button" class="btn btn-secondary btn-sm" onclick="coloursSet(\'' + k + '\', \'bar\', \'\')">Default</button>'
                   : '<span class="col-note">default</span>') + '</div>' +
-      '<div class="cs-row"><span class="col-note">Rate line</span>' + ['solid', 'dashed'].map(function(v) {
+      (s.line === false ? '' : '<div class="cs-row"><span class="col-note">Rate line</span>' + ['solid', 'dashed'].map(function(v) {
           return '<label><input type="radio" name="col-rl-' + k + '"' + ((v === 'dashed') === n.dashed ? ' checked' : '') +
             ' onchange="coloursSet(\'' + k + '\', \'dashed\', ' + (v === 'dashed') + ')"> ' + (v === 'solid' ? 'Solid' : 'Dashed') + '</label>';
-        }).join('') + _colShownSwitch(s, n) + '</div>' +
+        }).join('') + _colShownSwitch(s, n) + '</div>') +
       (same.length ? '<div class="col-note">Same colour as ' + same.join(', ') + ' — the charts will not tell them apart.</div>' : '') +
       '</div>';
   }).join('');
@@ -1826,7 +1827,7 @@ function barIncStanding() {
 // the net. In £ alone, by the day or longer: no half-hour's price, no device's cost and no kWh moves. The server
 // gives each credit its day (account_credits.usage_credits) beside the rows; one whose day has no row goes to the
 // nearest day with one in the same billing period, and one in a period with no rows is not drawn.
-var BAR_CREDIT_COL = '#14b8a6';
+var BAR_CREDIT_COL = '#14b8a6';           // the default; the server's `credits_color` (Bar colours) wins
 var barCredits = [], barCreditDays = {};
 function barCreditsByDay(rows, credits) {
   var out = {}, days = {};
@@ -2057,6 +2058,7 @@ function barFromSpiral() {
 function _applyBarJson(json) {
   barData        = json.rows || [];
   barCredits     = json.credits || [];
+  if (json.credits_color) BAR_CREDIT_COL = json.credits_color;
   barCreditDays  = barCreditsByDay(barData, barCredits);
   barCurrency    = json.currency || '£';
   barBillingDay  = json.billing_day || 1;

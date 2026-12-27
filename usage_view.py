@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import car_first as _car_first
+import chart_style as _chart_style
 import direct_import as _direct
 import ev_split as _evsplit
 
@@ -491,7 +492,7 @@ def page_meta(cfg) -> dict:
 def _credits_meta(store, periods, tz) -> dict:
     """`credits`: the supplier's credits by day (account_credits.usage_credits), all of them whatever the range
     asked for — absent where none are held. Beside the rows, not in them: a credit is no day's usage, and the
-    rows' totals are the bill's before credits. Never raises: no credits, the same charts."""
+    rows' totals are the bill's before credits. `credits_color`: what they are drawn in (Bar colours). Never raises: no credits, the same charts."""
     try:
         credits = store.get_account_credits()
         if not credits:
@@ -499,7 +500,8 @@ def _credits_meta(store, periods, tz) -> dict:
         import account_credits as _credits
         out = _credits.usage_credits(credits, store.get_account_statements(), periods, tz,
                                      today=datetime.now(tz).date().isoformat())
-        return {"credits": out} if out else {}
+        return {"credits": out, "credits_color": _chart_style.credits_chosen(store) or _chart_style.CREDITS_COLOR} \
+            if out else {}
     except Exception as e:
         logger.warning("day_stats: the account's credits could not be read: %s", e)
         return {}

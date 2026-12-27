@@ -107,7 +107,9 @@ the page). `customisations.py`; routes `GET /api/customisations[?backup=<zip>]` 
   clicked in the legend — Bar colours' switch, `meter_channels.rate_hidden` (`ev_style.rate_hidden` for
   the EV). It is optional: a style without it imports and leaves the meter's choice as it is; an older EMT
   ignores the key, so `version` stays 1. A file carrying `billing_rate_lines` — one switch for every
-  line, on `dev` for a day and never released — imports with that key ignored.
+  line, on `dev` for a day and never released — imports with that key ignored. Where the account has
+  credits, their Usage Stats colour is a style too (27 Dec 2026): role `credits`, `bar_color` alone, kept
+  in the store's meta as `credits_style`.
 - **Roles, not ids.** `house`, `export`, and each device's `meter_roles.role` (its `meter_type`, else a
   guess from its id); the EV without a device is `ev`. Two of a role pair in config order: the file's
   first battery to the first battery here. A style with nothing to land on is reported *not used*; a

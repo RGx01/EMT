@@ -107,7 +107,8 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   "rest of" it); None where none is held. `solar_arrays` lists each inverter with a figure and, under it, only the
   strings with a yield sensor ([data-management-and-devices.md](data-management-and-devices.md#solar-yield)).
   At `day` the payload also has `credits` where any are held (27 Dec 2026): every counted credit whatever the range,
-  `{day, free, title, gbp}` (`account_credits.usage_credits`), beside the rows and in none of their figures.
+  `{day, free, title, gbp}` (`account_credits.usage_credits`), beside the rows and in none of their figures,
+  and `credits_color`, what they are drawn in (Bar colours: `/api/chart-styles`' `credits` row, a colour with no rate line).
   `fields=days`' fingerprint carries their token as `credits`, so a credit fetched reaches the kept rows.
 - Capped: 31 days at `block`, 366 at `period` (`_ENERGY_MAX_DAYS`).
 - `include=billing` at `period`: the card's rows end, after the Total Bill, with the credits on each statement
