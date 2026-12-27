@@ -78,6 +78,8 @@
     .bar-tb-sep { display: none; }            /* the rows wrap here: a rule would end a row */
     /* Standing charge label shorter on mobile */
     #bar-standing-wrap span { display: none; }
+    #bar-credits-text { display: none; }
+    #bar-credits-tick::after { content: "Credits"; font-size: 11px; color: var(--muted); }
     #bar-standing-wrap::after { content: "SC"; font-size: 11px; color: var(--muted); }
   }
 
@@ -639,7 +641,7 @@ window.EMTDayRows = (function () {
     var since = addDays(rows.length ? rowDay(rows[rows.length - 1]) : new Date().toISOString().slice(0, 10), -RECENT);
     var f = await check(since);
     write(f ? {payload: payload, since: since, history: f.history, epoch: f.epoch,
-               config: f.config, days: f.days, token: token || null, ver: EMT.appVersion || ''} : null, g);
+               config: f.config, credits: f.credits, days: f.days, token: token || null, ver: EMT.appVersion || ''} : null, g);
     return payload;
   }
   async function update(token) {
@@ -655,6 +657,8 @@ window.EMTDayRows = (function () {
     Object.keys(Object.assign({}, c.days, f.days)).forEach(function (d) {
       if ((c.days || {})[d] !== f.days[d]) moved.push(d);
     });
+    // the credits come beside the rows, all of them with any range: moved alone, the last day is asked for
+    if (!moved.length && f.credits !== c.credits) moved.push(last);
     if (moved.length) {
       moved.sort();
       var lo = addDays(moved[0], -1), hi = addDays(moved[moved.length - 1], 1);
@@ -666,7 +670,7 @@ window.EMTDayRows = (function () {
         return rowDay(a) < rowDay(b) ? -1 : 1; })});
     }
     if (g !== gen) return c.payload;            // begun for the other view: not kept
-    c.days = f.days;
+    c.days = f.days; c.credits = f.credits;
     if (token) c.token = token;
     write(c, g);
     return c.payload;
@@ -805,6 +809,20 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
         <input type="checkbox" id="bar-standing-cb" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
         Inc. standing charge
       </label>
+      <!-- The supplier's credits (27 Dec 2026, the user: "a new category selectable on the charts just like standing
+           charges"): one box and one choice, for the bars and the Running total alike -->
+      <span id="bar-credits-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted);"
+            title="What your supplier credited to your account, on the date of each credit: taken off the cost">
+        <label id="bar-credits-tick" style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+          <input type="checkbox" id="bar-credits-cb" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
+          <span id="bar-credits-text">Inc. credits</span>
+        </label>
+        <select id="bar-credits-kind" onchange="barSaveState(); barRender();" aria-label="Which credits"
+                style="display:none; width:auto; flex:0 0 auto; font-size:12px; padding:2px 4px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:4px;">
+          <option value="free">Free electricity</option>
+          <option value="all">All credits</option>
+        </select>
+      </span>
       <label id="bar-acc-standing-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;" title="The standing charge in the net cost">
         <input type="checkbox" id="bar-acc-standing" onchange="barSetAccStanding(this.checked)" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
         Inc. standing charge
@@ -1399,6 +1417,7 @@ function barPdfSettings() {
   if (shown(_sby) && _sby.selectedIndex >= 0) add('Solar', _sby.options[_sby.selectedIndex].text);
   var opts = [['bar-solar-exp-wrap', 'bar-solar-exp', 'Export'],
               ['bar-standing-wrap', 'bar-standing-cb', 'Standing charge'],
+              ['bar-credits-wrap', 'bar-credits-cb', barCreditChoice() === 'free' ? 'Free electricity credits' : 'All credits'],
               ['bar-net-wrap', 'bar-net-cb', null], ['bar-run-wrap', 'bar-run-cb', 'Running total'],
               ['bar-tariff-wrap', 'bar-tariff-cb', 'Tariffs'],
               ['bar-eras-wrap', 'bar-eras-cb', 'Eras']]
@@ -1802,6 +1821,73 @@ function barIncStanding() {
   return cb ? cb.checked : false;
 }
 
+// ── The supplier's credits (27 Dec 2026, the user) ──
+// A category of its own, as the standing charge is: money back, drawn below the axis with the export and taken off
+// the net. In £ alone, by the day or longer: no half-hour's price, no device's cost and no kWh moves. The server
+// gives each credit its day (account_credits.usage_credits) beside the rows; one whose day has no row goes to the
+// nearest day with one in the same billing period, and one in a period with no rows is not drawn.
+var BAR_CREDIT_COL = '#14b8a6';
+var barCredits = [], barCreditDays = {};
+function barCreditsByDay(rows, credits) {
+  var out = {}, days = {};
+  (rows || []).forEach(function(r) { days[barBrDayKey(r)] = r; });
+  (credits || []).forEach(function(c) {
+    var key = days[c.day] ? c.day : null;
+    if (!key) {
+      var best = Infinity, t = Date.parse(c.day + 'T00:00:00Z');
+      (rows || []).forEach(function(r) {
+        if (!(r.billing_period_start <= c.day && r.billing_period_end && c.day < r.billing_period_end)) return;
+        var k = barBrDayKey(r), away = Math.abs(Date.parse(k + 'T00:00:00Z') - t);
+        if (away < best) { best = away; key = k; }
+      });
+    }
+    if (key) (out[key] || (out[key] = [])).push(c);
+  });
+  return out;
+}
+// The choice is offered only where both kinds are held: free electricity, and anything else
+function barCreditKinds() {
+  return barCredits.some(function(c) { return c.free; }) && barCredits.some(function(c) { return !c.free; });
+}
+function barCreditChoice() {
+  var s = document.getElementById('bar-credits-kind');
+  return barCreditKinds() && !(s && s.value === 'all') ? 'free' : 'all';
+}
+// Which credits count: '' (none), 'free' or 'all'
+function barCreditMode() {
+  var cb = document.getElementById('bar-credits-cb');
+  return cb && cb.checked && barCredits.length ? barCreditChoice() : '';
+}
+function barCreditSum(list, mode) {
+  return (list || []).reduce(function(t, c) { return t + (mode === 'all' || (mode === 'free' && c.free) ? c.gbp : 0); }, 0);
+}
+// One bar's credits in £, above nought; none in kWh or CO₂, nor in a half-hour, which no credit names
+function barCreditVal(agg) {
+  if (barMetric !== 'cost' || barPeriod === 'hh') return 0;
+  return Math.round(barCreditSum(agg.credits, barCreditMode()) * 100) / 100;
+}
+// A bar's credits for its hover: a line a title, with how many
+function barCreditLines(agg) {
+  var mode = barCreditMode(), by = {}, order = [];
+  (agg.credits || []).forEach(function(c) {
+    if (mode !== 'all' && !c.free) return;
+    if (!by[c.title]) { by[c.title] = [0, 0]; order.push(c.title); }
+    by[c.title][0] += c.gbp; by[c.title][1] += 1;
+  });
+  return order.map(function(t) {
+    return '   ' + t + (by[t][1] > 1 ? ' \u00d7 ' + by[t][1] : '') + ': ' + barCurrency + by[t][0].toFixed(2);
+  });
+}
+// The box and its choice. `choiceOnly`: Running total's own Credits series, which needs no box
+function barCreditsUI(show, choiceOnly) {
+  var w = document.getElementById('bar-credits-wrap'), t = document.getElementById('bar-credits-tick'),
+      s = document.getElementById('bar-credits-kind'), cb = document.getElementById('bar-credits-cb');
+  show = show && barCredits.length > 0;
+  if (w) w.style.display = show ? 'flex' : 'none';
+  if (t) t.style.display = choiceOnly ? 'none' : 'flex';
+  if (s) s.style.display = barCreditKinds() && (choiceOnly || (cb && cb.checked)) ? '' : 'none';
+}
+
 // Running total by the day, the month or the year (24 Nov 2026, the user: as HH has): the net so far from the
 // first bar, on the right-hand axis. Not on HH (its Net box is its running total), in Rate brackets, Flow or
 // Running total, nor in month order, where the bars are not in time order.
@@ -1838,6 +1924,8 @@ function barSaveState() {
       bKey:     typeof barDailyMonth === 'string' ? barDailyMonth : (barDailyMonth ? (barDailyMonth.year + '-' + String(barDailyMonth.month).padStart(2,'0') + '-01') : null),
       years:    barActiveYears ? [...barActiveYears] : [],
       standing: cb ? cb.checked : false,
+      credits:  !!(document.getElementById('bar-credits-cb') || {}).checked,
+      creditKind: (document.getElementById('bar-credits-kind') || {}).value,
       tariffs:  !!(document.getElementById('bar-tariff-cb') || {}).checked,
       eras:     !!(document.getElementById('bar-eras-cb') || {}).checked,
       show:     barShow,
@@ -1904,6 +1992,10 @@ function barLoadState(availableYears) {
     // Restore standing charge checkbox
     var cb = document.getElementById('bar-standing-cb');
     if (cb && typeof st.standing === 'boolean') cb.checked = st.standing;
+    var crc = document.getElementById('bar-credits-cb');
+    if (crc) crc.checked = st.credits === true;
+    var crk = document.getElementById('bar-credits-kind');
+    if (crk) crk.value = st.creditKind === 'all' ? 'all' : 'free';
     // The Net line; a state saved under the old Net view (st.view === 'net') turns it on
     var nc = document.getElementById('bar-net-cb');
     if (nc) nc.checked = st.net === true || (st.net === undefined && st.view === 'net');
@@ -1964,6 +2056,8 @@ function barFromSpiral() {
 // Apply a Usage Stats payload (fresh or cached) into the bar-chart state.
 function _applyBarJson(json) {
   barData        = json.rows || [];
+  barCredits     = json.credits || [];
+  barCreditDays  = barCreditsByDay(barData, barCredits);
   barCurrency    = json.currency || '£';
   barBillingDay  = json.billing_day || 1;
   barMeters      = json.meters  || [];
@@ -2138,7 +2232,7 @@ function barStandingVal(agg) {
   return agg.standing || 0;
 }
 
-// Import minus export for one period: + the standing charge when it is shown; for CO₂ the net
+// Import minus export for one period: + the standing charge and − the credits when shown; for CO₂ the net
 // carbon. The Net line draws it; the tooltip's footer and the table's Total say the same.
 function barNetVal(agg) {
   var v = barNetRaw(agg);
@@ -2154,7 +2248,7 @@ function barNetVal(agg) {
 function barNetRaw(agg) {
   if (barMetric === 'co2') return agg.carbon_g_net != null ? agg.carbon_g_net : null;
   if (barMetric === 'cost' && barPeriod !== 'hh' && agg.net_cost != null)   // to the penny, as the table
-    return Math.round((agg.net_cost - (barIncStanding() ? 0 : (agg.standing || 0))) * 100) / 100;
+    return Math.round((agg.net_cost - (barIncStanding() ? 0 : (agg.standing || 0)) - barCreditVal(agg)) * 100) / 100;
   var imp = barMetric === 'kwh' ? agg.imp_kwh : (agg.imp_cost + barStandingVal(agg));
   var exp = barMetric === 'kwh' ? agg.exp_kwh : agg.exp_cost;
   return imp - exp;
@@ -3709,6 +3803,16 @@ function barGetDatasets(labels, aggList, isHH) {
     }
   }
 
+  if (barMetric === 'cost' && !isHH && barCreditMode()) {
+    datasets.push({
+      label: 'Credits', _col: 'credits', _credits: true,
+      data: aggList.map(function(agg) { return -barCreditVal(agg); }),
+      backgroundColor: BAR_CREDIT_COL,
+      borderRadius: 3,
+      stack: 'main'
+    });
+  }
+
   var _ls = barLineStyle(aggList.length);
   if (barShowNet()) {
     datasets.push({
@@ -3898,6 +4002,8 @@ function barAggRows(filterFn) {
   var _aiNum = 0, _aiTp = 0, _aiHasData = false;
   filtered.forEach(function(row) {
     result.standing  += row.standing  || 0;
+    var _cr = barCreditDays[barBrDayKey(row)];
+    if (_cr) result.credits = (result.credits || []).concat(_cr);
     // the day's standing charge by its rate, p/day to the hundredth: Flow bands it (19 Nov 2026) — {rate: [£, days]}
     if (row.standing > 0) {
       var _sk = (Math.round(row.standing * 10000) / 100).toFixed(2), _sb = result.standingBy || (result.standingBy = {});
@@ -4200,6 +4306,7 @@ function barRender() {
   // Show/hide standing charge toggle (cost mode only)
   var sw = document.getElementById('bar-standing-wrap');
   if (sw) sw.style.display = barMetric === 'cost' && !barBrackets() ? 'flex' : 'none';
+  barCreditsUI(barMetric === 'cost' && barPeriod !== 'hh' && !barBrackets() && !barFlow());
   // The Net box names what it draws: on HH a running total of the day's net
   var _nt = document.getElementById('bar-net-text'), _nw = document.getElementById('bar-net-wrap');
   if (_nt) _nt.textContent = barNetLabel();
@@ -4302,6 +4409,9 @@ function barRender() {
           bodyColor: barGetTheme().tooltipBody,
           footerColor: barGetTheme().tooltipBody,
           callbacks: {
+          afterLabel: function(c) {
+            return c.dataset._credits ? barCreditLines(barGetDataForPeriod().aggList[c.dataIndex] || {}) : '';
+          },
           label: function(c) {
             var v = c.raw;
             if (barBrackets()) {
@@ -4350,7 +4460,8 @@ function barRender() {
               return '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nImport: ' + impStr + '  Export: ' + expStr
                 + (onLine ? '' : '\nRunning total: ' + (run < 0 ? '-' : '') + sym + Math.abs(run).toFixed(dp) + unit);
             }
-            return '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nImport: ' + impStr + '  Export: ' + expStr + '\nNet: ' + netStr;
+            return '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\nImport: ' + impStr + '  Export: ' + expStr
+              + (barCreditVal(agg) ? '\nCredits: ' + sym + barCreditVal(agg).toFixed(2) : '') + '\nNet: ' + netStr;
           }
         }}
       },
@@ -4740,7 +4851,8 @@ function barBuildLegend() {
   }
   barMeters.forEach(function(m) { el.innerHTML += dot(m.color, m.label + ' import'); });
   if (barMetric === 'cost' && barIncStanding()) { el.innerHTML += dot('#4b5563', 'Standing charge'); }
-  el.innerHTML += dot(barExportColor, 'Export') + net;
+  el.innerHTML += dot(barExportColor, 'Export') +
+    (barMetric === 'cost' && barPeriod !== 'hh' && barCreditMode() ? dot(BAR_CREDIT_COL, 'Credits') : '') + net;
 }
 
 // ── Year gradient (month-ordered monthly view) ──────────────────────────────
@@ -5088,10 +5200,13 @@ function barAccSeriesList() {
   if ((barData || []).some(function(r) { return (r.exp_kwh || 0) > 0; })) out.push({id: 'export', label: 'Export'});
   barMeters.filter(function(m) { return m.is_sub; }).forEach(function(m) { out.push({id: m.id, label: m.label}); });
   out.push({id: 'standing', label: 'Standing charges'});
+  if (barCredits.length) out.push({id: 'credits', label: 'Credits'});
   return out;
 }
 function barAccKinds() {
   if (barAccSeries === 'standing') return [{kind: 'standing', unit: '£', title: 'Standing charges'}];
+  if (barAccSeries === 'credits')
+    return [{kind: 'credits', unit: '£', title: barCreditChoice() === 'free' ? 'Free electricity credits' : 'Credits'}];
   var k = [{kind: 'cost', unit: '£', title: 'Cost'}, {kind: 'usage', unit: 'kWh', title: 'Usage'}];
   if (barHasPostcode || (barData || []).some(function(r) { return r.carbon_g_net != null; }))
     k.push({kind: 'carbon', unit: 'kg', title: 'Carbon'});
@@ -5101,9 +5216,11 @@ function barAccKinds() {
 function barAccInc(row, kind) {
   var M = row.meters || {}, main = M.electricity_main || {}, g = barAccSeries, dev = M[g];
   if (kind === 'standing') return row.standing || 0;
+  if (kind === 'credits') return barCreditSum(barCreditDays[barBrDayKey(row)], barCreditChoice());
   if (kind === 'cost') {
     if (dev && g !== 'electricity_main') return dev.imp_cost || 0;
-    if (g === 'net') return (row.net_cost || 0) - (barAccIncStanding ? 0 : (row.standing || 0));
+    if (g === 'net') return (row.net_cost || 0) - (barAccIncStanding ? 0 : (row.standing || 0)) -
+      barCreditSum(barCreditDays[barBrDayKey(row)], barCreditMode());
     if (g === 'import') return row.imp_cost || 0;
     if (g === 'export') return row.exp_cost || 0;
     return 0;
@@ -5483,7 +5600,7 @@ function barTrfSyncUI() {
   function vis(id, show, how) { var e = document.getElementById(id); if (e) e.style.display = show ? (how || '') : 'none'; }
   // Period | Span stays, as on the other views: Period is all of history, Span one span (design §3b)
   ['bar-res-seg', 'bar-cal-seg', 'bar-metric-seg', 'bar-order-seg', 'bar-standing-wrap',
-   'bar-acc-standing-wrap', 'bar-net-wrap', 'bar-run-wrap', 'bar-sort-btn', 'bar-tariff-wrap', 'bar-eras-wrap',
+   'bar-acc-standing-wrap', 'bar-credits-wrap', 'bar-net-wrap', 'bar-run-wrap', 'bar-sort-btn', 'bar-tariff-wrap', 'bar-eras-wrap',
    'bar-car-seg', 'bar-solar-by', 'bar-solar-exp-wrap', 'bar-flow-head', 'bar-br-wrap', 'bar-br-series',
    'bar-br-note', 'bar-series-slot', 'bar-acc-wrap'].forEach(function(id) { vis(id, false); });
   vis('barChart', true, '');
@@ -6236,7 +6353,7 @@ function barCmpMark(n, fromTable) {
 function barCmpSyncUI() {
   function vis(id, show, how) { var e = document.getElementById(id); if (e) e.style.display = show ? (how || '') : 'none'; }
   ['bar-period-seg', 'bar-res-seg', 'bar-cal-seg', 'bar-metric-seg', 'bar-order-seg', 'bar-standing-wrap',
-   'bar-acc-standing-wrap', 'bar-net-wrap', 'bar-run-wrap', 'bar-sort-btn', 'bar-tariff-wrap', 'bar-eras-wrap',
+   'bar-acc-standing-wrap', 'bar-credits-wrap', 'bar-net-wrap', 'bar-run-wrap', 'bar-sort-btn', 'bar-tariff-wrap', 'bar-eras-wrap',
    'bar-solar-by', 'bar-solar-exp-wrap', 'bar-flow-head', 'bar-br-wrap', 'bar-br-series',
    'bar-br-note', 'bar-series-slot', 'bar-acc-wrap', 'bar-acc'].forEach(function(id) { vis(id, false); });
   vis('barChart', true, '');
@@ -6714,6 +6831,7 @@ function barAccSyncUI() {
   vis('bar-eras-wrap', !!(barEras && barEras.length), 'flex');
   vis('bar-tariff-wrap', !!(barTariffs && barTariffs.length), 'flex');
   vis('bar-acc-standing-wrap', barAccSeries === 'net', 'flex');
+  barCreditsUI(barAccSeries === 'net' || barAccSeries === 'credits', barAccSeries === 'credits');
   var cb = document.getElementById('bar-acc-standing'); if (cb) cb.checked = barAccIncStanding;
   document.querySelectorAll('#bar-acc-mode .bar-seg-btn').forEach(function(b) {
     b.classList.toggle('active', (b.getAttribute('onclick') || '').indexOf("'" + barAccMode + "'") !== -1);
@@ -7429,6 +7547,7 @@ function barBuildTable() {
     if (barMetric === 'cost' && barIncStanding()) cols.push({key:'standing', label:'Standing charge', color:'#4b5563'});
     if (hasDevices) cols.push({key:'imp_total', label:'Import', inTotal: false});
     cols.push({key:'exp', label:'Export', dir:'exp', color: barExportColor});
+    if (barMetric === 'cost' && !pd.isHH && barCreditMode()) cols.push({key:'credits', label:'Credits', color: BAR_CREDIT_COL});
   }
 
   var sym = barMetric === 'cost' ? barCurrency : '';
@@ -7452,6 +7571,7 @@ function barBuildTable() {
     if (col.key === 'co2_total') return agg.carbon_g_total != null ? agg.carbon_g_total : null;
     if (col.key === 'avg_intensity') return agg.avg_intensity != null ? agg.avg_intensity : null;
     if (col.key === 'standing') return barStandingVal(agg);
+    if (col.key === 'credits') return -barCreditVal(agg);
     if (col.key === 'exp') {
       var expVal = barMetric === 'kwh'
         ? Object.values(agg.meters||{}).reduce(function(s,m){return s+m.exp_kwh;},0)
@@ -7540,7 +7660,7 @@ function barBuildTable() {
     var _sc = barMetric === 'cost' && !barIncStanding() ? (agg.standing || 0) : 0;
     var rowTotalFmt = barMetric === 'cost' && pd.isHH ? barNetRaw(agg)
       : barMetric === 'cost'
-      ? (agg.net_cost != null ? Math.round((agg.net_cost - _sc) * 100) / 100 : Math.round(rowTotal * 100) / 100)
+      ? (agg.net_cost != null ? Math.round((agg.net_cost - _sc - barCreditVal(agg)) * 100) / 100 : Math.round(rowTotal * 100) / 100)
       : barMetric === 'kwh' ? (Math.round(rowTotal * 1000) / 1000)
       : rowTotal;
     if (_rowHasVal) grandTotal += rowTotalFmt;
@@ -7591,7 +7711,7 @@ function barBuildTable() {
     var _netSum = 0;
     var _incSc = barIncStanding();
     aggList.forEach(function(agg) {
-      _netSum += (agg.net_cost || 0) - (_incSc ? 0 : (agg.standing || 0));
+      _netSum += (agg.net_cost || 0) - (_incSc ? 0 : (agg.standing || 0)) - barCreditVal(agg);
     });
     grandTotalFmt = Math.round(_netSum * 100) / 100;
   }

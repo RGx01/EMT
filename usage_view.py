@@ -488,6 +488,23 @@ def page_meta(cfg) -> dict:
             "has_solar": False}
 
 
+def _credits_meta(store, periods, tz) -> dict:
+    """`credits`: the supplier's credits by day (account_credits.usage_credits), all of them whatever the range
+    asked for — absent where none are held. Beside the rows, not in them: a credit is no day's usage, and the
+    rows' totals are the bill's before credits. Never raises: no credits, the same charts."""
+    try:
+        credits = store.get_account_credits()
+        if not credits:
+            return {}
+        import account_credits as _credits
+        out = _credits.usage_credits(credits, store.get_account_statements(), periods, tz,
+                                     today=datetime.now(tz).date().isoformat())
+        return {"credits": out} if out else {}
+    except Exception as e:
+        logger.warning("day_stats: the account's credits could not be read: %s", e)
+        return {}
+
+
 def _solar_meta(store) -> dict:
     """`has_solar` (an inverter with a yield figure) and `solar_arrays`: what Usage Stats stacks, in order —
     `{id, name, parent, combined, measured}` (the solar arrays design, inverters, 2 Dec 2026). Each inverter
@@ -851,9 +868,10 @@ def day_stats(store, cfg, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) -
     data = _aggregate_tuples(_day_tuples(store, utc_start, utc_end, car), _day,
                              standing_scope="bucket", billing_day_fallback=meta["billing_day"],
                              export_g=_export_g(store))
-    bp = {}
+    bp, periods = {}, []
     try:
         for ps, pe in _ec.get_billing_periods_from_config_periods(store.get_config_periods(), tz=tz):
+            periods.append((ps.date().isoformat(), pe.date().isoformat()))
             d = ps.date()
             while d < pe.date():
                 bp[d.isoformat()] = (ps.date().isoformat(), pe.date().isoformat())
@@ -874,6 +892,7 @@ def day_stats(store, cfg, tz_name, utc_start, utc_end, car=_car_first.OCTOPUS) -
     _apply_ev(store, cfg, _ev_rows(store, cfg, meta["meters"], utc_start, utc_end), rows,
               meta["meters"], utc_start, utc_end, _day,
               key_fn=lambda r: "%04d-%02d-%02d" % (r["year"], r["month"], r["day"]))
+    meta.update(_credits_meta(store, periods, tz))
     meta.update(_solar_meta(store))
     if meta["has_solar"]:
         _put_solar(rows, _solar_by(store, utc_start, utc_end, _day),

@@ -7758,6 +7758,8 @@ def api_energy():
                             "fingerprint": {"epoch": store.get_data_epoch(),
                                             "days": store.day_fingerprints(fs, utc_end),
                                             "history": hist,
+                                            # the credits beside the rows (usage_view._credits_meta)
+                                            "credits": store.credits_token(),
                                             "config": _config_token(store)}})
         out = {"resolution": resolution, "timezone": tz_name, "period": meta,
                "range": {"start_utc": utc_start, "end_utc": utc_end},

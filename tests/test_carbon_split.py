@@ -130,7 +130,7 @@ class TestAvgIntensityNoBlowup(unittest.TestCase):
         # barData is a global the function reads; declare it via the harness.
         baf = _extract("function barAggRows(filterFn) {", "\nfunction ")
         # barBrDays: the rate brackets' days (BL-93), none here
-        harness = "var barData = [];\nvar barBrDays = null;\n" + AI_HARNESS.replace("__BARAGGROWS__", baf)
+        harness = "var barData = [], barCreditDays = {};\nvar barBrDays = null;\nfunction barBrDayKey() {}\n" + AI_HARNESS.replace("__BARAGGROWS__", baf)
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
             fh.write(harness)
             path = fh.name
