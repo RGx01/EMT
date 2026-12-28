@@ -39,6 +39,8 @@ _ACCOUNT = re.compile(r"\bA-[0-9A-F]{8}\b")
 # the events shown with their points, by type; a Weekend Happy Hour is shown by its credit
 EVENT_LABELS = {"TURN_DOWN": "Saving Sessions", "TURN_UP": "Power Ups"}
 _NOTE_MAX = 60
+# a note that is the supplier's own code, not words: EDF's SMART_CHARGING_SAVINGSDECEMBER26 (28 Dec 2026)
+_CODE_NOTE = re.compile(r"[A-Z0-9]+(?:_[A-Z0-9]+)+")
 # a credit for free electricity, by its reason code or title: Octopus's WEEKEND_HAPPY_HOUR and
 # FREE_ELECTRICITY_REWARD, EDF's POWER_PERKS_FREE_ELECTRICITY, and the schemes named but not seen yet
 _FREE = re.compile(r"free electric|free energy|happy hour|power perks|power up|weekend saver|sunday saver", re.I)
@@ -191,7 +193,7 @@ def _credit_text(c, event, tz) -> str:
         return "%s · paid %s · hour not found" % (title, _date(c["posted_date"]))
     text = "%s · %s" % (title, _date(c["posted_date"]))
     note = " ".join((without_account_numbers(c.get("note")) or "").split()).lstrip("-– ")
-    if note:
+    if note and not _CODE_NOTE.fullmatch(note):
         if len(note) > _NOTE_MAX:                   # to the last whole word within the limit
             cut = note[:_NOTE_MAX - 1]
             note = (cut[:cut.rfind(" ")] if " " in cut else cut).rstrip() + "…"
