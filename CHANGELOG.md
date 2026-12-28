@@ -5,6 +5,44 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2026.12.16] — 2026-12-28
+
+- **Usage Stats' HH view keeps up with each new half-hour.** Left open on today's half-hours, the chart could move
+  its "now" line on without adding the half-hour that had just finished, most often when the page was in the
+  background. It affected Solar yield, Devices and Rate brackets, and lasted until something else changed or you
+  reloaded the page. The new bar now appears within a few minutes of the half-hour ending.
+- **EDF's credits on the bill.** With an EDF login, the Billing tab's Bill Summary now lists the credits EDF has given
+  you, as it does for Octopus: Power Perks free electricity, the smart charging saving, a referral reward. Each is
+  shown under the statement it was on, with their total and the bill after credits. The Total Bill and the price of
+  each half-hour don't change. EDF doesn't say which hours a free electricity credit was for, so it shows by the
+  date it was given. If one doesn't match your EDF statement, please let us know.
+- **A bump charge no longer uses up the 6-hour cap once it's billed.** On IOG-SMB, EMT left a bump out of the 6 hours,
+  then counted it when Octopus billed it at the off-peak rate. The Smart Charging card and the Overview could then
+  say you were over the cap, and smart charging later that day showed at the peak rate until its own bill arrived.
+  A bump now stays out of the count however it's billed. What it cost still follows Octopus's bill.
+- **The bill shows EV and Home lines only where your statement does.** That is IOG-SMB. On EDF's Intelligent tariff
+  and Octopus's older ones, the statement has one line per rate, but the Bill Summary split each rate into EV and
+  Home by EMT's own estimate. It now shows one line per rate there too, on earlier bills as well. In a billing
+  period where you moved to or from IOG-SMB, only its half-hours are split. The totals and prices are the same, and
+  the car still shows in the breakdown by meter, on the charts and in Usage Stats.
+- **Bill totals are now after credits.** The Billing tab's headings and list of periods, and This Bill and This Year on
+  the Overview, showed the bill before your supplier's credits. They now show it after them, as the Bill Summary's
+  last line does, and say "after credits". So these totals are lower than before for any period with credits; one
+  without is unchanged. The Overview's cards gain a Credits line. The bill before credits is still the Bill
+  Summary's Total Bill, and Today is as it was.
+- **A bill in your favour reads "-£10.22"**, not "£-10.22", in the Billing tab's headings, list of periods and totals.
+- **One label for the standing charge on a phone.** Usage Stats' box read "Inc. standing charge SC", the full label and
+  the short one together. It now reads "SC", as it was meant to.
+- **Your credits in Usage Stats.** In Cost, a new **Inc. credits** box takes what your supplier has credited to you
+  off the net, as **Inc. standing charge** adds that. Choose **Free electricity** (Weekend Happy Hours, EDF's Power
+  Perks and the like) or **All credits**, which adds referrals, Octopoints and the rest. They're drawn below the axis
+  in their own colour, listed when you hover, and given a column in the table. Running total can include them too, or
+  show them on their own. Neither supplier says which day a credit was for, so each sits on its own date, or the
+  nearest day in the bill that lists it. No half-hour's price, device's cost or kWh changes, and the box is off until
+  you tick it. It's there only if you have credits, by the day or longer. Their colour can be changed with the
+  others, in the Charts page's **Bar colours**, and goes into the eras & colours file. The Charts help now explains credits,
+  and why each sits on the day it was credited, not the day you earned it.
+
 ## [2026.12.15] — 2026-12-22
 
 - **A device's half-hours no longer overlap.** While a car or battery was charging across a half-hour boundary,

@@ -1384,6 +1384,21 @@ def billing_context(cfg, store, blocks, has_exc=None):
             "agile_import": _agile["import"], "agile_export": _agile["export"]}
 
 
+def _statement_split(store):
+    """ev_split.statement_split over the store's agreements and bills; None, every half-hour may be
+    split, with no store or if they can't be read."""
+    if store is None:
+        return None
+    try:
+        import ev_split as _es
+        agr = store.get_tariff_agreements(store.get_kraken_state("kraken_account_number"))
+        held = [(vf, vt) for vf, vt, _code in _es.agreement_windows(agr)]
+        return _es.statement_split(agr, store.first_split_outside(held))
+    except Exception as e:
+        logger.warning("reading which half-hours the statement splits failed: %s", e)
+        return None
+
+
 def vat_at(ctx, when):
     """Statutory VAT rate at a date from the seed + learned calendar — the fallback
     rate used where no per-slot inc/exc pair exists (replaces the hardcoded 1.05)."""
@@ -1403,13 +1418,15 @@ def period_summary(ctx, blocks_for_calc, period_blocks, period_start, period_end
     is the summary's input in place of `blocks_for_calc` when given (#48)."""
     # an Agile export's credit as the statement prices it (statement_kwh); the statement method only
     _rx = ctx.get("agile_export") if ctx.get("bill_rounding") else None
+    _split = _statement_split(store)
     if bill_rows is not None:
         _sm = summarise_bill_rows(*bill_rows, period_start, period_end,
-                                  store=store, tz_name=tz_name, statement_export=_rx)
+                                  store=store, tz_name=tz_name, statement_export=_rx,
+                                  statement_split=_split)
     else:
         _sm = calculate_billing_summary_for_period(
             blocks_for_calc, period_start, period_end, store=store, tz_name=tz_name,
-            statement_export=_rx)
+            statement_export=_rx, statement_split=_split)
     if ctx["ev_slot_map"]:
         _inject_ev_breakdown_into_summary(_sm, period_blocks, ctx["ev_slot_map"],
                                           label=ctx["ev_label"], fold_devices=ctx["ev_fold_devices"])

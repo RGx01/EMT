@@ -19,6 +19,10 @@ rate_hidden`), `true` in the EV's `ev_style` — leaves the line out of the plot
 legend, where a click draws it. Unset, every meter before it, is shown. No other chart has rate lines.
 (For a day on `dev` it was one switch for every line, the store's meta `billing_rate_lines`: never in a
 release, and nothing reads it now.)
+
+The supplier's credits in Usage Stats (27 Dec 2026, the user: "the credits bar colour needs to be in settings
+bar colours") are no meter's: their colour alone, no rate line, is kept in the store's meta, `credits_style`
+{bar_color}. Unset, `CREDITS_COLOR`.
 """
 import re
 
@@ -34,6 +38,8 @@ PALETTE = [
     "#17becf",  # cyan
 ]
 
+CREDITS_COLOR = "#14b8a6"            # teal: the credits in Usage Stats, unless one is chosen
+
 RATE_LINES = ("solid", "dashed")
 RATE_MIX = 0.3                       # how far the rate line moves from its bar, toward white or black
 
@@ -43,6 +49,27 @@ _HEX = re.compile(r"#[0-9a-fA-F]{6}")
 def clean_color(v):
     """`#rrggbb` (lower case), or None for anything else."""
     return v.lower() if isinstance(v, str) and _HEX.fullmatch(v) else None
+
+
+def credits_chosen(store):
+    """The colour chosen for the supplier's credits, or None."""
+    st = store.get_meta("credits_style")
+    return clean_color(st.get("bar_color")) if isinstance(st, dict) else None
+
+
+def credits_held(store) -> bool:
+    """Whether the account has a credit, so its colour is worth a choice. A database from before credits
+    (a backup read for its colours) has none."""
+    try:
+        return bool(store.get_account_credits())
+    except Exception:
+        return False
+
+
+def set_credits_color(store, bar) -> None:
+    """The engine thread's store. Anything but `#rrggbb` clears it to the default."""
+    c = clean_color(bar)
+    store.set_meta("credits_style", {"bar_color": c} if c else None)
 
 
 def clean_rate_line(v):

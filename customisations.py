@@ -15,6 +15,9 @@ What the file carries is what the database keeps of how the charts look and what
   (`parse` reads only the keys it knows), so the version stays 1. (For a day on `dev` a file carried
   one `billing_rate_lines` for every line, never in a release: such a file imports, the key ignored.)
 
+The supplier's credits in Usage Stats (27 Dec 2026) are a style too, role `credits`, where the account has
+any: a colour alone, with no rate line (`credits_style`, the store's meta). An older EMT lists it as skipped.
+
 A style is matched by **what** a meter is, not its id (the user: ids differ between instances): the
 house, the export, and each device by its role (`meter_roles.role` — its `meter_type`, else a guess
 from its id). Two devices of one role are paired in config order — the first battery's style to the
@@ -54,10 +57,11 @@ def _main_id(cfg):
                  if not (d.get("meta") or {}).get("sub_meter")), None)
 
 
-def targets(cfg, ev_shown: bool) -> list:
+def targets(cfg, ev_shown: bool, credits: bool = False) -> list:
     """What can take a style here, in the charts' order: [{role, label, where}] — `where` is
-    (meter_id, channel), or "ev_dispatch" for the EV without a device. The house, its export, then each
-    device in config order, then the EV without a device where the account has had one."""
+    (meter_id, channel), "ev_dispatch" for the EV without a device, or "credits". The house, its export, then
+    each device in config order, the EV without a device where the account has had one, and the supplier's
+    credits where it has any."""
     meters = (cfg or {}).get("meters") or {}
     main = _main_id(cfg)
     out = []
@@ -72,6 +76,8 @@ def targets(cfg, ev_shown: bool) -> list:
                     "where": (mid, "import")})
     if ev_shown:
         out.append({"role": "ev", "label": "EV", "where": "ev_dispatch"})
+    if credits:
+        out.append({"role": "credits", "label": "Credits", "where": "credits"})
     return out
 
 
@@ -81,7 +87,11 @@ def collect(store, cfg, ev_shown: bool, source: str = "this database") -> dict:
     drawn = _ec.build_meter_styles(cfg)
     main = _main_id(cfg)
     styles = []
-    for t in targets(cfg, ev_shown):
+    for t in targets(cfg, ev_shown, chart_style.credits_held(store)):
+        if t["where"] == "credits":
+            styles.append({"role": t["role"], "label": t["label"],
+                           "bar_color": chart_style.credits_chosen(store) or chart_style.CREDITS_COLOR})
+            continue
         if t["where"] == "ev_dispatch":
             st = _ec.ev_dispatch_style(store)
         else:
@@ -193,7 +203,10 @@ def apply(store, parsed: dict, p: dict, period_id) -> None:
     rows, ev = [], None
     for s, t in p["pairs"]:
         shown = s.get("rate_shown")
-        if t["where"] == "ev_dispatch":
+        if t["where"] == "credits":
+            if s["bar_color"]:
+                chart_style.set_credits_color(store, s["bar_color"])
+        elif t["where"] == "ev_dispatch":
             ev = {k: v for k, v in (("bar_color", s["bar_color"]), ("rate_line", s["rate_line"])) if v}
             was = store.get_meta("ev_style")
             if shown is False or (shown is None and isinstance(was, dict) and was.get("rate_hidden") is True):

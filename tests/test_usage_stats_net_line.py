@@ -202,7 +202,7 @@ class TheBillsNet(unittest.TestCase):
     def test_the_line_is_the_bills_net(self):
         raw = _fn("barNetRaw")
         self.assertIn("if (barMetric === 'cost' && barPeriod !== 'hh' && agg.net_cost != null)", raw)
-        self.assertIn("return Math.round((agg.net_cost - (barIncStanding() ? 0 : (agg.standing || 0))) * 100) / 100;", raw)
+        self.assertIn("return Math.round((agg.net_cost - (barIncStanding() ? 0 : (agg.standing || 0)) - barCreditVal(agg)) * 100) / 100;", raw)
 
     def test_the_hover_says_the_lines_figure(self):
         self.assertIn("var net = barNetVal(agg);", _fn("barRender"))

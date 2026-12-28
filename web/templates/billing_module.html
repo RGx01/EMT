@@ -719,7 +719,7 @@ window.EMTBilling = (function () {
   }
   function optionLabel(mode, p) {                      // the page's dropdown text
     var h = mode === 'month' ? dmy(parseD(p.start)) + ' → ' + dmy(lastDay(p)) : heading(mode, p);
-    return h + '  |  ' + p.net_cost_text;
+    return h + '  |  ' + (p.headline_text || p.net_cost_text);       // after credits, and saying so, where it has any
   }
   function loadList(mode) {
     if (state.lists[mode]) return Promise.resolve(state.lists[mode]);
@@ -916,7 +916,7 @@ window.EMTBilling = (function () {
   }
   function emptyCol(msg) { return '<div class="bill-compare-col bill-compare-empty"><p>' + msg + '</p></div>'; }
   function renderSection(mode, p, bill, prev, year, lst) {
-    var ph = heading(mode, p), total = bill.card.total;
+    var ph = heading(mode, p), total = bill.card.headline || bill.card.total;   // after credits where it has any
     var card = renderCard(bill.card);
     if (p.is_current) card = card.replace('<div class="billing-summary">', '<div class="billing-summary current-period">');
     var cmp = function (q, qb) { return col(heading(mode, q), renderCard(qb.card), true); };

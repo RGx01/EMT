@@ -9,13 +9,17 @@ UTC a completed charge with no plan or start, while EMT was recording, was price
 still counted about an hour of the 6. A charge the bill priced at peak counted too.
 
 Now `engine.cap_excluded` leaves out a completed half-hour that is a bump by its source; whose bill priced the
-EV's bucket at peak; or, with no EV bucket billed, that is outside the guaranteed window with the dispatch
-lifecycle's verdict peak — the rule `predicted_band` prices it by. All three users of the count pass it.
+EV's bucket at peak; or that is outside the guaranteed window with the dispatch lifecycle's verdict peak — the
+rule `predicted_band` prices it by. All three users of the count pass it.
+
+Billed off-peak, a bump first counted ("the bill decides"). On 26 Dec 2026 Octopus billed a Christmas Day bump
+off-peak and it joined the count, so the smart charge after it read as over the 6 hours and was priced at peak —
+though Octopus had planned a full 6 hours after the bump. Now the bill sets its cost alone.
 
 The cap-day here is shaped on the user's (support file, 1 Nov 2026), with made-up energies and a cap of 2 hours so
 the bump decides it: night smart charges 7.7 kWh, then a bump of 6.8 kWh at 11:00–12:00.
 
-Discriminating: every test fails on the parent tree but test_a_smart_charge_still_counts, a GUARD.
+Discriminating: every test fails on the parent tree but those labelled GUARD.
 """
 import os
 import sys
@@ -109,12 +113,32 @@ class TheCap(unittest.TestCase):
         self.assertTrue(engine.cap_excluded("2026-09-11T10:30:00", self.store))
         self.assertIsNone((self._boundary() or (None,))[0])
 
-    def test_a_charge_billed_off_peak_counts_even_if_unplanned(self):
+    def _billed_off_peak(self):
+        for s in ("2026-09-11T10:00:00", "2026-09-11T10:30:00"):
+            self.store.upsert_measured_breakdown(s, home_kwh=0.1, home_rate=0.07, ev_kwh=3.3, ev_rate=0.07)
+
+    def test_a_bump_billed_off_peak_does_not_count(self):
         self._night()
         self._bump()
-        for s in ("2026-09-11T10:00:00", "2026-09-11T10:30:00"):
-            self.store.upsert_measured_breakdown(s, home_kwh=0.1, home_rate=0.30, ev_kwh=3.3, ev_rate=0.07)
-        self.assertFalse(engine.cap_excluded("2026-09-11T10:00:00", self.store))   # the bill decides
+        self._billed_off_peak()
+        self.assertTrue(engine.cap_excluded("2026-09-11T10:00:00", self.store))
+        self.assertIsNone((self._boundary() or (None,))[0])
+
+    def test_a_planned_charge_billed_off_peak_counts_though_its_start_was_missed(self):    # GUARD
+        self._night()
+        for t in ("10:00", "10:30"):                    # 0.3 kWh and no start: the lifecycle's verdict is peak
+            self._row("2026-09-11T" + t + ":00", "planned", 3.4, "smart-charge")
+            self._row("2026-09-11T" + t + ":00", "completed", 0.3, "unknown")
+        self.assertTrue(engine.cap_excluded("2026-09-11T10:00:00", self.store))            # until it is billed
+        self._billed_off_peak()
+        self.assertFalse(engine.cap_excluded("2026-09-11T10:00:00", self.store))
+
+    def test_an_unplanned_charge_emt_was_not_recording_counts_once_billed(self):           # GUARD
+        self._night()
+        self._bump()
+        self._billed_off_peak()
+        self.store.has_interpolated_block = lambda _s: True     # no plan seen is no evidence of a bump
+        self.assertFalse(engine.cap_excluded("2026-09-11T10:00:00", self.store))
         self.assertEqual(self._boundary()[0], "2026-09-11T10:30:00")
 
 

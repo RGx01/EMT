@@ -56,7 +56,7 @@ class ModuleDecisions(unittest.TestCase):
             self.assertNotIn(gone, _SRC)
         self.assertIn("renderCard(bill.card)", _SRC)
         self.assertIn("renderPanel(day, row.panel_lines)", _SRC)
-        self.assertIn("p.net_cost_text", _SRC)
+        self.assertIn("p.headline_text || p.net_cost_text", _SRC)
 
     def test_the_rate_line_is_hv_on_a_linear_axis(self):
         self.assertIn("stepped: 'before'", _SRC)

@@ -106,6 +106,10 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   by its id, and `u<id>`: an inverter's own figure in the half-hours none of its strings holds (Usage Stats'
   "rest of" it); None where none is held. `solar_arrays` lists each inverter with a figure and, under it, only the
   strings with a yield sensor ([data-management-and-devices.md](data-management-and-devices.md#solar-yield)).
+  At `day` the payload also has `credits` where any are held (27 Dec 2026): every counted credit whatever the range,
+  `{day, free, title, gbp}` (`account_credits.usage_credits`), beside the rows and in none of their figures,
+  and `credits_color`, what they are drawn in (Bar colours: `/api/chart-styles`' `credits` row, a colour with no rate line).
+  `fields=days`' fingerprint carries their token as `credits`, so a credit fetched reaches the kept rows.
 - Capped: 31 days at `block`, 366 at `period` (`_ENERGY_MAX_DAYS`).
 - `include=billing` at `period`: the card's rows end, after the Total Bill, with the credits on each statement
   that charges for it (and, in the period holding today, those on no statement yet), their total and the
@@ -123,6 +127,10 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   what that moves it by (`agile_bill.statement_day_adjustments`), and a label stays within pennies of its
   card; Today and This Year stay what was used. This Bill carries `statement_rounded` — its period has
   Agile half-hours — for the card's **?**: its total is the statement's, its rows the meter's (26 Nov 2026).
+  `net_cost` is before the supplier's credits. A period with any (but Today) also carries `credits`,
+  `after_credits` and `headline_text` — "£x after credits", as the picker prints it — and `include=rows` a
+  **Credits** row (`billing_view.period_credits`). `include=billing`'s card carries the same as `headline`,
+  beside its `total` (28 Dec 2026). None of them where there are no credits.
 
 ## Route families
 

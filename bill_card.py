@@ -64,6 +64,13 @@ def paren(v, n):
     return f"({-v:.{n}f})" if v < 0 else f"{v:.{n}f}"
 
 
+def money(v, currency="£"):
+    """A total as it is quoted: "-£10.22", the minus before the currency, as Usage Stats and the Overview
+    write it (28 Dec 2026, the user; it read "£-10.22"). A bill's own lines keep paren's brackets."""
+    text = f"{abs(v):.2f}"
+    return ("-" if v < 0 and float(text) else "") + currency + text
+
+
 def rate_rows(channels, totals=None):
     """Per-rate rows for a channel {rate: {kwh, cost}}, ascending by rate.
     Returns (rows, total_kwh, total_cost): totals are the sum of the ROUNDED per-rate
@@ -123,11 +130,17 @@ def split_rows(summary, exc=False):
     split Octopus itemises. EV and Home interleave per rate band; near-identical rates
     collapse into one band (SPLIT_BAND_EPS); the cap-transition blocks are one EV and
     one Home row at their blended average. The rate is cost ÷ kWh, so it is right in
-    both the inc and the (derived) ex-VAT basis. None when the period has no EV."""
+    both the inc and the (derived) ex-VAT basis. None when the period has no EV: the plain
+    rate rows.
+
+    Only IOG-SMB's statement splits (ev_split.statement_split). In a period that moves to or from
+    it, the half-hours on the other tariff (`unsplit_by_rate`) come first, a row per rate with no
+    label, or one average row past MAX_RATE_ROWS."""
     ev_by_rate   = summary.get("ev_by_rate") or {}
     home_by_rate = summary.get("home_by_rate") or {}
     ev_tr        = summary.get("ev_transition") or {}
     home_tr      = summary.get("home_transition") or {}
+    unsplit      = summary.get("unsplit_by_rate") or {}
     _ck  = "cost_exc" if exc else "cost"
     _ckr = _ck + "_raw"                       # B6: unrounded cost for the canonical rate
     if (sum(v["kwh"] for v in ev_by_rate.values()) + (ev_tr.get("kwh") or 0.0)) <= 1e-9:
@@ -155,17 +168,29 @@ def split_rows(summary, exc=False):
                 g[_ck] += _v.get(_ck, 0.0)
                 g[_ckr] += _v.get(_ckr, _v.get(_ck, 0.0))
             return out
-        ev_by_rate, home_by_rate = _by_exc(ev_by_rate), _by_exc(home_by_rate)
-    _rates = sorted(set(ev_by_rate) | set(home_by_rate))
-    _bands = []
-    for r in _rates:
-        if _bands and (r - _bands[-1][-1]) <= SPLIT_BAND_EPS:
-            _bands[-1].append(r)
-        else:
-            _bands.append([r])
+        ev_by_rate, home_by_rate, unsplit = _by_exc(ev_by_rate), _by_exc(home_by_rate), _by_exc(unsplit)
+
+    def _banded(rates):
+        out = []
+        for r in sorted(rates):
+            if out and (r - out[-1][-1]) <= SPLIT_BAND_EPS:
+                out[-1].append(r)
+            else:
+                out.append([r])
+        return out
 
     rows = []
-    for band in _bands:
+    unsplit = {r: v for r, v in unsplit.items() if v["kwh"] > 1e-9}
+    _plain = _banded(unsplit)
+    _note = None
+    if len(_plain) > MAX_RATE_ROWS:
+        _plain, _note = [sorted(unsplit)], {"avg": len(unsplit)}
+    for band in _plain:
+        vs = [unsplit[r] for r in band]
+        k = sum(v["kwh"] for v in vs)
+        rows.append(_row("", k, sum(v.get(_ck, 0.0) for v in vs), _note,
+                         rate=sum(v.get(_ckr, v.get(_ck, 0.0)) for v in vs) / k))
+    for band in _banded(set(ev_by_rate) | set(home_by_rate)):
         ek = ec = hk = hc = 0.0        # kWh + displayed (3dp) cost
         ecr = hcr = 0.0                # B6: unrounded cost, for the canonical band rate
         for r in band:
@@ -286,9 +311,9 @@ def card(summary, currency="£", site_name=None):
                                  "text": f"Standing charge (exc): {bm['standing_days']} days @ {currency}{bm['standing_rate_exc']:.4f}/day",
                                  "value": f"{bm['standing_exc']:.2f}"})
             rows.append({"type": "line", "cls": "bill-method", "text": bm.get("vat_label") or f"VAT @ {bm['vat_rate'] * 100:.0f}%",
-                         "value": f"{currency}{bm['vat_amount']:.2f}"})
+                         "value": money(bm["vat_amount"], currency)})
             rows.append({"type": "line", "cls": "channel-total", "text": "Total incl. VAT",
-                         "value": f"{currency}{bm['inc_total']:.2f}"})
+                         "value": money(bm["inc_total"], currency)})
         else:
             plain, raw_kwh_r, raw_cost_r = rate_rows(main_import_raw)
             split = split_rows(summary)
@@ -330,7 +355,7 @@ def card(summary, currency="£", site_name=None):
     # bill method's import incl. VAT less each export credit as printed above. Off, Total Bill is
     # compute_period_net (each local day's net to the penny, summed), which agrees with Usage
     # Stats day by day. The two can differ by pennies; each matches its own lines.
-    total = f"{currency}{bill_total(summary):.2f}"
+    total = money(bill_total(summary), currency)
     rows.append({"type": "line_block", "cls": "grand-total", "text": "Total Bill", "value": total})
     return {"site": site_name, "total": total, "rows": rows}
 

@@ -31,7 +31,7 @@ EDF's settled data uses Octopus's older band labels (`OFF_PEAK`, `STANDARD_RATE`
 reads. EDF's GoElectric (`…GOELEC…`) is its Intelligent tariff and goes through the same rules as
 Octopus's IOG before the cap: `engine._is_intelligent_code` matches `IOG`, `INTELLI` or `GOELEC`, so a
 dispatch re-bands a half-hour and EDF's own cost is asked for and settles it. It is not IOG-SMB, so no
-6-hour cap. How EDF bills a daytime dispatch is still to be confirmed on the tester's account.
+6-hour cap. EDF's costs price a planned daytime dispatch off-peak (seen on one account, Dec 2026).
 
 EDF does not publish every product: its export (`EDF_EXPORT_SEG_12M_V2`) answers 404 on the products
 API. A 404 on a rate fetch (`kraken_rates.rate_not_published`) reads the rate the account states for that
@@ -141,8 +141,10 @@ The bill wins over the prediction; where they disagree the detail panel notes it
   charger itself reports: Ohme's charge-mode select reading Max charge while the charger charges, which
   the capture records as a `boost` row in `dispatch_history` (`_ohme_boost_slot`; settle prices that
   half-hour's EV leg at peak by the same row); a charge whose EV bucket
-  Octopus billed at peak; with no EV bucket billed, a lifecycle-peak charge outside the guaranteed
-  window. A charge past the 6 hours not yet billed still counts. A charge left out adds no time but still
+  Octopus billed at peak; a lifecycle-peak charge outside the guaranteed window, which is a bump — also when
+  Octopus bills it off-peak, as it has since IOG-SMB: the bill sets its cost, not what it used of the cap, and
+  Octopus planned a full 6 hours after one (26 Dec 2026). Billed off-peak with a plan or a start, it is a smart
+  charge and counts. A charge past the 6 hours not yet billed still counts. A charge left out adds no time but still
   sets the charge power (it is passed with `counted` False): taken from what was left, a trickle after a
   bump was the fullest half-hour and counted 30 minutes (29 Nov 2026).
 - On a capped half-hour with EV, the cap's four rates price the legs (EV off-peak within the allowance,
@@ -270,6 +272,19 @@ them away. The help page *How EMT counts* explains the difference to users (`#ke
 The Billing tab's picker labels take the same rounding by the day, and the Overview's This Bill, whose
 rows are the meter's, shows a **?** on Agile ([api.md](api.md)); Today and This Year are what was used.
 
+### EV and Home lines on the bill card
+
+The import section shows EV and Home at each rate only for the half-hours the supplier's statement does
+(`ev_split.statement_split`, 27 Dec 2026): those on an **IOG-SMB** agreement. The statement of every other
+Intelligent tariff, EDF's or Octopus's, has one line per rate, and the `ev` segments EMT holds there are its own,
+from the dispatches. `billing._summarise` puts those half-hours whole in `unsplit_by_rate`; with nothing split, the
+card prints its plain rate rows. In a period with both, the unsplit rows come first, with no label.
+
+`tariff_agreements` holds the current account's agreements only, so after a change of supplier the old one's
+IOG-SMB bills have none. There, the first half-hour outside every agreement with a supplier's House/EV split in
+`measured_cost` starts a split run, up to the next agreement held. The totals, the breakdown by meter, the charts
+and Usage Stats don't read this.
+
 ### Credits and Octoplus events on the bill card
 
 Under the Total Bill, the bill card lists the supplier's credits (`account_credits.card_rows`, added in
@@ -284,7 +299,10 @@ last statement to this one and end a few days into the next bill. Octopus leaves
 statements, so the own dates then stand in, taken the same way: a fortnight before the last day, or the first. Credits on no statement yet sit in the bill
 period holding today; one older than every statement held, by its posted date; and with no statement held, all by
 posted date, which the heading says. Their total and the bill after credits follow; the Total Bill
-itself is unchanged — it is what EMT settles against the supplier's bill. **Corrections** a statement lists —
+itself is unchanged — it is what EMT settles against the supplier's bill. The totals quoted away from the card — the
+Billing tab's headings and period picker, the Overview's This Bill and This Year — are after credits where the period
+has any, and say so (28 Dec 2026; `placed_day` puts a credit in the same period for them, the card and Usage Stats).
+**Corrections** a statement lists —
 `REVERSED_ACCOUNT_CHARGE`, a negative or reversed credit — are shown with their sign and not counted: they
 correct an earlier statement, and EMT's bill for that period is already right. Titles are the statement's where
 Octopus's own differ (`STATEMENT_TITLES`: "Referral reward", "Reversed account charge"), and no account number
@@ -294,15 +312,23 @@ oldest joined `WEEKEND_HAPPY_HOUR` event not yet paid with the same reward that 
 (`match_happy_hours`); no match, "hour not found", never a guess. Saving Sessions and Power Ups that took place
 in the period are listed with their Octopoints, not netted; the points held now beneath.
 
+**In Usage Stats** (27 Dec 2026) the counted credits are a category of their own, as the standing charge is: "Inc.
+credits", Free electricity or All, drawn below the axis and taken off the net in the bars, the table and Running total.
+`account_credits.usage_credits` gives each one a day — its posted date, moved to the nearest day of the bill period the
+card lists it in where it falls outside — so a bill's bars and its card hold the same credits. Free electricity is told
+by the reason code or title (`is_free_electricity`). They are not in a half-hour's cost, a device's or a day row's net:
+showing the free hours at 0p was considered and dropped the same day, as EDF's hours cannot be read reliably and the two
+suppliers are kept alike.
+
 Fetched once a day (`engine._maybe_fetch_credits`, after the agreements' daily check) into `account_credits`,
 `account_statements` and `octoplus_events`, the points into `store_meta` `octoplus_points`: the credits from
 `account.transactions` (from a month before the latest held; the first fetch from the first agreement), the
 statements from `account.bills` (`STATEMENT`s only; from a month before the first credit held, then from a month
 before the latest issued), the events from Octopus's app backend (`kraken_api_client.BACKEND_GRAPHQL_URL`, the Kraken token sent
-bare). Each is asked only where the supplier offers it (`suppliers.offers`: Octopus both, EDF neither until an
-EDF account's answer is seen). An update that asks for more (`_CREDITS_ASK`) asks at once and in full, not a day later. A
+bare). Each is asked only where the supplier offers it (`suppliers.offers`: Octopus both; EDF its credits and
+statements alone, so its free electricity credits come without their hours). An update that asks for more (`_CREDITS_ASK`) asks at once and in full, not a day later. A
 failure keeps what is held and warns once until it answers again. A support
-file drops a credit's `note`.
+file drops a credit's `note`. The bill leaves out a note that is the supplier's own code (EDF's `SMART_CHARGING_SAVINGS…`).
 
 ## The car's share on the charts
 
