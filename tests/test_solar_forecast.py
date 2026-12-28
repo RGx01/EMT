@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.join(_ROOT, "web"))
 import solar_forecast as sf                   # noqa: E402
 
 CHARTS = open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8").read()
+SETTINGS = open(os.path.join(_ROOT, "web", "templates", "meter_config.html"), encoding="utf-8").read()
 LIVE = open(os.path.join(_ROOT, "web", "templates", "live_power.html"), encoding="utf-8").read()
 
 
@@ -235,6 +236,22 @@ class OnThePages(unittest.TestCase):
             _pvFcHtml({found:true,made_kwh:null,left_kwh:0,tomorrow_kwh:null},true).replace(/<\\/?b>/g,'')]));""")
         self.assertEqual(got, ["Today: 4.2 kWh made · 3.1 kWh still forecast<br>Tomorrow: 12.4 kWh forecast", "",
                                "All panels<br>Today: 0.0 kWh still forecast"])
+
+    def test_settings_asks_and_lists_only_with_a_saved_inverter_in_use(self):
+        """A home with no panels is not told of a forecast, and Home Assistant is not asked for one."""
+        js = "".join(_fn(SETTINGS, n) for n in ("solarTops", "solarFcWanted", "solarFcHtml"))
+        line = next(x for x in SETTINGS[SETTINGS.index("function solarRender()"):].splitlines() if "solarFcAsk()" in x)
+        got = self.run_js("""
+          var solar=null, solarFcBusy=false, asks=0, solarFc=null; function esc(s){return s;}
+          function solarFcAsk(){asks++;} %s
+          var none={sources:[],error:null};
+          function go(arrays){solar={arrays:arrays}; asks=0; solarFc=null; (function(){%s})();
+            solarFc=none; return [asks, solarFcHtml().indexOf('None found')>=0];}
+          console.log(JSON.stringify([go([]), go([{key:'n',id:null}]), go([{key:'a',id:1,archived:true}]), go([{key:'a',id:1}])]));
+        """ % (js, line.split("//")[0]))
+        self.assertEqual(got, [[0, False], [0, False], [0, False], [1, True]])
+        load = _fn(SETTINGS, "solarLoad")
+        self.assertNotIn("solarFcAsk", load)
 
     def test_a_compact_row_is_gauges_only(self):
         self.assertIn(".ov-power-row.compact .pv-fc { display: none; }", LIVE)

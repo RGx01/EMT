@@ -110,7 +110,8 @@ need a setting in EMT? users could have multiple integrations?"
 - **Several.** HA's dashboard adds together all that are chosen. Automatic here is one integration's: several
   entries of one are its roof faces, but two integrations are two opinions of the same roof, and adding them would
   double it. Settings' Solar card lists every one found; ticking replaces automatic (`store_meta`
-  `solar_forecast_sources`: the keys, `[]` for none, null for automatic). The chart's hover names what is used.
+  `solar_forecast_sources`: the keys, `[]` for none, null for automatic). The list is there, and Home Assistant
+  asked for it, only once the site has a saved inverter that is not archived. The chart's hover names what is used.
 - **Never kept.** Read for a page when it asks, held five minutes for all of them. An earlier day shows what the
   integration still has for it, which may have been revised since. Comparing the forecast with the yield over months
   would need each day's kept as it stood; not built.
