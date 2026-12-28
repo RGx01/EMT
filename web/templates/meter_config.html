@@ -2925,6 +2925,51 @@ async function solarArchive(list, day, reason) {
     if (!(await solarPost('/api/solar/archive', {id: list[i].id, date: d, reason: why}, 'Archived.'))) return;
 }
 
+// ── The forecast (the solar yield design §6, 28 Dec 2026) ──
+// The forecasts Home Assistant has, and which EMT draws. Saved as ticked, apart from Save solar: it is not an
+// inverter's. Automatic until a box is ticked or cleared.
+var solarFc = null, solarFcBusy = false;
+// only for a site with a saved inverter still in use: a home with no panels is not asked about, nor told of, one
+function solarFcWanted() { return !!solar && solarTops().some(function(a) { return a.id != null; }); }
+function solarFcHtml() {
+  if (!solarFc || !solarFcWanted()) return '';
+  var f = solarFc, src = f.sources || [];
+  var h = '<div class="solar-row"><label>🌤️ Forecast <span class="solar-muted">(from a solar forecast integration in Home Assistant, ' +
+    'for Usage Stats’ half-hours and the PV dial’s card)</span></label>';
+  if (!src.length) return h + '<small class="solar-muted">' + (f.error ? 'Home Assistant did not answer. '
+    : 'None found. With Solcast, Forecast.Solar or another in Home Assistant, choose it on HA’s Energy dashboard, under your solar production. ') +
+    '<button class="solar-link" data-act="fc-look">Look again</button></small></div>';
+  src.forEach(function(s) {
+    h += '<div class="solar-line" style="gap:0 8px;"><label class="solar-tick" style="margin:0;"><input type="checkbox" data-fc="' + esc(s.key) + '"' + (s.used ? ' checked' : '') +
+      (solarFcBusy || (!s.available && !s.used) ? ' disabled' : '') + '> ' + esc(s.name) + '</label> <small class="solar-muted">' +
+      (!s.available ? 'no figures — choose it on HA’s Energy dashboard, under your solar production'
+                    : s.dashboard ? 'on HA’s Energy dashboard' : 'from its own sensors') + '</small></div>';
+  });
+  var used = src.filter(function(s) { return s.used; }).length;
+  return h + '<small class="solar-muted">' + (f.automatic ? 'Chosen automatically. ' : 'Your choice. ') +
+    (used > 1 ? 'Those ticked are added together: tick more than one only where each covers different panels. ' : '') +
+    (f.automatic ? '' : '<button class="solar-link" data-act="fc-auto">Choose automatically</button> · ') +
+    '<button class="solar-link" data-act="fc-look">Look again</button></small>' +
+    (f.saveError ? '<div class="solar-error" style="font-size:12px;">Not saved: ' + esc(f.saveError) + '</div>' : '') + '</div>';
+}
+function solarFcDraw() { var el = document.getElementById('solar-fc'); if (el) el.innerHTML = solarFcHtml(); }
+async function solarFcAsk(opts, fresh) {
+  solarFcBusy = true; solarFcDraw();
+  try {
+    var r = await fetch(apiUrl('/api/solar/forecast/sources' + (fresh ? '?fresh=1' : '')), opts);
+    var d = await r.json();
+    if (!r.ok || d.error && !d.sources) throw new Error(d.error || ('HTTP ' + r.status));
+    solarFc = d;
+  } catch (e) {
+    if (opts && solarFc) solarFc.saveError = e.message;
+    else solarFc = {sources: [], error: e.message};
+  }
+  solarFcBusy = false; solarFcDraw();
+}
+function solarFcSave(keys) {
+  return solarFcAsk({method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({sources: keys})});
+}
+
 function solarRender() {
   var c = document.getElementById('solar-card'); if (!c || !solar) return;
   solarSeq = 0;
@@ -2936,9 +2981,11 @@ function solarRender() {
     solarMoveHtml() +
     (tops.length ? tops.map(solarInverterHtml).join('') : '<p class="solar-muted">No inverters yet.</p>') +
     solarArchivedHtml() +
+    '<div id="solar-fc">' + solarFcHtml() + '</div>' +
     '<div class="solar-foot"><button class="btn btn-secondary btn-sm" data-act="add">' + (tops.length ? '+ Add another inverter' : '+ Add an inverter') + '</button>' +
     '<span style="flex:1"></span><span id="solar-status" class="solar-muted' + (solar.error ? ' solar-error' : '') + '">' + esc(solar.error || '') + '</span>' +
     '<button class="btn btn-primary btn-sm" data-act="save"' + (solar.dirty && !solarBusy ? '' : ' disabled') + '>Save solar</button></div>';
+  if (!solarFc && !solarFcBusy && solarFcWanted()) solarFcAsk();        // now, or once the first is saved
   c.querySelectorAll('.solar-ent').forEach(function(inp) {
     inp.addEventListener('input', function() { solarSet(inp); showDrop(inp); });
     inp.addEventListener('change', function() { solarSet(inp); });
@@ -2974,6 +3021,10 @@ function solarSet(inp) {             // an entity typed or picked: kept in the s
 
 function solarChange(ev) {
   var t = ev.target, a = solarArr(t.dataset.a);
+  if (t.dataset.fc) {
+    solarFcSave(Array.from(document.querySelectorAll('#solar-fc [data-fc]:checked')).map(function(x) { return x.dataset.fc; }));
+    return;
+  }
   if (!a) return;
   if (t.dataset.act === 'until') { a.history[+t.dataset.i].until = t.value; solarDirty(); }
   else if (t.dataset.act === 'battery') { a.battery = t.value; solarDirty(); }
@@ -2998,6 +3049,8 @@ async function solarClick(ev) {
   var b = ev.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT' || b.tagName === 'SELECT') return;
   var act = b.dataset.act, a = solarArr(b.dataset.a), i = +b.dataset.i;
   if (act === 'save') return solarSave();
+  if (act === 'fc-look') return solarFcAsk(undefined, true);
+  if (act === 'fc-auto') return solarFcSave(null);
   if (act === 'move-later') return solarPost('/api/solar/move-seen', {date: solar.move.date}, '');
   if (act === 'move-archive') {
     var mv = solar.move, list = solar.arrays.filter(function(x) { return !x.parent && !x.archived && mv.inverters.indexOf(x.id) >= 0; });

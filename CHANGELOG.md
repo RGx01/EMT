@@ -5,6 +5,14 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **Your solar forecast in EMT.** With a solar forecast in Home Assistant (Solcast, Forecast.Solar and others), Usage
+  Stats' **Solar yield** draws it as a dashed line over the half-hours in **HH**, with a **Forecast** box to turn it
+  off, and the Overview's PV card shows what was made today, what is still forecast, and tomorrow. EMT uses the one
+  chosen on Home Assistant's Energy dashboard; Solcast works without that, from its own sensors. If you have more than
+  one, choose in Settings → Site → **Solar**. It is for show only: no cost or bill uses it.
+
 ## [2026.12.16] — 2026-12-28
 
 - **Usage Stats' HH view keeps up with each new half-hour.** Left open on today's half-hours, the chart could move

@@ -38,6 +38,11 @@
       date, keeping its history: Usage Stats shows it as its own inverter, up to that day (<strong>↩ Unretire</strong>
       brings it back). A new inverter can reuse the old one's sensors: EMT gives the old one the figures before
       the date and the new one those from it. When EMT knows you moved house, the Solar card offers that date.</li>
+    <li><strong>Forecast</strong> (in the Solar card, once an inverter is saved) — the solar forecasts EMT found in Home Assistant. It uses the
+      one chosen on Home Assistant's Energy dashboard without asking; Solcast is read from its own sensors where
+      it isn't on the dashboard. Several from the same integration are added together, as one is often set up per
+      roof face, but two different integrations never are unless you tick both. Clear every box for no forecast.
+      It is for show only: no cost or bill uses it.</li>
   </ul>
 </div>
 

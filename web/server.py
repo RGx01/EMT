@@ -2994,6 +2994,75 @@ def _solar_check(body, tz, archived=()):
     return arrays, sensors, None
 
 
+def _solar_forecast_read(force=False) -> dict:
+    """solar_forecast.read on the engine's loop; nothing without Home Assistant (a local preview)."""
+    import solar_forecast as _sf
+    if _ha_client is None:
+        return {"sources": [], "error": "no Home Assistant"}
+    return _run_on_engine_loop(_sf.read(_ha_client, force), timeout=60.0)
+
+
+@app.route("/api/solar/forecast", methods=["GET"])
+def api_solar_forecast():
+    """The panels' forecast (the solar yield design §6): `found`, the forecasts' `names`, what is still to come today
+    and tomorrow, what was made today, and with `date` (a local day) that day's half-hours."""
+    import solar_forecast as _sf
+    import solar_yield as _sy
+    from block_store import local_date_to_utc_bounds as _bounds
+    from datetime import date as _date, datetime as _dt, timedelta as _td, timezone as _tz
+    from zoneinfo import ZoneInfo as _ZI
+    try:
+        day = request.args.get("date")
+        try:
+            day = _date.fromisoformat(day) if day else None
+        except ValueError:
+            return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+        store = store_access.store()
+        srcs = _sf.chosen(_solar_forecast_read()["sources"], store.get_meta(_sf.META_KEY))
+        if not srcs:
+            return jsonify({"found": False})
+        tz_name = _config_timezone()
+        now = _dt.now(_tz.utc)
+        today = now.astimezone(_ZI(tz_name)).date()
+        b = [_bounds((today + _td(days=n)).isoformat(), tz_name) for n in (0, 1)]
+        hh = _sf.combine(srcs)
+        out = {"found": True, "names": [s["name"] for s in srcs], "made_kwh": None}
+        out.update(_sf.summary(hh, now.replace(tzinfo=None), b[0], b[1]))
+        cfg = store.solar_config()
+        made = _sy.resolve(cfg, store.solar_yield_rows(b[0][0], b[0][1]))["site"]
+        if made:
+            out["made_kwh"] = round(sum(v[0] for v in made.values()), 3)
+        if day:
+            out["slots"] = _sf.between(hh, *_bounds(day.isoformat(), tz_name))
+        return jsonify(out)
+    except Exception as e:
+        return _error_reply(e)
+
+
+@app.route("/api/solar/forecast/sources", methods=["GET", "POST"])
+def api_solar_forecast_sources():
+    """Settings' list: every forecast found, which are used, and whether that was chosen. POST `sources`: the keys
+    ticked, [] for none, null for automatic."""
+    import solar_forecast as _sf
+    try:
+        if request.method == "POST":
+            want = (request.get_json(silent=True) or {}).get("sources", False)
+            if want is not None and not (isinstance(want, list) and len(want) <= 50
+                                         and all(isinstance(k, str) and len(k) <= 100 for k in want)):
+                return jsonify({"error": "sources must be a list of the forecasts' keys, or null"}), 400
+            _engine_write(lambda st: st.set_meta(_sf.META_KEY, want))
+            picked = want
+        else:
+            picked = store_access.store().get_meta(_sf.META_KEY)
+        got = _solar_forecast_read(force=request.args.get("fresh") == "1")
+        used = {s["key"] for s in _sf.chosen(got["sources"], picked)}
+        return jsonify({"automatic": picked is None, "error": got["error"], "sources": [
+            {"key": s["key"], "name": s["name"], "dashboard": s["dashboard"], "available": bool(s["hh"]),
+             "used": s["key"] in used} for s in got["sources"]]})
+    except Exception as e:
+        return _error_reply(e)
+
+
 @app.route("/api/solar", methods=["POST"])
 def api_solar_save():
     """Replace the arrays and their sensors. A yield sensor no longer on any array takes its half-hours with

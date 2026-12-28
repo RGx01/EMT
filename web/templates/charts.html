@@ -805,6 +805,11 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
         <input type="checkbox" id="bar-solar-exp" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
         Export
       </label>
+      <label id="bar-solar-fc-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"
+             title="What your solar forecast in Home Assistant expects, as a dashed line">
+        <input type="checkbox" id="bar-solar-fc" checked onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
+        Forecast
+      </label>
       <label id="bar-standing-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;">
         <input type="checkbox" id="bar-standing-cb" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
         <span>Inc. standing charge</span>
@@ -1416,7 +1421,7 @@ function barPdfSettings() {
       : Array.from(barActiveYears).sort().join(', '));
   var _sby = document.getElementById('bar-solar-by');
   if (shown(_sby) && _sby.selectedIndex >= 0) add('Solar', _sby.options[_sby.selectedIndex].text);
-  var opts = [['bar-solar-exp-wrap', 'bar-solar-exp', 'Export'],
+  var opts = [['bar-solar-exp-wrap', 'bar-solar-exp', 'Export'], ['bar-solar-fc-wrap', 'bar-solar-fc', 'Forecast'],
               ['bar-standing-wrap', 'bar-standing-cb', 'Standing charge'],
               ['bar-credits-wrap', 'bar-credits-cb', barCreditChoice() === 'free' ? 'Free electricity credits' : 'All credits'],
               ['bar-net-wrap', 'bar-net-cb', null], ['bar-run-wrap', 'bar-run-cb', 'Running total'],
@@ -1945,6 +1950,7 @@ function barSaveState() {
       accStanding: barAccIncStanding,
       span:        barSpanId,
       solarExp:    barSolarExport(),
+      solarFc:     barSolarFcWanted(),
       solarBy:     barSolarDetail(),
     }));
   } catch(e) {}
@@ -2010,6 +2016,8 @@ function barLoadState(availableYears) {
     if (st.show === 'solar' && barHasSolar) { barShow = 'solar'; barSolarPrevMetric = barMetric; barMetric = 'kwh'; }
     var _se = document.getElementById('bar-solar-exp');
     if (_se) _se.checked = st.solarExp === true;
+    var _sf = document.getElementById('bar-solar-fc');
+    if (_sf) _sf.checked = st.solarFc !== false;
     var _sb = document.getElementById('bar-solar-by');
     if (_sb) _sb.value = (st.solarBy === 'inverters' || st.solarBy === 'total') ? st.solarBy : 'strings';
     if (typeof st.accSeries === 'string') barAccSeries = st.accSeries;
@@ -3717,6 +3725,7 @@ function barBrSyncUI() {
   var so = barSolar();
   vis('bar-net-wrap', !on && !fl && !so, 'flex');
   vis('bar-solar-exp-wrap', so, 'flex');
+  vis('bar-solar-fc-wrap', so && barSolarFcHeld(), 'flex');
   vis('bar-solar-by', so && barSolarByOffered(), '');
   vis('bar-metric-seg', !so, '');           // kWh only
   vis('bar-car-seg', !so && !!EMT.hasEvMeter, 'inline-flex');   // no car in the panels' yield
@@ -3911,7 +3920,47 @@ function barSolarDatasets(aggList) {
     ds.push({label: 'Export', _col: 'exp', data: aggList.map(function(a) { return -Math.round((a.exp_kwh || 0) * 1000) / 1000; }),
              backgroundColor: barExportColor, borderRadius: 3, stack: 'main'});
   }
+  if (barSolarFcOn()) {
+    var ls = barLineStyle(aggList.length);
+    ds.push({type: 'line', label: 'Forecast', _forecast: true, _col: 'forecast',
+             data: aggList.map(function(a) { var v = barSolarFcOf(a); return v == null ? null : Math.round(v * 1000) / 1000; }),
+             borderColor: barNetColor(), backgroundColor: barNetColor(), borderDash: [5, 4], borderWidth: ls.width,
+             pointRadius: 0, pointHitRadius: 6, pointHoverRadius: 4, fill: false, tension: 0.3,
+             stack: 'forecast', order: -1});       // its own stack: beside the bars, not on them
+  }
   return ds;
+}
+
+// ── The forecast on the HH view (the solar yield design §6, 28 Dec 2026) ──
+// The day's half-hours from Home Assistant, where it has a forecast for them: read when the Solar yield HH view is
+// shown, again after five minutes, and never kept by EMT. A failed read leaves the chart as it is.
+var barSolarFc = {date: null, slots: {}, names: [], at: 0, busy: null};
+function barSolarFcWanted() { var cb = document.getElementById('bar-solar-fc'); return !cb || cb.checked; }
+function barSolarFcHeld() {
+  return barPeriod === 'hh' && barSolarFc.date === barHHDate && Object.keys(barSolarFc.slots).length > 0;
+}
+function barSolarFcOn() { return barSolar() && barSolarFcWanted() && barSolarFcHeld(); }
+// a slot's forecast, kWh: its half-hour's, or its share of it where blocks are shorter; null where there is none
+function barSolarFcOf(a) {
+  if (!a || !a.slot) return null;
+  var bm = barBlockMinutes || 30, m = +a.slot.slice(14, 16);
+  var v = barSolarFc.slots[a.slot.slice(0, 14) + (m < 30 ? '00' : '30') + ':00'];
+  return v == null ? null : v * Math.min(1, bm / 30);
+}
+function barSolarFcLoad() {
+  var day = barHHDate;
+  if (barSolarFc.busy === day || (barSolarFc.date === day && Date.now() - barSolarFc.at < 3e5)) return;
+  barSolarFc.busy = day;
+  fetch(apiUrl('/api/solar/forecast?date=' + encodeURIComponent(day))).then(function(r) { return r.json(); })
+    .catch(function() { return {error: true}; })
+    .then(function(d) {
+      if (barSolarFc.busy !== day) return;               // another day was asked for since
+      var was = barSolarFc, same = was.date === day;
+      var slots = d.error ? (same ? was.slots : {}) : (d.slots || {});
+      barSolarFc = {date: day, slots: slots, names: d.names || (same ? was.names : []), at: Date.now(), busy: null};
+      if (barSolar() && barPeriod === 'hh' && barHHDate === day &&
+          JSON.stringify(slots) !== JSON.stringify(same ? was.slots : {})) barRender();
+    });
 }
 
 // The hover's lines under a Solar yield bar: the Site's total and the export, each inverter's total beside its
@@ -3930,6 +3979,8 @@ function barSolarFoot(agg) {
       (any ? '  its strings: ' + sum.toFixed(3) + ' kWh' : '') +
       (rest > 0.0005 ? '  rest of it: ' + rest.toFixed(3) + ' kWh' : '');
   });
+  if (barSolarFcOn() && barSolarFcOf(agg) != null)
+    out += '\nForecast' + (barSolarFc.names.length ? ' (' + barSolarFc.names.join(' + ') + ')' : '') + ': ' + barSolarFcOf(agg).toFixed(3) + ' kWh';
   if (agg.solar_est_kwh > 0.0005) out += '\nFrom HA’s hourly figures (each hour halved): ' + agg.solar_est_kwh.toFixed(3) + ' kWh';
   return out;
 }
@@ -3937,6 +3988,8 @@ function barSolarFoot(agg) {
 function barSolarLegend(el, dot) {
   barSolarSegments().forEach(function(seg) { el.innerHTML += dot(seg.color, barSolEsc(seg.label)); });
   if (barSolarExport()) el.innerHTML += dot(barExportColor, 'Export');
+  if (barSolarFcOn()) el.innerHTML += '<span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);">' +
+    '<span style="display:inline-block;width:18px;border-top:2px dashed ' + barNetColor() + ';"></span>Forecast</span>';
 }
 
 // The Solar yield view's table's columns: each inverter's strings and its "rest of" where above 0, then its total
@@ -3965,12 +4018,12 @@ function barSolarColumns() {
 // The Solar yield view's table: each bar's yield by the columns above, and its export when shown
 function barSolarBuildTable(tbl, aggList, labels, pd) {
   barSolarShown = aggList;
-  var exp = barSolarExport(), cols = barSolarColumns();
+  var exp = barSolarExport(), cols = barSolarColumns(), fc = barSolarFcOn(), tf = 0;
   var th = function(color, text, key) {
     return '<th data-col="' + barSolEsc(key) + '"><span class="bar-legend-dot" style="background:' + color + ';margin-right:5px;"></span>' + barSolEsc(text) + '</th>'; };
   var html = '<thead><tr><th style="cursor:pointer;user-select:none;" onclick="barToggleSort()" title="Click to change sort order">Period <span id="bar-sort-arrow">' +
     (barSortDesc ? '↓' : '↑') + '</span></th>' + cols.map(function(c) { return th(c.color, c.label, c.key); }).join('') +
-    th(BAR_SOLAR_COLOR, 'Total', 'total') + (exp ? th(barExportColor, 'Export', 'exp') : '') + '</tr>';
+    th(BAR_SOLAR_COLOR, 'Total', 'total') + (fc ? th(barNetColor(), 'Forecast', 'forecast') : '') + (exp ? th(barExportColor, 'Export', 'exp') : '') + '</tr>';
   var ty = 0, te = 0, any = false, body = '', tcol = cols.map(function() { return null; });
   var idx = labels.map(function(_, i) { return i; });
   if (barSortDesc) idx = idx.slice().reverse();
@@ -3979,6 +4032,8 @@ function barSolarBuildTable(tbl, aggList, labels, pd) {
     var a = aggList[i], y = a.solar_kwh, e = r3(a.exp_kwh || 0), by = barSolarBy(a);
     if (y != null) { y = r3(y); ty += y; any = true; }
     te += e;
+    var f = fc ? barSolarFcOf(a) : null;
+    if (f != null) { f = r3(f); tf += f; }
     var cells = '';
     cols.forEach(function(c, k) {
       var v = by[c.key] == null ? null : r3(by[c.key]);
@@ -3987,12 +4042,12 @@ function barSolarBuildTable(tbl, aggList, labels, pd) {
     });
     body += '<tr data-row="' + i + '"><td>' + barPeriodLabel(labels[i], i, pd) + '</td>' + cells + '<td>' + (y == null ? '—' : barFmt(y)) +
       (a.solar_est_kwh > 0.0005 ? ' <span title="Part of it from HA’s hourly figures, each hour halved" style="color:var(--muted);">≈</span>' : '') +
-      '</td>' + (exp ? '<td>' + barFmt(-e) + '</td>' : '') + '</tr>';
+      '</td>' + (fc ? '<td>' + (f == null ? '—' : barFmt(f)) + '</td>' : '') + (exp ? '<td>' + barFmt(-e) + '</td>' : '') + '</tr>';
   });
   html += '<tr class="totals-row"><td style="font-weight:600;">Totals</td>' +
     tcol.map(function(v) { return '<td>' + (v == null ? '—' : barFmt(r3(v))) + '</td>'; }).join('') +
     '<td>' + (any ? barFmt(r3(ty)) : '—') +
-    '</td>' + (exp ? '<td>' + barFmt(-r3(te)) + '</td>' : '') + '</tr></thead><tbody>' + body + '</tbody>';
+    '</td>' + (fc ? '<td>' + barFmt(r3(tf)) + '</td>' : '') + (exp ? '<td>' + barFmt(-r3(te)) + '</td>' : '') + '</tr></thead><tbody>' + body + '</tbody>';
   tbl.innerHTML = html;
 }
 
@@ -4297,6 +4352,7 @@ function barRender() {
   if (barPeriod === 'hh') {
     if (_calSeg) _calSeg.style.display = 'none';
     if (barHHDataDate !== barHHDate) { barLoadHH(); return; }
+    if (barSolar()) barSolarFcLoad();
   } else if (_calSeg) {
     _calSeg.style.display = barPeriod === 'span' ? 'none' : '';   // a span is its own dates
   }
@@ -5603,7 +5659,7 @@ function barTrfSyncUI() {
   // Period | Span stays, as on the other views: Period is all of history, Span one span (design §3b)
   ['bar-res-seg', 'bar-cal-seg', 'bar-metric-seg', 'bar-order-seg', 'bar-standing-wrap',
    'bar-acc-standing-wrap', 'bar-credits-wrap', 'bar-net-wrap', 'bar-run-wrap', 'bar-sort-btn', 'bar-tariff-wrap', 'bar-eras-wrap',
-   'bar-car-seg', 'bar-solar-by', 'bar-solar-exp-wrap', 'bar-flow-head', 'bar-br-wrap', 'bar-br-series',
+   'bar-car-seg', 'bar-solar-by', 'bar-solar-exp-wrap', 'bar-solar-fc-wrap', 'bar-flow-head', 'bar-br-wrap', 'bar-br-series',
    'bar-br-note', 'bar-series-slot', 'bar-acc-wrap'].forEach(function(id) { vis(id, false); });
   vis('barChart', true, '');
   vis('bar-acc', false);
@@ -6356,7 +6412,7 @@ function barCmpSyncUI() {
   function vis(id, show, how) { var e = document.getElementById(id); if (e) e.style.display = show ? (how || '') : 'none'; }
   ['bar-period-seg', 'bar-res-seg', 'bar-cal-seg', 'bar-metric-seg', 'bar-order-seg', 'bar-standing-wrap',
    'bar-acc-standing-wrap', 'bar-credits-wrap', 'bar-net-wrap', 'bar-run-wrap', 'bar-sort-btn', 'bar-tariff-wrap', 'bar-eras-wrap',
-   'bar-solar-by', 'bar-solar-exp-wrap', 'bar-flow-head', 'bar-br-wrap', 'bar-br-series',
+   'bar-solar-by', 'bar-solar-exp-wrap', 'bar-solar-fc-wrap', 'bar-flow-head', 'bar-br-wrap', 'bar-br-series',
    'bar-br-note', 'bar-series-slot', 'bar-acc-wrap', 'bar-acc'].forEach(function(id) { vis(id, false); });
   vis('barChart', true, '');
   vis('bar-cmp-wrap', true, 'flex');

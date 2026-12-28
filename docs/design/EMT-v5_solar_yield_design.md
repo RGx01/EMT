@@ -91,3 +91,30 @@ survives an EMT restart or outage, and gives a sensor set today the years behind
   used of the panels' output.
 - **Insights, the Overview, Running total and Flow** do not show the yield.
 - **The setup wizard** has no solar field; both are set on the Site tab.
+
+## 6. The forecast (28 Dec 2026)
+
+The user: "show the forecast on the solar yield HH chart and on the PV overview card, I use solcast, would it need
+the user to say which one is configured in settings?", then "if the energy dashboard is not configured then you'd
+need a setting in EMT? users could have multiple integrations?"
+
+- **From Home Assistant, by its own standard.** `energy/solar_forecast` answers `{config entry: {wh_hours: {period
+  start: Wh}}}` for each forecast chosen on the Energy dashboard, whatever the integration (read in HA core, 28 Dec
+  2026: Forecast.Solar and Victron Remote Monitoring in core, Solcast and Open-Meteo from HACS). `energy/info` names
+  the integrations that can answer and `config_entries/get` their titles. No key and no call to a forecast service.
+- **Without the dashboard**, HA gives no standard answer. Solcast's day sensors carry the half-hours themselves
+  (`detailedForecast`: `period_start`, `pv_estimate` in kW), so it is read from them; it may be set up once only, so
+  it keeps the entry's key either way. Its dashboard figures follow the estimate chosen in Solcast (10, 50 or 90);
+  its sensors are read at `pv_estimate`. Another integration's sensors have totals alone: Settings says to choose it
+  on the dashboard.
+- **Several.** HA's dashboard adds together all that are chosen. Automatic here is one integration's: several
+  entries of one are its roof faces, but two integrations are two opinions of the same roof, and adding them would
+  double it. Settings' Solar card lists every one found; ticking replaces automatic (`store_meta`
+  `solar_forecast_sources`: the keys, `[]` for none, null for automatic). The list is there, and Home Assistant
+  asked for it, only once the site has a saved inverter that is not archived. The chart's hover names what is used.
+- **Never kept.** Read for a page when it asks, held five minutes for all of them. An earlier day shows what the
+  integration still has for it, which may have been revised since. Comparing the forecast with the yield over months
+  would need each day's kept as it stood; not built.
+- **Shown** as a dashed line on the HH Solar yield view (a box, on by default), its hover and table; and under the
+  first PV dial on the Overview: made today, still forecast today, tomorrow. The forecast is the whole home's, so it
+  is not split between inverters. No PV power sensor, no dial and so no card for it.

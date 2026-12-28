@@ -93,6 +93,8 @@ DENY = {
     "/api/detect-bcd": "Home Assistant state",
     "/api/backfill/reach": "plans an Octopus import",
     "/api/historical/site-plan": "discovers sites from Home Assistant history",
+    "/api/solar/forecast": "Home Assistant state",
+    "/api/solar/forecast/sources": "Home Assistant state",
     "/api/carbon": "calls carbonintensity.org.uk on every request, uncached",
     "/api/update-check": "calls GitHub",
     "/api/settle-history-status": "polled by the phase tracker instead",

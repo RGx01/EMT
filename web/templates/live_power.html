@@ -189,6 +189,7 @@ body.ov-drag-active .ov-arranging .ov-row { animation: none; }
 .td-tip .m { color: var(--muted); }
 /* compact: the power cards as gauges only (22 Nov 2026, the user) */
 .ov-power-row.compact .td { display: none; }
+.ov-power-row.compact .pv-fc { display: none; }
 /* the car's 6 hours on IOG-SMB: charged, planned, left */
 .ev-cap { flex: 1 1 96px; min-width: 88px; max-width: 150px; align-self: center; display: flex;
   flex-direction: column; gap: 1px; }
@@ -250,6 +251,9 @@ body.ov-drag-active, body.ov-drag-active * { cursor: grabbing !important; }
   white-space: nowrap; }
 .ov-power-row .dev-gauge .inv-gauge-wrap, .pv-gauge-wrap { width: 100%; max-width: 112px; height: 62px; }
 .pv-gauge-wrap svg { width: 100%; height: 100%; overflow: visible; }
+/* the panels' forecast under the PV dial (28 Dec 2026) */
+.pv-fc { width: 100%; font-size: 12px; line-height: 17px; color: var(--muted); text-align: center; }
+.pv-fc b { color: var(--text); font-weight: 600; }
 .batt-v { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 0 auto; }
 .battery-icon.v { width: 22px; height: 44px; margin-top: 6px; }
 .battery-icon.v::after { top: -6px; right: auto; left: 50%; transform: translateX(-50%); width: 10px; height: 4px;
@@ -2830,12 +2834,45 @@ function buildSocCard(meterId, info) {
       '<path d="M3 3h4M3 3v4M13 3h-4M13 3v4M3 13h4M3 13v-4M13 13h-4M13 13v-4"/></svg></button>') +
     '<div class="card-title" style="font-size:12px;align-self:flex-start;">' + icon + ' ' + label + '</div>' +
     gaugeSection +
+    (pvGauge ? '<div class="pv-fc" style="display:none;"></div>' : '') +
     // the car on IOG-SMB: today's noon-to-noon 6 hours, charged and planned (22 Nov 2026, the user)
     // today against yesterday; a battery with an SoC sensor can switch to its SoC
     // the Solar card is no meter's: it has no day of its own to show
     (isSolar ? '' : '<div class="td" id="td-' + meterId + '" data-td-kind="device" data-td-soc="' + (isBatt && info.soc_entity ? '1' : '') + '"></div>') +
   '</div>';
 }
+
+// ── The solar forecast (the solar yield design §6, 28 Dec 2026) ──
+// Under the PV dial: made today, still to come today, and tomorrow. The forecast is the home's, not an inverter's,
+// so it is on the first card with a PV dial, and says "all panels" where there are more.
+var _pvFc = null, _pvFcBusy = false;
+function _pvFcHtml(d, many) {
+  if (!d || !d.found) return '';
+  var k = function(v) { return '<b>' + v.toFixed(1) + '</b> kWh'; }, out = [], t = [];
+  if (d.made_kwh != null) t.push(k(d.made_kwh) + ' made');
+  if (d.left_kwh != null) t.push(k(d.left_kwh) + ' still forecast');
+  if (t.length) out.push('Today: ' + t.join(' · '));
+  if (d.tomorrow_kwh != null) out.push('Tomorrow: ' + k(d.tomorrow_kwh) + ' forecast');
+  if (d.left_kwh == null && d.tomorrow_kwh == null) return '';
+  return (many ? 'All panels<br>' : '') + out.join('<br>');
+}
+function _pvFcRender() {
+  var els = document.querySelectorAll('#soc-cards-container .pv-fc');
+  els.forEach(function(el, i) {
+    var h = i === 0 ? _pvFcHtml(_pvFc, els.length > 1) : '';
+    if (el.innerHTML !== h) el.innerHTML = h;
+    el.style.display = h ? '' : 'none';
+    if (i === 0) el.title = h ? 'From ' + (_pvFc.names || []).join(' + ') + ', in Home Assistant' : '';
+  });
+}
+function _pvFcLoad() {
+  if (_pvFcBusy || !document.querySelector('#soc-cards-container .pv-fc')) return;
+  _pvFcBusy = true;
+  fetch(apiUrl('/api/solar/forecast')).then(function(r) { return r.json(); })
+    .then(function(d) { if (!d.error) { _pvFc = d; _pvFcRender(); _expandSync(); } })
+    .catch(function() {}).then(function() { _pvFcBusy = false; });
+}
+setInterval(_pvFcLoad, 300000);
 
 // ── Expand / collapse overlay ──────────────────────────────────────────────
 // Cards stay in the DOM. On expand, we clone the card's innerHTML into a
@@ -2862,7 +2899,7 @@ var _agileOrigWrap = null; // an expanded Agile card's own .power-history-wrap
 // is moved into the view, or the view has its own .td. The card is looked up each time, as it may have been rebuilt.
 var _expandSel = null;     // the expanded card
 var _EXPAND_PARTS = {
-  power:  ['.card-title', '.dev-gauges'],
+  power:  ['.card-title', '.dev-gauges', '.pv-fc'],
   carbon: ['.carbon-current', '.carbon-index', '.carbon-forecast', '.carbon-time-labels', '.carbon-note'],
   agile:  ['.card-title', '.power-history-legend', '.agile-compare'],
   ph:     ['.power-history-legend']
@@ -3074,6 +3111,7 @@ function updateSocCards(socSensors) {
       container.appendChild(tmp.firstChild);
       _ovRefresh();
       _tdRender(document.getElementById('td-' + mid));
+      if (container.lastChild.querySelector('.pv-fc')) { if (_pvFc) _pvFcRender(); else _pvFcLoad(); }
       // Initialise gauge arc after DOM insertion
       if (info.power_entity) {
         setTimeout(function() { setInvGauge(mid, info.power_kw); }, 0);
