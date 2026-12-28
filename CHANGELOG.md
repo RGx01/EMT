@@ -5,7 +5,7 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
-## [Unreleased]
+## [2026.12.16] — 2026-12-28
 
 - **Usage Stats' HH view keeps up with each new half-hour.** Left open on today's half-hours, the chart could move
   its "now" line on without adding the half-hour that had just finished, most often when the page was in the
