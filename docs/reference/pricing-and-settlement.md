@@ -328,7 +328,7 @@ before the latest issued), the events from Octopus's app backend (`kraken_api_cl
 bare). Each is asked only where the supplier offers it (`suppliers.offers`: Octopus both; EDF its credits and
 statements alone, so its free electricity credits come without their hours). An update that asks for more (`_CREDITS_ASK`) asks at once and in full, not a day later. A
 failure keeps what is held and warns once until it answers again. A support
-file drops a credit's `note`.
+file drops a credit's `note`. The bill leaves out a note that is the supplier's own code (EDF's `SMART_CHARGING_SAVINGS…`).
 
 ## The car's share on the charts
 

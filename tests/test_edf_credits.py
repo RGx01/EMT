@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
+import account_credits                              # noqa: E402
 import billing_view                                 # noqa: E402
 import engine                                       # noqa: E402
 import suppliers                                    # noqa: E402
@@ -40,7 +41,8 @@ NODES = [
     credit(2, "2026-11-05", "Smart charging saving", "SMART_CHARGING_SAVING", 500, note="Smart charging October"),
     credit(3, "2026-11-05", "Referred account referral reward", "REFERRED_ACCOUNT_REFERRAL_REWARD", 1000,
            note="Joined with A-0000DEF8"),
-    credit(4, "2026-12-05", "Smart charging saving", "SMART_CHARGING_SAVING", 500, doc="S2"),
+    credit(4, "2026-12-05", "Smart charging saving", "SMART_CHARGING_SAVING", 500, doc="S2",
+           note="SMART_CHARGING_SAVINGSNOVEMBER26"),
     credit(5, "2026-11-05", "Electricity charge reversed", "SOMETHING_OF_EDFS", -4000, reversed_=True),
     {"node": {"__typename": "Charge", "id": 90, "title": "Electricity"}},
 ]
@@ -91,6 +93,18 @@ class OnTheBill(unittest.TestCase):
         later = self.rows(11, 12)
         self.assertEqual(later[0]["text"], "Credits on your statement of 7 Dec")
         self.assertEqual(later[-1]["value"], "£55.00")
+
+    def test_a_note_that_is_a_code_is_left_out(self):
+        # 28 Dec 2026, an EDF bill: 'Smart charging saving · 6 Dec — "SMART_CHARGING_SAVINGSDECEMBER26"'
+        self.assertIn(("Smart charging saving · 5 Dec", "5.00"),
+                      [(r["text"], r.get("value")) for r in self.rows(11, 12)])
+
+    def test_a_note_in_words_still_shows(self):
+        """GUARD: passes before the fix too."""
+        self.assertIn("Smart charging saving · 5 Nov — “Smart charging October”", [r["text"] for r in self.rows(10, 11)])
+        c = {"title": "Goodwill", "posted_date": "2026-11-05"}
+        for note in ("GOODWILL", "SORRY FOR THE DELAY", "Ref AB_12 agreed"):
+            self.assertIn(note, account_credits._credit_text(dict(c, note=note), None, None))
 
     def test_a_reversed_one_is_listed_not_counted(self):
         corr = [r for r in self.rows(10, 11) if r.get("cls") == "correction"]
