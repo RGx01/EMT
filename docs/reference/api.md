@@ -127,6 +127,10 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   what that moves it by (`agile_bill.statement_day_adjustments`), and a label stays within pennies of its
   card; Today and This Year stay what was used. This Bill carries `statement_rounded` — its period has
   Agile half-hours — for the card's **?**: its total is the statement's, its rows the meter's (26 Nov 2026).
+  `net_cost` is before the supplier's credits. A period with any (but Today) also carries `credits`,
+  `after_credits` and `headline_text` — "£x after credits", as the picker prints it — and `include=rows` a
+  **Credits** row (`billing_view.period_credits`). `include=billing`'s card carries the same as `headline`,
+  beside its `total` (28 Dec 2026). None of them where there are no credits.
 
 ## Route families
 

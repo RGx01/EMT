@@ -3211,7 +3211,12 @@ function refreshBilling() {
       (d.periods || []).forEach(function(p) { P[p.key] = p; });
       BILL_CARDS.forEach(function(c) {
         var p = P[c[1]];
-        if (p) updateBillingCard(c[0], p.net_cost, p.rows, p.label, BILL_CURRENCY, !!p.statement_rounded);
+        if (!p) return;
+        // after credits where the bill has any, as the Billing tab's headings; said beside the dates, as a
+        // compact card hides the Credits row
+        var cr = p.after_credits != null;
+        updateBillingCard(c[0], cr ? p.after_credits : p.net_cost, p.rows, p.label + (cr ? ' · after credits' : ''),
+                          BILL_CURRENCY, !!p.statement_rounded);
       });
       if (tok) _billToken = tok;
       _billRedrawPill();

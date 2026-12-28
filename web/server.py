@@ -7943,6 +7943,7 @@ def api_periods():
             _mm = next(((m.get("meta") or {}) for m in (load_config().get("meters") or {}).values()
                         if not (m.get("meta") or {}).get("sub_meter")), {})
             currency = _mm.get("currency_symbol", "£")
+            from bill_card import money as _money
             by_day = {}
             for r in rows:
                 by_day.setdefault(r["day"], []).append(r)
@@ -7964,7 +7965,7 @@ def api_periods():
                     _a = sum(v for d, v in _adj.items() if p["start"] <= d < p["end"])
                     if _a:
                         p["net_cost"] = round(p["net_cost"] + _a, 2)
-                p["net_cost_text"] = "%s%.2f" % (currency, p["net_cost"])   # as the picker prints it
+                p["net_cost_text"] = _money(p["net_cost"], currency)   # as the picker prints it
                 p["has_data"] = bool(rs)
             if kind == "live":
                 # This Bill shows the Billing card's Total Bill — the statement's rounding (import
@@ -7979,10 +7980,20 @@ def api_periods():
                                                        p["start_utc"], p["end_utc"])[0]
                         if _summ:
                             p["net_cost"] = _bc_t.bill_total(_summ)
-                            p["net_cost_text"] = "%s%.2f" % (currency, p["net_cost"])
+                            p["net_cost_text"] = _money(p["net_cost"], currency)
                         # the card's ? : its total takes Agile's rounding, its rows the meter's
                         p["statement_rounded"] = bool(_ab.statement_day_adjustments(
                             store, tz_name, p["start_utc"], p["end_utc"]))
+            # The totals quoted away from the card are after the supplier's credits, as the card's last line
+            # (28 Dec 2026, the user). `net_cost` stays the bill before them; Today has none: a credit is no
+            # day's use. `headline_text`, where there are some, is what the picker prints.
+            import billing_view as _bv_c
+            _cr = _bv_c.period_credits(store, tz, [(p["start"], p["end"]) for p in out])
+            for p, c in zip(out, _cr):
+                if c and p["has_data"] and p.get("key") != "today":
+                    p["credits"] = c
+                    p["after_credits"] = round(p["net_cost"] - c, 2)
+                    p["headline_text"] = _money(p["after_credits"], currency) + _bv_c.AFTER_CREDITS
         if "rows" in include and out:
             # Live Power's card rows per window, folded from ONE per-day pass
             # (get_day_live_rollups) — the rows /api/billing built with six queries per
@@ -7998,6 +8009,8 @@ def api_periods():
                 d0, d1 = _date.fromisoformat(p["start"]), _date.fromisoformat(p["end"])
                 ds = [(d0 + _td2(days=i)).isoformat() for i in range((d1 - d0).days)]
                 p["rows"] = _bc.live_rows(live, ds, _cfg, _ev)
+                if p.get("credits"):                # so the lines still make the total
+                    p["rows"].append({"label": "Credits", "cost": -p["credits"]})
         if "carbon" in include and out:
             # Net carbon (g) per period, the main meter's: `has_carbon` from the count of
             # blocks carrying any — a period of real net zero is not "no data".

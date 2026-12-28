@@ -299,7 +299,10 @@ last statement to this one and end a few days into the next bill. Octopus leaves
 statements, so the own dates then stand in, taken the same way: a fortnight before the last day, or the first. Credits on no statement yet sit in the bill
 period holding today; one older than every statement held, by its posted date; and with no statement held, all by
 posted date, which the heading says. Their total and the bill after credits follow; the Total Bill
-itself is unchanged — it is what EMT settles against the supplier's bill. **Corrections** a statement lists —
+itself is unchanged — it is what EMT settles against the supplier's bill. The totals quoted away from the card — the
+Billing tab's headings and period picker, the Overview's This Bill and This Year — are after credits where the period
+has any, and say so (28 Dec 2026; `placed_day` puts a credit in the same period for them, the card and Usage Stats).
+**Corrections** a statement lists —
 `REVERSED_ACCOUNT_CHARGE`, a negative or reversed credit — are shown with their sign and not counted: they
 correct an earlier statement, and EMT's bill for that period is already right. Titles are the statement's where
 Octopus's own differ (`STATEMENT_TITLES`: "Referral reward", "Reversed account charge"), and no account number

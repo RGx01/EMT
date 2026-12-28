@@ -20,12 +20,16 @@ no store, no clock.
                               Rows of the card's own kinds, every figure formatted, so the page, the PDF and
                               the copy print them as they print the rest. With no statement held (none
                               fetched yet), the credits by the date they were posted, as first built;
+  * credits_by_period(...)  — what each of several periods' cards counts, in pence, for the totals quoted
+                              away from the card (the period picker, the Overview's cards);
   * usage_credits(...)      — the counted credits as Usage Stats draws them: each on one local day, its own
                               date kept inside the bill the card lists it on, and whether it is free electricity;
   * without_account_numbers — a referral credit's title names the other customer's account: never stored.
 """
 import re
 from datetime import datetime, timedelta, timezone
+
+from bill_card import money
 
 WEEKEND_HAPPY_HOUR = "WEEKEND_HAPPY_HOUR"
 REBILL_REASONS = frozenset({"REVERSED_ACCOUNT_CHARGE"})
@@ -116,6 +120,25 @@ def statement_of(c: dict, statements: list, tz=None):
     return None
 
 
+def placed_day(c: dict, statements: list, tz=None, today: str = None):
+    """The local day that says which period's card lists `c`: its statement's charged_day; `today` where it is on
+    no statement yet; its posted date where it is older than every statement held, or none is held."""
+    if statements:
+        st = statement_of(c, statements, tz)
+        if st:
+            return charged_day(st)
+        if not before_statements(c, statements, tz):
+            return today
+    return (c.get("posted_date") or "")[:10]
+
+
+def credits_by_period(credits, statements, periods, tz=None, today: str = None) -> list:
+    """The counted credits of each period, pence — the "Credits" line card_rows gives it. `periods`:
+    [(first day, day after the last)], ISO, in any order; they may overlap (a bill and its year)."""
+    days = [(placed_day(c, statements, tz, today), c["gross_p"]) for c in credits or [] if counted(c)]
+    return [sum(p for d, p in days if d and frm <= d < to) for frm, to in periods]
+
+
 def match_happy_hours(credits: list, events: list) -> dict:
     """{credit id: event} for the Weekend Happy Hour credits that pay a joined event."""
     evs = sorted((e for e in events or [] if e.get("event_type") == WEEKEND_HAPPY_HOUR
@@ -188,13 +211,7 @@ def usage_credits(credits, statements, periods, tz=None, today: str = None) -> l
     which the card lists in the period holding today."""
     out = []
     for c in _sort([c for c in credits or [] if counted(c)]):
-        day, at = c["posted_date"][:10], None
-        if statements:
-            st = statement_of(c, statements, tz)
-            if st:
-                at = charged_day(st)
-            elif not before_statements(c, statements, tz):
-                at = today
+        day, at = c["posted_date"][:10], placed_day(c, statements, tz, today)
         for frm, to in periods or []:
             if at and frm <= at < to:
                 last = (datetime.fromisoformat(to) - timedelta(days=1)).date().isoformat()
@@ -269,7 +286,7 @@ def card_rows(credits, events, points, local_from: str, local_to: str, utc_from:
                      "value": "%s%.2f" % (currency, total / 100.0)})
         if bill_total is not None:
             rows.append({"type": "line_block", "cls": "after-credits", "text": "Bill after credits",
-                         "value": "%s%.2f" % (currency, float(bill_total) - total / 100.0)})
+                         "value": money(float(bill_total) - total / 100.0, currency)})
     if took:
         if not groups:
             rows.append({"type": "title", "text": "Octoplus", "mpan": None, "reads": None, "indent": False})

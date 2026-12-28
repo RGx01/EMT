@@ -64,6 +64,13 @@ def paren(v, n):
     return f"({-v:.{n}f})" if v < 0 else f"{v:.{n}f}"
 
 
+def money(v, currency="£"):
+    """A total as it is quoted: "-£10.22", the minus before the currency, as Usage Stats and the Overview
+    write it (28 Dec 2026, the user; it read "£-10.22"). A bill's own lines keep paren's brackets."""
+    text = f"{abs(v):.2f}"
+    return ("-" if v < 0 and float(text) else "") + currency + text
+
+
 def rate_rows(channels, totals=None):
     """Per-rate rows for a channel {rate: {kwh, cost}}, ascending by rate.
     Returns (rows, total_kwh, total_cost): totals are the sum of the ROUNDED per-rate
@@ -304,9 +311,9 @@ def card(summary, currency="£", site_name=None):
                                  "text": f"Standing charge (exc): {bm['standing_days']} days @ {currency}{bm['standing_rate_exc']:.4f}/day",
                                  "value": f"{bm['standing_exc']:.2f}"})
             rows.append({"type": "line", "cls": "bill-method", "text": bm.get("vat_label") or f"VAT @ {bm['vat_rate'] * 100:.0f}%",
-                         "value": f"{currency}{bm['vat_amount']:.2f}"})
+                         "value": money(bm["vat_amount"], currency)})
             rows.append({"type": "line", "cls": "channel-total", "text": "Total incl. VAT",
-                         "value": f"{currency}{bm['inc_total']:.2f}"})
+                         "value": money(bm["inc_total"], currency)})
         else:
             plain, raw_kwh_r, raw_cost_r = rate_rows(main_import_raw)
             split = split_rows(summary)
@@ -348,7 +355,7 @@ def card(summary, currency="£", site_name=None):
     # bill method's import incl. VAT less each export credit as printed above. Off, Total Bill is
     # compute_period_net (each local day's net to the penny, summed), which agrees with Usage
     # Stats day by day. The two can differ by pennies; each matches its own lines.
-    total = f"{currency}{bill_total(summary):.2f}"
+    total = money(bill_total(summary), currency)
     rows.append({"type": "line_block", "cls": "grand-total", "text": "Total Bill", "value": total})
     return {"site": site_name, "total": total, "rows": rows}
 
