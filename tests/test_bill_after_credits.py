@@ -166,5 +166,39 @@ class TheBillingTab(_Served):
         self.assertIn("total = bill.card.headline || bill.card.total", src)
 
 
+class AMinusBeforeThePound(unittest.TestCase):
+    """28 Dec 2026, the user: a bill in your favour read "£-10.22" in Billing, "-£20.06" on the Overview."""
+
+    def test_money(self):
+        import bill_card
+        self.assertEqual([bill_card.money(v) for v in (-10.22, 10.22, 0, -0.001)],
+                         ["-£10.22", "£10.22", "£0.00", "£0.00"])
+
+    def test_the_bill_after_credits(self):
+        rows = AC.card_rows([_c(1, "2026-09-20", 500)], [], None, "2026-09-03", "2026-10-03", "", "", LON, bill_total=2)
+        self.assertEqual([r["value"] for r in rows if r.get("cls") == "after-credits"], ["-£3.00"])
+
+    def test_the_card_the_heading_and_the_list(self):
+        for credits in ([], [_c(1, "2026-09-20", 60, doc="s9")]):
+            st = _store()
+            self.addCleanup(st.close)
+            st._conn.execute("UPDATE blocks SET exp_cost = 9 WHERE meter_id = 'electricity_main' AND exp_kwh > 0")
+            st._conn.commit()
+            st.upsert_account_statements([_s("s9", "2026-09-03", "2026-10-02", "2026-10-08")])
+            st.upsert_account_credits(credits)
+            card = billing_view.period_billing(st, CFG, TZ, "2026-09-02T23:00:00", "2026-10-02T23:00:00",
+                                               {"kind": "billing"})["card"]
+            self.assertRegex(card["total"], r"^-£\d+\.\d\d$")
+            if credits:
+                self.assertRegex(card["headline"], r"^-£\d+\.\d\d after credits$")
+            t = _Served("run")
+            _Served.setUpClass()
+            t.st = st
+            p = next(p for p in t._get("kind=billing&include=net_cost").get_json()["periods"] if p["has_data"])
+            self.assertRegex(p["net_cost_text"], r"^-£\d+\.\d\d$")
+            if credits:
+                self.assertRegex(p["headline_text"], r"^-£\d+\.\d\d after credits$")
+
+
 if __name__ == "__main__":
     unittest.main()

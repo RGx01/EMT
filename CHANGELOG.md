@@ -30,6 +30,7 @@ internal name for everything before the first public release and never appears i
   last line does, and say "after credits". So these totals are lower than before for any period with credits; one
   without is unchanged. The Overview's cards gain a Credits line. The bill before credits is still the Bill
   Summary's Total Bill, and Today is as it was.
+- **A bill in your favour reads "-£10.22"**, not "£-10.22", in the Billing tab's headings, list of periods and totals.
 - **Your credits in Usage Stats.** In Cost, a new **Inc. credits** box takes what your supplier has credited to you
   off the net, as **Inc. standing charge** adds that. Choose **Free electricity** (Weekend Happy Hours, EDF's Power
   Perks and the like) or **All credits**, which adds referrals, Octopoints and the rest. They're drawn below the axis

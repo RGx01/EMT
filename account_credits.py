@@ -29,6 +29,8 @@ no store, no clock.
 import re
 from datetime import datetime, timedelta, timezone
 
+from bill_card import money
+
 WEEKEND_HAPPY_HOUR = "WEEKEND_HAPPY_HOUR"
 REBILL_REASONS = frozenset({"REVERSED_ACCOUNT_CHARGE"})
 # titles as the statement prints them, where Octopus's own differ (§4a)
@@ -284,7 +286,7 @@ def card_rows(credits, events, points, local_from: str, local_to: str, utc_from:
                      "value": "%s%.2f" % (currency, total / 100.0)})
         if bill_total is not None:
             rows.append({"type": "line_block", "cls": "after-credits", "text": "Bill after credits",
-                         "value": "%s%.2f" % (currency, float(bill_total) - total / 100.0)})
+                         "value": money(float(bill_total) - total / 100.0, currency)})
     if took:
         if not groups:
             rows.append({"type": "title", "text": "Octoplus", "mpan": None, "reads": None, "indent": False})
