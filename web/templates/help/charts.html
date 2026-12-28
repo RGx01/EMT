@@ -206,6 +206,13 @@
     of a bar that is, and the table marks it ≈. A bar with nothing held (before the sensor, or where HA has
     no figures) is a gap, not a zero. The yield is never part of the bill or the devices, and is in kWh only.
   </p>
+  <p>
+    With a solar forecast in Home Assistant (Solcast, Forecast.Solar and others), <strong>HH</strong> draws what it
+    expects as a dashed line, across the whole of today and on earlier days for as long as the integration keeps
+    them. The <strong>Forecast</strong> box turns the line off. EMT shows the forecast as Home Assistant has it
+    now and keeps no copy, so an earlier day's may have been revised since. Choose which forecast is used in
+    <a href="{{ url_for('help_section', section='settings') }}">Settings → Site → Solar</a>.
+  </p>
   <h3>Rate brackets</h3>
   <p>
     Your grid import by the price it was charged, in 2.5p brackets (inc VAT) — for the whole meter, the

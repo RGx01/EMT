@@ -327,6 +327,11 @@ are never in it: they live in their own files, which it does not read. A size es
   inverters' totals. Settings says, per sensor, where the next newer one takes over — from that one's first
   reading (`solar_yield.sensor_use`) — and "no readings since" where one stopped 14 days or more before a
   newer one's latest (`_solar_view`'s `quiet_since`): said only, never acted on.
+- **The forecast** (the solar yield design §6, 28 Dec 2026): `solar_forecast.read` asks Home Assistant when a page
+  does (`/api/solar/forecast`; kept five minutes, never stored): `energy/solar_forecast` for those chosen on the
+  Energy dashboard, else Solcast's own sensors. `solar_forecast.chosen` adds up one integration's, or those ticked in
+  Settings (`/api/solar/forecast/sources`; `store_meta` `solar_forecast_sources`). Shown on the HH Solar yield view
+  and under the Overview's first PV dial; nothing that prices, settles or splits reads it.
 - **When:** `engine.solar_yield_task`, once per process — after startup's writes settle
   (`_hold_sweep_after_startup`), then each array's live sensor 2½ minutes after each half-hour, a sensor added
   within a minute, and a history sensor once a day; skipped while the tick is paused. A delete of blocks
