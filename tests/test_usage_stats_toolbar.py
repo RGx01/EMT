@@ -61,6 +61,16 @@ class TheLayout(unittest.TestCase):
             self.assertNotIn('id="%s"' % el, self.toolbar, el)
         self.assertIn('<div id="bar-sub-bar"', _block('<div id="bar-sub-row"', '<div id="bar-toggles"'))
 
+    def test_a_phones_short_label_replaces_the_long_one(self):
+        # 28 Dec 2026: the phone rule hides the label's span and adds "SC", but the words were in no span, so
+        # a phone read "Inc. standing charge SC". Whatever a rule adds ::after, the long text is what it hides.
+        self.assertIn("#bar-standing-wrap span { display: none; }", PAGE)
+        self.assertIn('#bar-standing-wrap::after { content: "SC";', PAGE)
+        label = re.search(r'<label id="bar-standing-wrap".*?</label>', self.toggles, re.S).group(0)
+        self.assertIn("<span>Inc. standing charge</span>", label)
+        outside = re.sub(r"<span>.*?</span>|<[^>]*>", "", label, flags=re.S)
+        self.assertEqual(outside.strip(), "")
+
     def test_the_series_pickers_lead_the_years_row(self):
         # 16 Nov 2026, the user: Rate brackets' and Running total's series in one place, before the Span
         # or year-start picker (they were in the toolbar: Rate brackets' at its end, Running total's first)
