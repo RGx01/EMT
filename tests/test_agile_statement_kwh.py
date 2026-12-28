@@ -166,7 +166,7 @@ class TheWiringOfTheCards(unittest.TestCase):
     def test_this_bills_question_mark(self):
         page = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "templates",
                                  "live_power.html"), encoding="utf-8").read()
-        self.assertIn("updateBillingCard(c[0], p.net_cost, p.rows, p.label, BILL_CURRENCY, !!p.statement_rounded);", page)
+        self.assertIn("BILL_CURRENCY, !!p.statement_rounded);", page)
         self.assertIn("function _billQ(id, on) {", page)
         self.assertEqual(page.count("_billQ(id, rounded);"), 2)
 

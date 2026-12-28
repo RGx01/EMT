@@ -219,11 +219,32 @@ def period_billing(store, cfg, tz_name, utc_start, utc_end, meta):
            "currency": currency,
            "bill_rounding": ctx["bill_rounding"]}
     if out["card"]:
-        out["card"]["rows"] += credit_rows(store, tz, ps, _local_naive(utc_end, tz), utc_start, utc_end,
-                                           currency, summary)
+        more = credit_rows(store, tz, ps, _local_naive(utc_end, tz), utc_start, utc_end, currency, summary)
+        out["card"]["rows"] += more
+        # where the bill has credits, the tab's headings quote it after them (28 Dec 2026), not its total
+        after = next((r["value"] for r in more if r.get("cls") == "after-credits"), None)
+        if after:
+            out["card"]["headline"] = after + AFTER_CREDITS
     if (meta or {}).get("kind") == "billing":
         out["is_config_change"] = _is_config_change(store, tz, ps, mm)
     return out
+
+
+AFTER_CREDITS = " after credits"             # said beside a total that has them off
+
+
+def period_credits(store, tz, periods) -> list:
+    """£ of credits on each period's card, [(first day, day after the last)]; zeros where the store cannot say."""
+    try:
+        credits = store.get_account_credits()
+        if not credits:
+            return [0.0] * len(periods)
+        pence = _credits.credits_by_period(
+            credits, store.get_account_statements(), periods, tz,
+            today=datetime.now(timezone.utc).astimezone(tz).date().isoformat())
+        return [round(p / 100.0, 2) for p in pence]
+    except Exception:
+        return [0.0] * len(periods)
 
 
 def credit_rows(store, tz, ps, pe, utc_start, utc_end, currency, summary):
