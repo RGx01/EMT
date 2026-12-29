@@ -22,6 +22,11 @@ internal name for everything before the first public release and never appears i
   day ends. Point at a chart for the planned figure at any time. **Plan** on any of the cards turns it off. It is for
   show only: no cost or bill uses it. There is nothing to set up. With more than one battery that has a charge sensor,
   or more than one car, it is not on their cards, as the plan is for all of them together.
+- **What is planned, on Usage Stats.** On **HH**, today's half-hours still to come are hatched bars, in kWh and in cost. The
+  car is the charging your supplier has planned, the battery what it takes from the grid on Predbat's plan, and
+  everything else is Direct import, at your tariff's prices, planned charges and the 6-hour cap included. With Predbat
+  the export is there too, and **Running total** carries on dashed to midnight. The table and its totals are what was
+  used, as before. **Plan** beside the chart turns it off.
 - **Power on the Agile cards, up to date.** The power line could stop up to 10 minutes before now. It now moves on every
   half a minute, with the price now, and shows each minute rather than five-minute averages. With Predbat, its planned
   import and export carry on past now as a dashed line, half-hour by half-hour, for as far as there are prices.

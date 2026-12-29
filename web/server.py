@@ -1930,43 +1930,96 @@ def api_overview_plan():
     cards, as far as Predbat plans. `ev`: the car's card, likewise. Apart from /api/overview/days:
     that one does not wait for Home Assistant."""
     import car_plan as _car
-    import overview_days as _od
     import predbat_plan as _pp
-    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
-    from zoneinfo import ZoneInfo as _ZI
     try:
-        got = (_run_on_engine_loop(_pp.read(_ha_client), timeout=20.0) if _ha_client is not None
-               else {"plan": {}, "cars": []})
-        now = _dt.now(_tz.utc)
-        local = now.astimezone(_ZI(_config_timezone()))
-        now = now.replace(tzinfo=None)
-        _, t0, t1 = (d.astimezone(_tz.utc).replace(tzinfo=None) for d in _od.day_bounds(local))
-        day, cards = local.date().isoformat(), {"battery": [], "ev": []}
-        for mid, d in (load_config().get("meters") or {}).items():
-            m = (d or {}).get("meta") or {}
-            if not m.get("sub_meter") or (m.get("retired_at") and m["retired_at"] <= day):
-                continue
-            if _is_meter_type(m, mid, "ev"):
-                cards["ev"].append(mid)
-            elif m.get("soc_sensor") and _is_meter_type(m, mid, "battery"):
-                cards["battery"].append(mid)
-        hist = store_access.store().get_dispatch_history((now - _td(days=1)).isoformat(), (now + _td(days=2)).isoformat())
-        windows = (_car.from_sessions(_build_upcoming_dispatches(hist, {}, {}, now.isoformat()))
-                   or _car.from_bottlecapdave(got["cars"]))
+        q = _plan_inputs()
+        got, windows, now, t0, t1, alone = (q[k] for k in ("got", "windows", "now", "t0", "t1", "alone"))
         plan = _pp.plan(got["plan"], now, t0, t1) or {}
-        # An empty plan is a plan where something would have told EMT of a charge; elsewhere there is none to draw
-        import engine as _eng
-        alone = bool(windows) and not _car.predbat_has_it(got["plan"], windows, now)       # the car, not in Predbat's
         power = _pp.power(got["plan"], now, (lambda a, b: _car.between(windows, a, b)) if alone else None)
         if power:
             plan["power"] = power
+        # An empty plan is a plan where something would have told EMT of a charge; elsewhere there is none to draw
+        import engine as _eng
         asked = _eng._kraken_client is not None and _eng.tariff_kind_at(now.isoformat()) == "intelligent"
         if windows or got["cars"] or asked:
             car = _car.points(windows, now, t0, t1)
             if plan.get("imp") and alone:
                 plan["imp"] = _car.added(plan["imp"], car)
             plan["car"] = car
-        return jsonify(dict({k: v[0] if len(v) == 1 else None for k, v in cards.items()}, plan=plan or None))
+        one = {"battery": [m for m, soc in q["battery"] if soc], "ev": q["ev"]}
+        return jsonify(dict({k: v[0] if len(v) == 1 else None for k, v in one.items()}, plan=plan or None))
+    except Exception as e:
+        return _error_reply(e)
+
+
+def _plan_inputs() -> dict:
+    """What both plan routes read: Predbat's entities and the car's planned windows; `alone`, whether the car is missing
+    from Predbat's plan; the local day's bounds, naive UTC; the batteries [(id, has a charge sensor)] and cars in use."""
+    import car_plan as _car
+    import overview_days as _od
+    import predbat_plan as _pp
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from zoneinfo import ZoneInfo as _ZI
+    got = (_run_on_engine_loop(_pp.read(_ha_client), timeout=20.0) if _ha_client is not None
+           else {"plan": {}, "cars": []})
+    now = _dt.now(_tz.utc)
+    local = now.astimezone(_ZI(_config_timezone()))
+    now = now.replace(tzinfo=None)
+    _, t0, t1 = (d.astimezone(_tz.utc).replace(tzinfo=None) for d in _od.day_bounds(local))
+    out = {"got": got, "now": now, "t0": t0, "t1": t1, "day": local.date().isoformat(), "battery": [], "ev": []}
+    for mid, d in (load_config().get("meters") or {}).items():
+        m = (d or {}).get("meta") or {}
+        if not m.get("sub_meter") or (m.get("retired_at") and m["retired_at"] <= out["day"]):
+            continue
+        if _is_meter_type(m, mid, "ev"):
+            out["ev"].append(mid)
+        elif _is_meter_type(m, mid, "battery"):
+            out["battery"].append((mid, bool(m.get("soc_sensor"))))
+    hist = store_access.store().get_dispatch_history((now - _td(days=1)).isoformat(), (now + _td(days=2)).isoformat())
+    out["hist"] = hist
+    out["windows"] = (_car.from_sessions(_build_upcoming_dispatches(hist, {}, {}, now.isoformat()))
+                      or _car.from_bottlecapdave(got["cars"]))
+    out["alone"] = bool(out["windows"]) and not _car.predbat_has_it(got["plan"], out["windows"], now)
+    return out
+
+
+@app.route("/api/plan/half-hours")
+def api_plan_half_hours():
+    """What is planned for today's half-hours still to come, for Usage Stats' HH view (plan_hh): `date`, the local day;
+    `slots`, {UTC start: {"kwh", "cost"}}, each {"house", "bat", "car", "exp"}, a cost None where its rate is not known
+    yet; `now`, the half-hour under way in full, what the meter has counted and what is planned for the rest of it;
+    `whole`, False where only the car's charging is planned; `battery` and `ev`, the devices those are for, None where
+    the home has several or none: then they are the house's."""
+    import engine as _eng
+    import overview_days as _od
+    import plan_hh as _hh
+    from datetime import timedelta as _td
+    try:
+        q = _plan_inputs()
+        now, tz_name = q["now"], _config_timezone()
+        got = _hh.half_hours(q["got"]["plan"], q["windows"], q["alone"], now, q["t1"])
+        start = now.replace(minute=now.minute // 30 * 30, second=0, microsecond=0).isoformat()
+        rates = _eng.planned_rates([start] + list(got["slots"])) if got["slots"] or got["rest"] else {}
+        store = store_access.store()
+        bounds = (_hh.boundary(_cap_rows(q["hist"], store), q["windows"], tz_name)
+                  if any("ev_lo" in r for r in rates.values()) else None)
+
+        def out(bs, r):
+            cost = _hh.priced(bs, r, rates[bs], bounds, tz_name)
+            return {"kwh": {k: round(v, 3) for k, v in r.items()},
+                    "cost": {k: None if v is None else round(v, 4) for k, v in cost.items()}}
+        under_way = None
+        if got["rest"]:
+            cb = store.load_current_block() or {}
+            main = next((m for m in (cb.get("meters") or {}).values() if not (m.get("meta") or {}).get("sub_meter")), {})
+            ch, r = main.get("channels") or {}, dict(got["rest"])
+            if cb.get("start") and _od.parse_utc(cb["start"]).replace(tzinfo=None).isoformat() == start:
+                r["house"] += _od.partial_kwh((ch.get("import") or {}).get("reads")) or 0.0
+                r["exp"] += _od.partial_kwh((ch.get("export") or {}).get("reads")) or 0.0
+            under_way = dict(out(start, r), slot=start)
+        one = {"battery": [m for m, _soc in q["battery"]], "ev": q["ev"]}
+        return jsonify(dict({k: v[0] if len(v) == 1 else None for k, v in one.items()}, date=q["day"], whole=got["whole"],
+                            now=under_way, slots={bs: out(bs, r) for bs, r in got["slots"].items()}))
     except Exception as e:
         return _error_reply(e)
 

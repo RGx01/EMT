@@ -10560,6 +10560,28 @@ def _vat_context(channel: str):
     return _store.get_vat_calendar() if _store is not None else []
 
 
+def planned_rates(starts) -> dict:
+    """{half-hour: its rates in £/kWh} for half-hours still to come (plan_hh.priced; Usage Stats' HH view, 29 Dec 2026):
+    `imp` and `exp`, None where not known or not published yet; on Intelligent `lo` and `hi`, and on the 6-hour cap
+    `ev_lo` and `ev_hi`. For display: nothing is stored or settled by it."""
+    ahead, out = agile_prices(), {}
+    ahead = {ch: dict(map(tuple, (ahead.get(ch) or {}).get("prices") or [])) for ch in ("import", "export")}
+    for bs in starts:
+        r = {}
+        for k, ch in (("imp", "import"), ("exp", "export")):
+            r[k] = _kraken_rate_resolver(ch, bs)
+            if r[k] is None and ahead[ch].get(bs) is not None:
+                r[k] = round(ahead[ch][bs] / 100.0, 6)
+        if tariff_kind_at(bs) == "intelligent":
+            r["lo"], r["hi"] = _band_rates(bs)
+            if r["lo"] is not None and capped_at(bs) and _capped_schedules():
+                ev = [_kraken_rate_resolver("ev_device_" + k, bs) for k in ("off_peak", "peak")]
+                if None not in ev:
+                    r["ev_lo"], r["ev_hi"] = ev
+        out[bs] = r
+    return out
+
+
 def agile_prices(now=None, back_hours: int = 24, ahead_hours: int = 36) -> dict:
     """BL-100 (1 Nov 2026): the half-hourly prices of a dynamic (Agile) tariff, import and export,
     for the Overview's card: {channel: {"tariff", "prices": [[slot, pence]]}} from `back_hours`

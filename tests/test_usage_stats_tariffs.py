@@ -152,7 +152,8 @@ class ThePage(unittest.TestCase):
         self.assertIn("var rb = barTariffRoom(pos, neg, lanes), rl = barTariffRoom(lmax, lmin, lanes);", align)
         self.assertLess(align.index("barTariffRoom("), align.index("var axes = [[pos * head"))
         render = _fn("barRender")
-        self.assertIn("var axes = netAxis ? barAlignZero(datasets, tariffLanes) : null;", render)
+        self.assertIn("var axes = netAxis || planRoom ? barAlignZero(planRoom && !barPlanOn() ? "
+                      "barPlanAdd(datasets, pd.aggList) : datasets, tariffLanes) : null;", render)
         self.assertIn("afterDataLimits: tariffLanes && !axes ? function(sc)", render)
 
     def test_a_date_lands_across_its_own_bar(self):
