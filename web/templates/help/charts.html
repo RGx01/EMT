@@ -218,7 +218,8 @@
   <p>
     With a solar forecast in Home Assistant (Solcast, Forecast.Solar and others), <strong>HH</strong> draws what it
     expects as a dashed line, across the whole of today and on earlier days for as long as the integration keeps
-    them. The <strong>Forecast</strong> box turns the line off. EMT shows the forecast as Home Assistant has it
+    them. While there is a forecast for it, <strong>Tomorrow</strong>, beside <strong>Today</strong>, shows the whole of
+    tomorrow's. The <strong>Forecast</strong> box turns the line off, and tomorrow with it. EMT shows the forecast as Home Assistant has it
     now and keeps no copy, so an earlier day's may have been revised since. Choose which forecast is used in
     <a href="{{ url_for('help_section', section='settings') }}">Settings → Site → Solar</a>.
   </p>
@@ -370,12 +371,14 @@
   </p>
   <ul>
     <li><strong>☆</strong>, at the end of the settings above the chart, adds the chart on screen. Change the name if you like,
-      and choose what it opens on: today, yesterday, tomorrow (Devices, once there is a plan for it), this billing period or
+      and choose what it opens on: today, yesterday, tomorrow (Devices once there is a plan for it, Solar yield once there is a forecast), this billing period or
       month, or always the date on screen.</li>
     <li><strong>★</strong> means the chart on screen is a favourite. Click it to rename it, to change what it opens on, or to
       remove it.</li>
     <li>Change a setting on a favourite, and <strong>Update</strong> keeps the change in it, while <strong>Save as new</strong>
       makes another. Moving to another day or month is not a change.</li>
+    <li>The same chart can be a favourite for today and another for tomorrow or yesterday: go to that day and click
+      <strong>☆</strong>. Or click <strong>★</strong>, change what it opens on, and <strong>Save as new</strong>.</li>
     <li>A favourite with every year ticked includes each new year. <strong>EV Split</strong> is not part of a favourite: it is
       for all the charts.</li>
     <li>If a device, tariff or era it was made for has gone, it opens as near as it can and tells you.</li>

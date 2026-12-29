@@ -8,8 +8,8 @@ internal name for everything before the first public release and never appears i
 ## [Unreleased]
 
 - **Your solar forecast in EMT.** With a solar forecast in Home Assistant (Solcast, Forecast.Solar and others), Usage
-  Stats' **Solar yield** draws it as a dashed line over the half-hours in **HH**, with a **Forecast** box to turn it
-  off, and the Overview's Solar card shows what was made today, what is still forecast, and tomorrow. EMT uses the one
+  Stats' **Solar yield** draws it as a dashed line over the half-hours in **HH**, with a **Tomorrow** button beside
+  **Today** and a **Forecast** box to turn it off, and the Overview's Solar card shows what was made today, what is still forecast, and tomorrow. EMT uses the one
   chosen on Home Assistant's Energy dashboard; Solcast works without that, from its own sensors. If you have more than
   one, choose in Settings → Site → **Solar**. It is for show only: no cost or bill uses it.
 - **Today's solar yield on the Overview.** The Solar card has a small chart of what your panels made in each half-hour
@@ -32,8 +32,8 @@ internal name for everything before the first public release and never appears i
 - **Favourite charts.** **☆** on Usage Stats keeps the chart, with its settings, under a name of your choice. Favourites
   are listed under **Charts** in the menu, below Billing, Heatmaps and Usage Stats, for everyone who uses this EMT. One
   opens on today, or this billing period, unless you choose another. Change a setting on one and **Update** keeps it, or
-  **Save as new** makes another. Click **★** to rename or remove it. **Favourite charts** in the ⚙︎ menu has the order,
-  and a file to share them. They are in EMT's backups.
+  **Save as new** makes another. The same chart can be kept for today and for tomorrow. Click **★** to rename or remove
+  it. **Favourite charts** in the ⚙︎ menu has the order, and a file to share them. They are in EMT's backups.
 - **Power on the Agile cards, up to date.** The power line could stop up to 10 minutes before now. It now moves on every
   half a minute, with the price now, and shows each minute rather than five-minute averages. With Predbat, its planned
   import and export carry on past now as a dashed line, half-hour by half-hour, for as far as there are prices.

@@ -33,6 +33,10 @@ a UI".
   click does not remove what others use.
 - **Update** and **Save as new** once a favourite's settings differ from what is kept. The user's first idea was + and −;
   a + to save a change reads as adding another.
+- **Each day its own.** The same chart can be kept for today, tomorrow and yesterday, so on HH the star is an empty one on
+  any of those days that has no favourite. On other days the favourite stays on screen: it has only been moved. The box
+  also has **Save as new**, for a fixed date. (b16 took the chart as a favourite whatever the day; the user: "It won't let
+  me add a favourite HH cost chart for today and another for tomorrow".)
 - Going to another view leaves the favourite.
 - **Something it names has gone** (a device, a tariff, an era): it opens as near as it can and says what is missing.
   Nothing is removed for it.

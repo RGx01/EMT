@@ -547,6 +547,7 @@
       <div class="era-error" id="fav-error"></div>
       <div class="wide" style="display:flex;gap:8px;">
         <button type="submit" class="btn btn-primary btn-sm">Save</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="fav-new" onclick="favSaveNew()" title="Keep this as another favourite">Save as new</button>
         <button type="button" class="btn btn-secondary btn-sm" onclick="favClose()">Cancel</button>
         <button type="button" class="btn btn-secondary btn-sm" id="fav-remove" style="margin-left:auto;" onclick="favRemove()">Remove</button>
       </div>
@@ -2243,13 +2244,13 @@ function barFavOpen(id) {
   if (_activeChart === 'bar') barInit();
   else showChart('bar', document.querySelector('.chart-tab[data-chart="bar"]'));
 }
-// Tomorrow is there only with a plan for it (barHHMax), which the page has to ask for first
+// Tomorrow is there only with a plan or a forecast for it (barHHMax), which the page has to ask for first
 function barFavTomorrowTry() {
   if (!barFavTomorrow) return;
   if (barHHMax() === barTomorrowStr()) { barFavTomorrow = false; barHHDate = barTomorrowStr(); barSaveState(); }
-  else if (barPlan.date === barTodayStr() || !barPlanView()) {
+  else if (barSolar() ? barSolarFcNext.date === barTodayStr() : barPlan.date === barTodayStr() || !barPlanView()) {
     barFavTomorrow = false;
-    barFavSay('Nothing is planned for tomorrow yet, so this favourite opened on today.');
+    barFavSay((barSolar() ? 'There is no forecast for tomorrow' : 'Nothing is planned for tomorrow') + ' yet, so this favourite opened on today.');
   }
 }
 function barFavSay(text) { EMT.notify({id: 'fav-missing', level: 'info', html: _eraEsc(text), dismissible: true}); }
@@ -2274,20 +2275,31 @@ function barFavSyncSoon() {
   if (_barFavSoon) return;
   _barFavSoon = setTimeout(function() { _barFavSoon = null; barFavSync(); }, 0);
 }
-// {fav, changed}: the favourite on screen, or the one opened and changed since; null, neither
-function barFavOnScreen(now) {
+// The day on screen in a favourite's words, and its date: {when, hhDate, bKey}; `when` null where it is none of them
+function barFavDay(now) {
+  if (barFavDated(now) !== 'hh') return {when: null, bKey: barStateNow().bKey};
+  return {hhDate: barHHDate, when: barFavTomorrow || barHHDate === barTomorrowStr() ? 'tomorrow' : barHHDate === barTodayStr() ? 'today'
+    : barHHDate === barFavYesterday() ? 'yesterday' : null};
+}
+// {fav, changed}: the favourite on screen, or the one opened and changed since; null, neither. `add`: the same chart is a
+// favourite for another day, and today, tomorrow or yesterday has none, so it can be added (29 Dec 2026, the user: "It
+// won't let me add a favourite HH cost chart for today and another for tomorrow"). Any other day is only moved to
+function barFavOnScreen(now, day) {
   var open = barFavById(barFavId), text = barFavStr(now);
   function same(f) { return barFavStr(barFavBare(f.state)) === text; }
-  if (open && same(open)) return {fav: open, changed: false};
-  var any = barFavs.filter(same)[0];
-  if (any) return {fav: any, changed: false};
+  function its(f) {
+    return same(f) && (f.when === 'fixed' ? !!(f.state.hhDate && f.state.hhDate === day.hhDate || f.state.bKey && f.state.bKey === day.bKey) : f.when === day.when);
+  }
+  var kept = open && same(open) ? open : barFavs.filter(same)[0], on = open && its(open) ? open : barFavs.filter(its)[0];
+  if (on) return {fav: on, changed: false};
+  if (kept) return day.when ? {fav: kept, changed: false, add: true} : {fav: kept, changed: false};
   return open && open.state.show === now.show ? {fav: open, changed: true} : null;
 }
 function barFavBare(s) { var o = Object.assign({}, s); delete o.hhDate; delete o.bKey; return o; }    // without a fixed date
 function barFavSync() {
   var el = document.getElementById('bar-fav');
   if (!el) return;
-  var now = barFavNow(), at = now && barFavOnScreen(now);
+  var now = barFavNow(), at = now && barFavOnScreen(now, barFavDay(now));
   if (now && barFavCheck) {
     var miss = barFavMissing(barFavCheck);
     if (miss) barFavSay('\u2018' + barFavCheck.name + '\u2019 was made for ' + miss + '. This is the nearest to it.');
@@ -2295,6 +2307,7 @@ function barFavSync() {
   }
   if (now && barFavId && (!at || at.fav.id !== barFavId)) barFavSetId(at ? at.fav.id : null);
   else if (at && !barFavId) barFavSetId(at.fav.id);
+  if (at && at.add) at = null;           // the star is an empty one, to add this day's
   var html = '';
   if (now) {
     var name = at ? _eraEsc(at.fav.name) : '';
@@ -2345,11 +2358,11 @@ document.addEventListener('click', function(e) {       // the list's lines, in p
 });
 
 // A name from the settings: the view, whose, what each bar is, the measure; then what sets it apart from one there is
-function barFavName(s, not) {
+function barFavName(s, not, when) {
   var RES = {hh: 'HH', day: 'Day', month: 'Month', year: 'Year'}, cost = barCurrency + ' Cost';
   var SHOW = {devices: 'Devices', solar: 'Solar yield', brackets: 'Rate brackets', flow: 'Flow', running: 'Running total', tariffs: 'Tariffs', compare: 'Compare'};
   function label(list, id) { return (list.filter(function(o) { return o.id === id; })[0] || {label: ''}).label.replace(/ \(.*\)$/, ''); }
-  var span = label(barSpanList(), s.span), p = [SHOW[s.show] || 'Chart'], more = [];
+  var span = label(barSpanList(), s.span), p = [{tomorrow: 'Tomorrow', yesterday: 'Yesterday'}[when], SHOW[s.show] || 'Chart'], more = [];     // the day first: the menu cuts a long name's end
   if (s.show === 'running') p.push(label(barAccSeriesList(), s.accSeries), s.accView === 'spiral' ? 'Spiral' : null, s.accMode === 'year' ? 'Year by year' : 'Lifetime');
   else if (s.show === 'tariffs') p.push(s.period === 'span' ? span : null, s.trfMetric === 'kwh' ? 'p/kWh' : barCurrency + ' a day');
   else if (s.show === 'compare') p.push(barCmpMeasureNow().label, s.cmpBy === 'years' ? 'Years' : 'Chapters');
@@ -2378,6 +2391,7 @@ function favWhenChoices(s) {
   var k = barFavDated(s), cal = s.calendar;
   if (k === 'hh') {
     var c = [['today', 'Today'], ['yesterday', 'Yesterday']];
+    if (s.show === 'solar') c.push(['tomorrow', 'Tomorrow, once it has a forecast']);
     if (s.show === 'devices' && s.metric !== 'co2') c.push(['tomorrow', 'Tomorrow, once it has a plan']);
     return s.hhDate ? c.concat([['fixed', 'Always ' + barFmtDate(s.hhDate)]]) : c;
   }
@@ -2400,12 +2414,13 @@ function favOpen(id) {
   var dates = held.hhDate || held.bKey ? {} : !f || (now && barFavStr(barFavBare(held)) === barFavStr(now)) ? favDates(held) : {};
   _favEdit = {id: id, state: Object.assign({}, held, dates)};
   var ch = favWhenChoices(_favEdit.state), k = barFavDated(held);
-  var when = f ? f.when : k === 'hh' ? (barHHDate === barTomorrowStr() ? 'tomorrow' : 'today') : k ? 'latest' : 'fixed';
+  var when = f ? f.when : k === 'hh' ? barFavDay(now).when || 'today' : k ? 'latest' : 'fixed';
   document.getElementById('fav-title').textContent = f ? 'Edit favourite' : 'Add to favourites';
   document.getElementById('fav-remove').style.display = f ? '' : 'none';
   document.getElementById('fav-error').textContent = '';
   document.getElementById('fav-when-wrap').style.display = ch.length ? '' : 'none';
-  form.name.value = f ? f.name : barFavName(now);
+  form.name.value = f ? f.name : barFavName(now, null, when);
+  document.getElementById('fav-new').style.display = f ? '' : 'none';
   form.when.innerHTML = ch.map(function(c) { return '<option value="' + c[0] + '"' + (c[0] === when ? ' selected' : '') + '>' + _eraEsc(c[1]) + '</option>'; }).join('');
   document.getElementById('fav-backdrop').classList.add('open');
   form.name.focus(); form.name.select();
@@ -2416,6 +2431,13 @@ function favSubmit(ev) {
   var form = ev.target, when = form.when.options.length ? form.when.value : 'fixed';
   favPost({op: 'save', favourite: {id: _favEdit.id, name: form.name.value, when: when, state: when === 'fixed' ? _favEdit.state : barFavBare(_favEdit.state)}}, 'fav-error',
     function(d) { if (!_favEdit.id) barFavSetId(d.id); favClose(); });
+}
+// The favourite in the box kept as another: the same chart for another day, say. Its name, unless changed, is made afresh
+function favSaveNew() {
+  var form = document.getElementById('fav-form'), f = barFavById(_favEdit.id), when = form.when.options.length ? form.when.value : 'fixed';
+  if (f && form.name.value.trim() === f.name) form.name.value = barFavName(barFavBare(_favEdit.state), null, when);
+  _favEdit.id = null;
+  favSubmit({preventDefault: function() {}, target: form});
 }
 function favRemove() { favPost({op: 'delete', id: _favEdit.id}, 'fav-error', favClose); }
 // The favourite opened, with the settings on screen: its name kept, and its date where it still has one
@@ -4423,6 +4445,8 @@ function barSolarDatasets(aggList) {
 // The day's half-hours from Home Assistant, where it has a forecast for them: read when the Solar yield HH view is
 // shown, again after five minutes, and never kept by EMT. A failed read leaves the chart as it is.
 var barSolarFc = {date: null, slots: {}, names: [], at: 0, busy: null};
+// Whether tomorrow has any, told with every day's answer: {date: the day it was told, kwh}
+var barSolarFcNext = {date: null, kwh: 0};
 function barSolarFcWanted() { var cb = document.getElementById('bar-solar-fc'); return !cb || cb.checked; }
 function barSolarFcHeld() {
   return barPeriod === 'hh' && barSolarFc.date === barHHDate && Object.keys(barSolarFc.slots).length > 0;
@@ -4445,9 +4469,11 @@ function barSolarFcLoad() {
       if (barSolarFc.busy !== day) return;               // another day was asked for since
       var was = barSolarFc, same = was.date === day;
       var slots = d.error ? (same ? was.slots : {}) : (d.slots || {});
+      var had = barHHMax();
+      if (!d.error) barSolarFcNext = {date: barTodayStr(), kwh: d.tomorrow_kwh || 0};
       barSolarFc = {date: day, slots: slots, names: d.names || (same ? was.names : []), at: Date.now(), busy: null};
       if (barSolar() && barPeriod === 'hh' && barHHDate === day &&
-          JSON.stringify(slots) !== JSON.stringify(same ? was.slots : {})) barRender();
+          (barFavTomorrow || had !== barHHMax() || JSON.stringify(slots) !== JSON.stringify(same ? was.slots : {}))) barRender();
     });
 }
 
@@ -4469,9 +4495,13 @@ function barPlanHas(next) {
 }
 function barPlanNext() { return !!barPlan.date && barHHDate > barPlan.date; }        // tomorrow is on screen
 function barPlanHeld() { return barPlanView() && barPlanHas(barHHDate !== barTodayStr()); }
-// The last day the HH view goes to: tomorrow while there is a plan for it and Plan is on, else today
+// The last day the HH view goes to: tomorrow while there is a plan for it and Plan is on, or on Solar yield a forecast and
+// Forecast is on (29 Dec 2026, the user: "with solar yield there is no tomorrow chart when theres a forecast"); else today
 function barHHMax() {
-  return barPeriod === 'hh' && barShow === 'devices' && barMetric !== 'co2' && barPlanWanted() && barPlanHas(true) ? barTomorrowStr() : barTodayStr();
+  if (barPeriod !== 'hh') return barTodayStr();
+  var next = barSolar() ? barSolarFcWanted() && barSolarFcNext.date === barTodayStr() && barSolarFcNext.kwh > 0
+    : barShow === 'devices' && barMetric !== 'co2' && barPlanWanted() && barPlanHas(true);
+  return next ? barTomorrowStr() : barTodayStr();
 }
 function barPlanOn() { return barPlanHeld() && barPlanWanted(); }
 function barPlanLoad() {
@@ -5007,7 +5037,7 @@ function barRender() {
   if (barPeriod === 'hh') {
     if (_calSeg) _calSeg.style.display = 'none';
     barFavTomorrowTry();
-    if (barHHDate > barHHMax()) { barHHDate = barTodayStr(); barSaveState(); }     // tomorrow is the plan's alone
+    if (barHHDate > barHHMax()) { barHHDate = barTodayStr(); barSaveState(); }     // tomorrow is the plan's or the forecast's alone
     if (barHHDataDate !== barHHDate) { barLoadHH(); return; }
     if (barSolar()) barSolarFcLoad();
     if (barPlanView()) barPlanLoad();
@@ -8090,10 +8120,10 @@ function barBuildSubBar() {
 
     bar.appendChild(prev); bar.appendChild(lbl); bar.appendChild(next); bar.appendChild(calWrap);
     bar.appendChild(todayBtn);
-    if (barHHMax() > today) {                                   // there while Plan is on and has tomorrow
+    if (barHHMax() > today) {                                   // there while Plan, or Forecast, is on and has tomorrow
       var tomBtn = document.createElement('button');
       tomBtn.className = 'bar-nav-btn'; tomBtn.id = 'bar-hh-tomorrow'; tomBtn.textContent = 'Tomorrow';
-      tomBtn.title = 'What is planned for tomorrow';
+      tomBtn.title = barSolar() ? 'What is forecast for tomorrow' : 'What is planned for tomorrow';
       tomBtn.disabled = (barHHDate > today);
       tomBtn.onclick = function() { barHHSelect(barTomorrowStr()); };
       bar.appendChild(tomBtn);
