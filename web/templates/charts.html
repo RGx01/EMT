@@ -246,8 +246,13 @@
                cursor: row-resize; touch-action: none; border-radius: 6px; flex-shrink: 0; outline: none; }
   .bar-split::before { content: ''; width: 44px; height: 4px; border-radius: 2px; background: var(--border); }
   .bar-split:hover::before, .bar-split:focus-visible::before, .bar-split.dragging::before { background: var(--accent); }
-  #bar-table thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
-  #bar-table thead tr.totals-row td { position: sticky; top: 33px; background: var(--surface); z-index: 1; font-weight: 600; color: var(--text); border-top: 1px solid var(--border); border-bottom: 2px solid var(--border); }
+  /* The header and its Totals are pinned as one block: pinned apart, rows showed through between them. Each cell has
+     its own border, not a shared one: Safari left the edges of a hover's last box behind on shared borders wherever a
+     row is not on a whole pixel, as at 90% zoom (29 Dec 2026, the user) */
+  #bar-table { border-collapse: separate; border-spacing: 0; }
+  #bar-table thead { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+  #bar-table thead th { background: var(--surface); }
+  #bar-table thead tr.totals-row td { background: var(--surface); font-weight: 600; color: var(--text); border-bottom: 2px solid var(--border); }
   @media (max-width: 768px) {
     #chart-bar { height: auto !important; overflow: visible !important; }
     #bar-table-wrap { flex: none !important; overflow-y: visible !important; }
@@ -308,8 +313,6 @@
     font-weight: 500;
     border-bottom: 1px solid var(--border);
     background: var(--bg);
-    position: sticky;
-    top: 0;
     vertical-align: middle;
     white-space: nowrap;
   }
@@ -325,7 +328,7 @@
   }
   #bar-table tbody tr:nth-child(even) td { background: var(--bg); }
   #bar-table tbody tr:nth-child(odd) td { background: var(--surface); }
-  #bar-table tr:hover td { background: rgba(127,127,127,0.1) !important; }
+  #bar-table tbody tr:hover td { background: rgba(127,127,127,0.1) !important; }
 
   .chart-frame-wrap {
     background: white;
@@ -902,7 +905,7 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
     <button class="btn btn-secondary btn-sm" onclick="barCopyTable()" id="bar-copy-btn">⎘ Copy to clipboard</button>
   </div>
   <div id="bar-table-wrap" style="overflow-x:auto; overflow-y:auto; padding: 0 24px 24px 24px; flex:1; min-height:0;">
-    <table id="bar-table" style="width:100%; border-collapse:collapse; font-size:12px; font-family:var(--mono);">
+    <table id="bar-table" style="width:100%; font-size:12px; font-family:var(--mono);">
     </table>
   </div>
 

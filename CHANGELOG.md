@@ -15,6 +15,10 @@ internal name for everything before the first public release and never appears i
 - **Today's solar yield on the Overview.** The Solar card has a small chart of what your panels made in each half-hour
   today, with the forecast as a dashed line where you have one, and can now be expanded. With no Solar card, the
   forecast is under the battery card's PV gauge, without the chart.
+- **Usage Stats' table draws cleanly in Safari.** With the page zoomed out, moving along the bars could leave yellow
+  lines in the table at the last half-hour you pointed at, until the mouse crossed them. Rows also showed through a
+  thin gap between the table's header and its Totals as it scrolled, in any browser. Only the drawing was wrong, not
+  the figures.
 
 ## [2026.12.16] — 2026-12-28
 
