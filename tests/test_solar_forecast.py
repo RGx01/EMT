@@ -236,6 +236,7 @@ class OnThePages(unittest.TestCase):
           var barPeriod='hh', barShow='solar', barHHDate='2026-06-01', on=true, drawn=0, barFavTomorrow=false, asked=[], answer;
           var barSolarFc={date:null,slots:{},names:[],at:0,busy:null}, barSolarFcNext={date:null,kwh:0};
           function barTodayStr(){return '2026-06-01';} function barSolar(){return true;} function barSolarFcWanted(){return on;}
+          function barSolarExport(){return false;}
           function barRender(){drawn++;} function apiUrl(u){return u;}
           function fetch(u){asked.push(u); return Promise.resolve({json:function(){return answer;}});}
           %s
@@ -251,6 +252,29 @@ class OnThePages(unittest.TestCase):
           })();
         """ % js)
         self.assertEqual(got, ["2026-06-01", ["2026-06-02", 1], ["2026-06-02", 1], ["2026-06-02", 1], "2026-06-01", ["2026-06-01", 2]])
+
+    def test_predbats_planned_export_with_export_ticked(self):
+        """29 Dec 2026, the user: "if predbat is available the predicted export should show for both today and tomorrow if
+        the export option is checked"."""
+        js = "".join(_fn(CHARTS, n) for n in ("barSolarDatasets", "barSolarPlanView", "barSolarPlanOn", "barSolarPlanExp", "barPlanHas",
+                                              "barPlanOf", "barPlanShare", "barHHMax", "barTomorrowStr", "barAddDay"))
+        got = self.run_js("""
+          var barPeriod='hh', barShow='solar', barMetric='kwh', barHHDate='2026-06-01', barBlockMinutes=30, on=true, barSolarShown;
+          var barExportColor='#0f0', barMeters=[{id:'m'}], barSolarFcNext={date:null,kwh:0};
+          function z(e){return {kwh:{house:0,bat:0,car:0,exp:e},cost:{}};}
+          var barPlan={date:'2026-06-01',d:{whole:true,next:'2026-06-02T00:00:00',now:null,
+            slots:{'2026-06-01T12:00:00':z(1.5),'2026-06-02T12:00:00':z(2)}}};
+          Date.now=function(){return Date.parse('2026-06-01T11:40:00Z');};
+          function barTodayStr(){return '2026-06-01';} function barSolar(){return true;} function barSolarFcWanted(){return false;}
+          function barSolarExport(){return on;} function barSolarFcOn(){return false;} function barSolarSegments(){return [];} function barPlanFill(c){return c;}
+          %s
+          function got(d){barHHDate=d; var p=barSolarDatasets([{slot:d+'T11:00:00',exp_kwh:1},{slot:d+'T12:00:00'}]).filter(function(x){return x._plan;}); return [p.map(function(x){return x.data;}),barHHMax()];}
+          var out=[got('2026-06-01'),got('2026-06-02'),got('2026-05-31')]; on=false; out.push(got('2026-06-01'));
+          on=true; barPlan.d.whole=false; out.push(got('2026-06-01'));      // the car's charging alone
+          console.log(JSON.stringify(out));
+        """ % js)
+        tmw = "2026-06-02"
+        self.assertEqual(got, [[[[None, -1.5]], tmw], [[[None, -2]], tmw], [[], tmw], [[], "2026-06-01"], [[], "2026-06-01"]])
 
     def test_the_line_has_the_slots_own_figures_and_gaps(self):
         js = "".join(_fn(CHARTS, n) for n in ("barSolarFcWanted", "barSolarFcHeld", "barSolarFcOn", "barSolarFcOf",

@@ -96,8 +96,8 @@ class TheFetch(unittest.TestCase):
         self.oct = _Octopus()
         self.disc = {"import": {"tariff_code": "E-1R-IOG-SMB-FIX-12M-26-03-17-C"},
                      "export": {"tariff_code": OUT_TC, "product_code": "AGILE-OUTGOING-19-05-13"}}
-        # the schedule ends at 23:00 yesterday, local: short whenever the test runs
-        today = datetime.now(LON).date()
+        # the schedule ends at the last 23:00, local: short whenever the test runs, and inside the day `OWN_KEEP` keeps
+        today = (datetime.now(LON) + timedelta(hours=1)).date()
         self.end = datetime(today.year, today.month, today.day, 23, 0, tzinfo=LON) - timedelta(days=1)
         self.end = self.end.astimezone(timezone.utc).replace(tzinfo=None)
         t, periods = self.end - timedelta(hours=30), []
