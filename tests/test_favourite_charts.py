@@ -92,6 +92,14 @@ class ThePage(unittest.TestCase):
             self.assertIn("url_for('charts_page', tab='%s')" % t, BASE)
         self.assertIn(".sidebar nav a:not([data-sub])", BASE)      # the last page kept is Charts, not a favourite's address
 
+    def test_the_menu_can_be_widened_and_scrolls(self):
+        """The user, with nine favourites: "can we make the side panel width flexible?". The names were cut short, and
+        the list ran off the bottom."""
+        self.assertLess(BASE.index("localStorage.getItem('emt_nav_w')"), BASE.index("<body"))     # no jump as a page opens
+        self.assertEqual(BASE.count("min(var(--nav-w), 50vw)"), 2)                                # the menu, and what is beside it
+        self.assertIn('id="nav-grip" role="separator"', BASE)
+        self.assertIn("overflow-y: auto;", BASE[BASE.index("    nav {"):BASE.index("    nav a {")])
+
     def test_the_star_follows_every_save_and_draw(self):
         for fn in ("barSaveState", "barRender"):
             self.assertIn("barFavSyncSoon();", _fn(fn))
