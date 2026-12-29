@@ -152,6 +152,18 @@
     }
 
     nav a .nav-icon { font-size: 16px; width: 20px; text-align: center; }
+    /* Charts' own list: its three tabs, then the favourites (favourite charts design). Open on Charts, folded elsewhere */
+    .nav-row { display: flex; align-items: center; }
+    .nav-row > a { flex: 1; min-width: 0; }
+    .nav-fold { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 8px 10px; font-size: 11px; line-height: 1; }
+    .nav-fold:hover { color: var(--text); }
+    .nav-fold span { display: inline-block; transition: transform 0.15s; }
+    .nav-fold[aria-expanded="true"] span { transform: rotate(90deg); }
+    .nav-sub { margin: 0 0 6px 21px; padding-left: 8px; border-left: 1px solid var(--border); }
+    .nav-sub[hidden] { display: none; }
+    .nav-sub a { padding: 6px 10px; font-size: 12px; gap: 7px; margin-bottom: 1px; }
+    .nav-sub a > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .nav-sub .nav-star { color: #f5b301; font-size: 11px; }
 
     .meter-reset-banner {
       display: none;
@@ -597,9 +609,23 @@
       <a href="{{ url_for('settings_page') }}"  class="{{ 'active' if active == 'settings' }}">
         <span class="nav-icon">⚙️</span> Settings
       </a>
+      <div class="nav-row">
       <a href="{{ url_for('charts_page') }}" {% if unconfigured %}data-locked="1" title="Finish setting up first — Settings, or restore a backup on the welcome screen"{% endif %}  class="{{ 'active' if active == 'charts' }}">
         <span class="nav-icon">📊</span> Charts
       </a>
+      {% if not unconfigured %}<button type="button" class="nav-fold" aria-expanded="{{ 'true' if active == 'charts' else 'false' }}"
+              aria-controls="nav-charts" aria-label="Charts and favourites" onclick="navFold(this)"><span>&#9654;</span></button>{% endif %}
+      </div>
+      {% if not unconfigured %}
+      <div class="nav-sub" id="nav-charts" {% if active != 'charts' %}hidden{% endif %}>
+        <a href="{{ url_for('charts_page', tab='daily') }}" data-sub="tab:daily"><span>Billing</span></a>
+        <a href="{{ url_for('charts_page', tab='heatmap') }}" data-sub="tab:heatmap"><span>Heatmaps</span></a>
+        <a href="{{ url_for('charts_page', tab='bar') }}" data-sub="tab:bar"><span>Usage Stats</span></a>
+        {% for f in favourite_charts or [] %}
+        <a href="{{ url_for('charts_page', fav=f.id) }}" data-sub="fav:{{ f.id }}" title="{{ f.name }}"><span class="nav-star">★</span><span>{{ f.name }}</span></a>
+        {% endfor %}
+      </div>
+      {% endif %}
       <a href="{{ url_for('insights_page') }}" {% if unconfigured %}data-locked="1" title="Finish setting up first — Settings, or restore a backup on the welcome screen"{% endif %} class="{{ 'active' if active == 'insights' }}">
         <span class="nav-icon">💡</span> Insights
       </a>
@@ -1050,7 +1076,12 @@ window.EMT = window.EMT || {};
   if (btn) btn.textContent = theme === 'dark' ? '\u263e' : '\u2600';
 })();
 // Remember last visited page — set on nav click and on every page load
-document.querySelectorAll('.sidebar nav a').forEach(function(a) {
+function navFold(btn) {
+  var sub = document.getElementById('nav-charts');
+  sub.hidden = !sub.hidden;
+  btn.setAttribute('aria-expanded', String(!sub.hidden));
+}
+document.querySelectorAll('.sidebar nav a:not([data-sub])').forEach(function(a) {
   a.addEventListener('click', function() {
     var href = a.getAttribute('href');
     var page = href.replace(/^\//, '').split('/')[0] || 'charts';

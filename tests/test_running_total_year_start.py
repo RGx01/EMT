@@ -118,7 +118,7 @@ class TheView(unittest.TestCase):
 
     def test_the_picker_and_its_state(self):
         self.assertIn("ss.onchange = function() { barSetAccStart(ss.value); };", PAGE)
-        self.assertIn("accStart:    barAccStart,", _fn("barSaveState"))
+        self.assertIn("accStart:    barAccStart,", _fn("barStateNow"))
         self.assertIn("barActiveYears = new Set(barGetYears());", _fn("barSetAccStart"))
 
     def test_the_view_counts_by_it(self):

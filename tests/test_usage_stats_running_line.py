@@ -124,7 +124,7 @@ class TheToolbar(unittest.TestCase):
     def test_the_box(self):
         self.assertIn('<label id="bar-run-wrap"', PAGE)
         self.assertIn('<input type="checkbox" id="bar-run-cb"', PAGE)
-        self.assertIn("run:      !!(document.getElementById('bar-run-cb') || {}).checked,", _fn("barSaveState"))
+        self.assertIn("run:      !!(document.getElementById('bar-run-cb') || {}).checked,", _fn("barStateNow"))
         self.assertIn("if (rc) rc.checked = st.run === true;", _fn("barLoadState"))
         self.assertIn("['bar-run-wrap', 'bar-run-cb', 'Running total']", _fn("barPdfSettings"))
         self.assertIn("'bar-net-wrap', 'bar-run-wrap',", PAGE)   # the Running total view hides it

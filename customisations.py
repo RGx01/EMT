@@ -32,6 +32,7 @@ house move was given, as they do on screen.
 What stays per browser and is not in the file: Usage Stats' view — its period, metric, series pickers,
 Running total's mode and start, Flow's span (localStorage, `emt_bar_state`). Spans are not stored: they
 are the tariffs and the eras.
+The favourite charts are a file of their own (favourites.py): this one replaces what it carries, that one adds.
 """
 import os
 import shutil

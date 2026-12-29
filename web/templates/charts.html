@@ -444,6 +444,18 @@
   .col-row label { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--muted); text-transform:none;
                    letter-spacing:normal; }
   .col-row label.col-shown { gap:8px; margin-left:auto; }
+  /* The star on Usage Stats' toolbar, and the favourites panel */
+  .bar-toolbar-left { flex:1 1 0; min-width:0; }          /* its groups wrap; the star keeps the end of the first row */
+  .bar-toolbar > .bar-fav { align-self:flex-start; }
+  @media (max-width: 768px), (max-height: 500px) and (orientation: landscape) {
+    .bar-toolbar { flex-wrap:nowrap; }
+    .bar-toolbar-left { flex:0 0 auto; }                  /* one row there, scrolled: the star stays at its edge */
+    .bar-toolbar > .bar-fav { position:sticky; right:-8px; padding:0 6px; border-left:1px solid var(--border); background:var(--surface); align-self:center; }
+  }
+  .bar-fav-star { background:none; border:0; cursor:pointer; font-size:19px; line-height:1; padding:2px 5px; color:var(--muted); }
+  .bar-fav-star.on { color:#f5b301; }
+  .fav-grip { cursor:grab; touch-action:none; background:none; border:0; color:var(--muted); font-size:16px; padding:2px 6px; }
+  .era-row.dragging { opacity:.55; }
 </style>
 {% endblock %}
 
@@ -506,6 +518,39 @@
       <button class="btn btn-primary btn-sm" onclick="coloursSave()">Save</button>
       <button class="btn btn-secondary btn-sm" onclick="coloursClose()">Cancel</button>
     </div>
+  </div>
+</div>
+<div class="eras-backdrop" id="favs-backdrop" onclick="if(event.target===this)favsClose()">
+  <div class="eras-panel" role="dialog" aria-modal="true" aria-labelledby="favs-title">
+    <div class="eras-head">
+      <h3 id="favs-title">★ Favourite charts</h3>
+      <button class="btn btn-secondary btn-sm" onclick="favsClose()" aria-label="Close">✕</button>
+    </div>
+    <div class="eras-sub">Usage Stats charts kept with their settings, listed under Charts in the menu for everyone who uses this
+      EMT. Add one with the ☆ on Usage Stats. Drag ⠿ to change the order.</div>
+    <div id="favs-list"></div>
+    <div class="era-error" id="favs-error"></div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-secondary btn-sm" onclick="favsDownload()" id="favs-download">⬇ Download</button>
+      <button class="btn btn-secondary btn-sm" onclick="document.getElementById('favs-file').click()">⬆ Add from a file</button>
+      <input type="file" id="favs-file" accept=".json,application/json" style="display:none" onchange="favsImport(this)">
+    </div>
+  </div>
+</div>
+<div class="eras-backdrop" id="fav-backdrop" onclick="if(event.target===this)favClose()">
+  <div class="eras-panel" role="dialog" aria-modal="true" aria-labelledby="fav-title" style="max-width:420px;">
+    <div class="eras-head"><h3 id="fav-title"></h3>
+      <button class="btn btn-secondary btn-sm" onclick="favClose()" aria-label="Close">✕</button></div>
+    <form class="era-form" id="fav-form" onsubmit="favSubmit(event)">
+      <label class="wide">Name<input name="name" maxlength="60" required autocomplete="off"></label>
+      <label class="wide" id="fav-when-wrap">Opens on<select name="when"></select></label>
+      <div class="era-error" id="fav-error"></div>
+      <div class="wide" style="display:flex;gap:8px;">
+        <button type="submit" class="btn btn-primary btn-sm">Save</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="favClose()">Cancel</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="fav-remove" style="margin-left:auto;" onclick="favRemove()">Remove</button>
+      </div>
+    </form>
   </div>
 </div>
 <button id="topbar-toggle" onclick="toggleTopbar()" aria-label="Toggle chart controls">
@@ -784,6 +829,7 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
         </label>
       </span>
     </div>
+    <div class="bar-toolbar-right bar-fav" id="bar-fav"></div>
   </div>
 
   <!-- The Years row (or the day / range navigator), and the toggles at its end -->
@@ -1115,6 +1161,7 @@ function showChart(name, btn) {
   document.getElementById('chart-heatmap').style.display = name === 'heatmap' ? 'block' : 'none';
   document.getElementById('chart-bar').style.display     = name === 'bar'     ? 'flex' : 'none';
   _activeChart = name;
+  barFavNavSync();
 
   if (name === 'bar') {
     barInit();
@@ -1153,7 +1200,8 @@ function chartsCogMenu(btn) {
   settleCloseMenu();
   var menu = document.createElement('div');
   menu.id = 'settle-menu'; menu.className = 'settle-menu'; menu.setAttribute('role', 'menu');
-  [['🏡 Home eras…', erasOpen], ['\ud83c\udfa8 Bar colours\u2026', coloursOpen]].forEach(function(it) {
+  [['🏡 Home eras…', erasOpen], ['\ud83c\udfa8 Bar colours\u2026', coloursOpen],
+   ['\u2605 Favourite charts\u2026', favsOpen]].forEach(function(it) {
     var b = document.createElement('button');
     b.type = 'button'; b.setAttribute('role', 'menuitem'); b.textContent = it[0];
     b.onclick = function() { settleCloseMenu(); it[1](); };
@@ -1924,10 +1972,10 @@ function barShowNet() {
   return cb ? cb.checked : false;
 }
 
-function barSaveState() {
-  try {
+// The view as it stands: what a browser remembers, and what a favourite is made from (barFavState)
+function barStateNow() {
     var cb = document.getElementById('bar-standing-cb');
-    localStorage.setItem(EMT.lsKey('emt_bar_state'), JSON.stringify({
+    return {
       period:   barPeriod,
       metric:   barSolar() && barSolarPrevMetric ? barSolarPrevMetric : barMetric,
       net:      !!(document.getElementById('bar-net-cb') || {}).checked,
@@ -1963,8 +2011,12 @@ function barSaveState() {
       solarFc:     barSolarFcWanted(),
       plan:        barPlanWanted(),
       solarBy:     barSolarDetail(),
-    }));
-  } catch(e) {}
+      desc:        barSortDesc,
+    };
+}
+function barSaveState() {
+  try { localStorage.setItem(EMT.lsKey('emt_bar_state'), JSON.stringify(barStateNow())); } catch(e) {}
+  barFavSyncSoon();
 }
 
 // `?show=brackets` (BL-98, Insights' Rate brackets card): the whole meter's rate brackets, once, over
@@ -2000,14 +2052,19 @@ function barLoadState(availableYears) {
     // Restore billing period selection (bKey e.g. "2026-04-15")
     if (st.bKey) {
       var hasData = barData.some(function(r){ return barBillingKey(r).bKey === st.bKey; });
-      if (hasData) barDailyMonth = st.bKey;
+      // a calendar month is kept by its first day, which is no billing period's unless that starts on the 1st
+      if (hasData || (barCalendar && barData.some(function(r) { return barFlowYmd(r).slice(0, 7) === String(st.bKey).slice(0, 7); }))) barDailyMonth = st.bKey;
     }
     // Restore active years — only keep those that still exist in the data
-    if (st.years && st.years.length) {
+    if (st.years === 'all' || st.years === 'latest') {       // a favourite's: the years there are when it is opened
+      if (st.show === 'running') barAccYearsWanted = st.years;
+      barActiveYears = new Set(st.years === 'all' ? availableYears : availableYears.slice(-1));
+    } else if (st.years && st.years.length) {
       if (st.show === 'running') barAccYearsWanted = st.years.slice();
       var validYears = st.years.filter(function(y){ return availableYears.indexOf(y) !== -1; });
       if (validYears.length) barActiveYears = new Set(validYears);
     }
+    if (typeof st.desc === 'boolean') barSortDesc = st.desc;
     // Restore standing charge checkbox
     var cb = document.getElementById('bar-standing-cb');
     if (cb && typeof st.standing === 'boolean') cb.checked = st.standing;
@@ -2052,6 +2109,422 @@ function barLoadState(availableYears) {
   barShowFromUrl();
   barFromSpiral();
 }
+
+// ── Favourite charts (favourite charts design, 29 Dec 2026) ───────────────────────────────────
+// A Usage Stats view kept under a name, one list for everyone on this EMT (favourites.py), listed under Charts in the
+// menu. A favourite holds only what its view reads (barFavState), so it changes nothing another view is set to; the day
+// or month on screen is not part of it (`when`: what it opens on), so moving to another is not a change.
+var barFavs = {{ (favourite_charts or [])|tojson }};
+var barFavId = null;                   // the favourite opened; null once the reader goes to another view
+try { barFavId = localStorage.getItem(EMT.lsKey('emt_bar_fav')); } catch (e) {}
+var barFavTomorrow = false;            // a favourite opening on tomorrow, waiting to know there is a plan for it
+var barFavCheck = null;                // the favourite just opened, until what it names is known to be here or not
+var _barFavSoon = null, _favEdit = null;
+
+function barFavStr(v) {                // the same settings, the same text, whatever order they were written in
+  return JSON.stringify(v, function(k, o) {
+    return o && typeof o === 'object' && !Array.isArray(o)
+      ? Object.keys(o).sort().reduce(function(a, n) { a[n] = o[n]; return a; }, {}) : o;
+  });
+}
+function barFavPick(st, keys) { return keys.reduce(function(a, k) { a[k] = st[k] === undefined ? null : st[k]; return a; }, {}); }
+// What the view `st` is in reads, of all a browser remembers. `years`: the years there are to tick
+function barFavState(st, years) {
+  var show = st.show, keys = ['show'], out;
+  if (show === 'compare') {
+    out = barFavPick(st, ['show', 'cmpBy', 'cmpMeasure', 'cmpAll', 'cmpOf'].concat(st.cmpAll === true ? [] : ['span']));
+    out.cmpTicks = {};
+    if (st.cmpOf && (st.cmpTicks || {})[st.cmpOf]) out.cmpTicks[st.cmpOf] = st.cmpTicks[st.cmpOf];
+    return out;
+  }
+  if (show === 'tariffs') {
+    out = barFavPick(st, ['show', 'trfMetric', 'eras'].concat(st.period === 'span' ? ['span'] : []));
+    out.period = st.period === 'span' ? 'span' : 'monthly';          // Period is all of history there, whichever it is
+    return out;
+  }
+  var credits = st.credits === true;
+  if (show === 'running') {
+    keys = keys.concat(['accSeries', 'accMode', 'accView', 'accStart', 'years', 'tariffs', 'eras']);
+    if (st.accSeries === 'net') keys = keys.concat(['accStanding', 'credits']);
+    if (st.accSeries === 'credits' || (st.accSeries === 'net' && credits)) keys.push('creditKind');
+  } else {
+    keys.push('period');
+    if (show !== 'solar') keys.push('metric');
+    if (st.period === 'span') keys = keys.concat(['span', 'spanRes', 'order']);
+    else if (st.period !== 'hh') keys.push('calendar');
+    if (st.period === 'monthly') keys.push('order');
+    if (st.period === 'monthly' || st.period === 'yearly') keys.push('years');
+    if (show !== 'flow') keys = keys.concat(['tariffs', 'eras']);
+    if (show === 'solar') keys = keys.concat(['solarBy', 'solarExp', 'desc']).concat(st.period === 'hh' ? ['solarFc'] : []);
+    if (show === 'brackets') keys = keys.concat(['brSeries', 'brPct']);
+    if (show === 'devices') keys = keys.concat(['net', 'desc', st.period === 'hh' ? 'plan' : 'run']);
+    if (st.metric === 'cost' && (show === 'devices' || show === 'flow')) keys.push('standing');
+    if (st.metric === 'cost' && show === 'devices' && st.period !== 'hh') keys = keys.concat(credits ? ['credits', 'creditKind'] : ['credits']);
+  }
+  out = barFavPick(st, keys);
+  if (Array.isArray(out.years)) {
+    var on = out.years.filter(function(y) { return years.indexOf(y) !== -1; }).sort();
+    out.years = !on.length || on.length === years.length ? 'all'
+      : on.length === 1 && on[0] === years[years.length - 1] ? 'latest' : on;    // a new year joins, or takes over
+  }
+  return out;
+}
+// The view on screen as a favourite would hold it; null while its tariffs, eras or years are still being read
+function barFavNow() {
+  if (!barInited || !barData || !barData.length) return null;
+  var st = barStateNow();
+  if (barSpansPending() && (barRunning() || barCmp() || st.period === 'span')) return null;
+  if (st.period === 'span' && !barSpanId) st.span = (barSpanCurrent() || {}).id || null;     // the picker's first, by name
+  if (barCmp()) {                      // what it shows, by name: with nothing chosen yet, that depends on the other views
+    var p = barCmpParent();
+    st.cmpAll = !p || p.id === '@all'; st.span = st.cmpAll ? null : p.id; st.cmpOf = p ? p.id : null;
+  }
+  if (barAccYearsWanted) st.years = barAccYearsWanted;
+  return barFavState(st, barGetYears());
+}
+function barFavById(id) { return barFavs.filter(function(f) { return f.id === id; })[0] || null; }
+// 'hh', 'daily' or null: whether a favourite opens on a day, a month, or has no date to choose
+function barFavDated(s) {
+  return ['compare', 'tariffs', 'running'].indexOf(s.show) === -1 && (s.period === 'hh' || s.period === 'daily') ? s.period : null;
+}
+function barFavYesterday() { return new Date(Date.parse(barTodayStr() + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10); }
+// The settings a favourite opens with: its own over what the browser remembers of the other views
+function barFavOpenState(f, cur) {
+  var s = f.state, st = Object.assign({}, cur, s);
+  if (s.cmpTicks) {
+    st.cmpTicks = Object.assign({}, cur.cmpTicks);
+    delete st.cmpTicks[s.cmpOf];
+    Object.assign(st.cmpTicks, s.cmpTicks);
+  }
+  if (f.when !== 'fixed') {
+    st.hhDate = f.when === 'yesterday' ? barFavYesterday() : barTodayStr();
+    st.bKey = s.calendar ? barTodayStr().slice(0, 8) + '01' : null;
+  }
+  return st;
+}
+// ?fav=<id>, the menu's link: into the browser's memory before the charts first read it, and out of the address, so
+// that a reload keeps what has been changed since
+function barFavFromUrl() {
+  var u, id, f, cur = {};
+  try { u = new URL(location.href); id = u.searchParams.get('fav'); } catch (e) {}
+  if (!id) return false;
+  u.searchParams.delete('fav');
+  try { history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {}
+  f = barFavById(id);
+  if (!f) { barFavSay('That favourite is no longer in the list.'); return true; }
+  try { cur = JSON.parse(localStorage.getItem(EMT.lsKey('emt_bar_state')) || '{}') || {}; } catch (e) {}
+  barFavOpened(f, cur);
+  return true;
+}
+function barFavOpened(f, cur) {
+  try { localStorage.setItem(EMT.lsKey('emt_bar_state'), JSON.stringify(barFavOpenState(f, cur))); } catch (e) {}
+  barFavSetId(f.id);
+  barFavTomorrow = f.when === 'tomorrow';
+  barFavCheck = f;
+  EMT.dismiss('fav-missing');
+}
+function barFavSetId(id) {
+  barFavId = id;
+  try { id ? localStorage.setItem(EMT.lsKey('emt_bar_fav'), id) : localStorage.removeItem(EMT.lsKey('emt_bar_fav')); } catch (e) {}
+}
+// A favourite chosen in the menu with Charts already open
+function barFavOpen(id) {
+  var f = barFavById(id);
+  if (!f) return;
+  barFavOpened(f, barStateNow());
+  if (barInited && barData) {
+    // barLoadState leaves alone what the saved view has no value for
+    barSpanRes = null; barSpanId = null; barCmpAll = null; barSolarPrevMetric = null; barAccYearsWanted = null;
+    barShow = 'devices';
+    if (barData.length) barDailyMonth = barBillingKey(barData[barData.length - 1]).bKey;
+    barLoadState([...new Set(barData.map(function(r) { return r.year; }))].sort());
+    barSyncUI();
+  }
+  if (_activeChart === 'bar') barInit();
+  else showChart('bar', document.querySelector('.chart-tab[data-chart="bar"]'));
+}
+// Tomorrow is there only with a plan for it (barHHMax), which the page has to ask for first
+function barFavTomorrowTry() {
+  if (!barFavTomorrow) return;
+  if (barHHMax() === barTomorrowStr()) { barFavTomorrow = false; barHHDate = barTomorrowStr(); barSaveState(); }
+  else if (barPlan.date === barTodayStr() || !barPlanView()) {
+    barFavTomorrow = false;
+    barFavSay('Nothing is planned for tomorrow yet, so this favourite opened on today.');
+  }
+}
+function barFavSay(text) { EMT.notify({id: 'fav-missing', level: 'info', html: _eraEsc(text), dismissible: true}); }
+// What a favourite names that is no longer here; the view has fallen back to its own default
+function barFavMissing(f) {
+  var s = f.state, ids = barMeters.map(function(m) { return m.id; });
+  function gone(id) { return id && ['net', 'import', 'export', 'standing', 'credits', 'both', 'meter', 'electricity_main'].indexOf(id) === -1 && ids.indexOf(id) === -1; }
+  var dev = s.show === 'brackets' ? s.brSeries : s.show === 'running' ? s.accSeries
+    : s.show === 'compare' ? (/^dk[uco]:(.+)$/.exec(s.cmpMeasure || '') || [])[1] : null;
+  if (gone(dev)) return 'a device that is no longer set up';
+  if (s.show === 'solar' && !barHasSolar) return 'solar yield, which has no sensor now';
+  if (s.metric === 'co2' && !barHasPostcode) return 'carbon, which needs a postcode';
+  if (s.span && (s.period === 'span' || s.show === 'compare') &&
+      !barSpanList().some(function(o) { return o.id === s.span; })) return 'a tariff or era that is no longer there';
+  if (s.show === 'running' && /^(tariff|tariff-exp|era):/.test(s.accStart || '') &&
+      !barAccStartChoices().some(function(o) { return o.id === s.accStart; })) return 'a tariff or era that is no longer there';
+  return '';
+}
+
+// The star follows whatever moves the view: asked for at every save and draw, done once they are over
+function barFavSyncSoon() {
+  if (_barFavSoon) return;
+  _barFavSoon = setTimeout(function() { _barFavSoon = null; barFavSync(); }, 0);
+}
+// {fav, changed}: the favourite on screen, or the one opened and changed since; null, neither
+function barFavOnScreen(now) {
+  var open = barFavById(barFavId), text = barFavStr(now);
+  function same(f) { return barFavStr(barFavBare(f.state)) === text; }
+  if (open && same(open)) return {fav: open, changed: false};
+  var any = barFavs.filter(same)[0];
+  if (any) return {fav: any, changed: false};
+  return open && open.state.show === now.show ? {fav: open, changed: true} : null;
+}
+function barFavBare(s) { var o = Object.assign({}, s); delete o.hhDate; delete o.bKey; return o; }    // without a fixed date
+function barFavSync() {
+  var el = document.getElementById('bar-fav');
+  if (!el) return;
+  var now = barFavNow(), at = now && barFavOnScreen(now);
+  if (now && barFavCheck) {
+    var miss = barFavMissing(barFavCheck);
+    if (miss) barFavSay('\u2018' + barFavCheck.name + '\u2019 was made for ' + miss + '. This is the nearest to it.');
+    barFavCheck = null;
+  }
+  if (now && barFavId && (!at || at.fav.id !== barFavId)) barFavSetId(at ? at.fav.id : null);
+  else if (at && !barFavId) barFavSetId(at.fav.id);
+  var html = '';
+  if (now) {
+    var name = at ? _eraEsc(at.fav.name) : '';
+    html = at && at.changed
+      ? '<button type="button" class="btn btn-secondary btn-sm" onclick="favUpdate()" title="Keep these settings in \u2018' + name + '\u2019">\u2605 Update</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm" onclick="favOpen(null)" title="Keep this as another favourite">Save as new</button>'
+      : '<button type="button" class="bar-fav-star' + (at ? ' on' : '') + '" onclick="favOpen(' + (at ? '\'' + at.fav.id + '\'' : 'null') + ')" aria-label="' +
+        (at ? 'Edit or remove the favourite ' + name : 'Add this chart to the favourites') + '" title="' +
+        (at ? 'A favourite: ' + name + '. Click to edit or remove it' : 'Add this chart to the favourites, listed under Charts in the menu') + '">' +
+        (at ? '\u2605' : '\u2606') + '</button>';
+  }
+  if (el._html !== html) { el._html = html; el.innerHTML = html; }      // a redraw leaves a focused button alone
+  barFavNavSync();
+}
+// The menu's list: which line is on screen
+function barFavNavSync() {
+  var on = 'tab:' + _activeChart;
+  if (_activeChart === 'bar' && barFavById(barFavId)) on = 'fav:' + barFavId;
+  document.querySelectorAll('#nav-charts a').forEach(function(a) {
+    var is = a.getAttribute('data-sub') === on;
+    a.classList.toggle('active', is);
+    if (is) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+}
+function barFavNavRender() {
+  var nav = document.getElementById('nav-charts');
+  if (!nav) return;
+  nav.querySelectorAll('a[data-sub^="fav:"]').forEach(function(a) { a.remove(); });
+  barFavs.forEach(function(f) {
+    var a = document.createElement('a');
+    a.href = apiUrl('/charts?fav=' + f.id); a.title = f.name; a.setAttribute('data-sub', 'fav:' + f.id);
+    a.innerHTML = '<span class="nav-star">\u2605</span><span>' + _eraEsc(f.name) + '</span>';
+    nav.appendChild(a);
+  });
+  barFavSync(); barFavNavSync();
+}
+document.addEventListener('click', function(e) {       // the list's lines, in place while Charts is open
+  var a = e.target.closest && e.target.closest('#nav-charts a');
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  var w = a.getAttribute('data-sub'), v = w.slice(4);
+  closeSidebar();
+  if (w.slice(0, 4) === 'fav:') barFavOpen(v);
+  else {
+    if (v === 'bar') { barFavSetId(null); barFavSyncSoon(); }
+    showChart(v, document.querySelector('.chart-tab[data-chart="' + v + '"]'));
+  }
+});
+
+// A name from the settings: the view, whose, what each bar is, the measure; then what sets it apart from one there is
+function barFavName(s, not) {
+  var RES = {hh: 'HH', day: 'Day', month: 'Month', year: 'Year'}, cost = barCurrency + ' Cost';
+  var SHOW = {devices: 'Devices', solar: 'Solar yield', brackets: 'Rate brackets', flow: 'Flow', running: 'Running total', tariffs: 'Tariffs', compare: 'Compare'};
+  function label(list, id) { return (list.filter(function(o) { return o.id === id; })[0] || {label: ''}).label.replace(/ \(.*\)$/, ''); }
+  var span = label(barSpanList(), s.span), p = [SHOW[s.show] || 'Chart'], more = [];
+  if (s.show === 'running') p.push(label(barAccSeriesList(), s.accSeries), s.accView === 'spiral' ? 'Spiral' : null, s.accMode === 'year' ? 'Year by year' : 'Lifetime');
+  else if (s.show === 'tariffs') p.push(s.period === 'span' ? span : null, s.trfMetric === 'kwh' ? 'p/kWh' : barCurrency + ' a day');
+  else if (s.show === 'compare') p.push(barCmpMeasureNow().label, s.cmpBy === 'years' ? 'Years' : 'Chapters');
+  else {
+    if (s.show === 'brackets') p.push(label(barBrSeriesList(), s.brSeries));
+    p.push(s.period === 'span' ? span : RES[barResOfPeriod(s.period, s.show === 'flow')]);
+    if (s.show !== 'solar') p.push({kwh: 'kWh', cost: cost, co2: 'CO\u2082'}[s.metric]);
+  }
+  if (s.run) more.push('Running total');
+  if (s.net) more.push(s.period === 'hh' ? 'Running total' : 'Net');     // the box's own name there
+  if (s.standing || s.accStanding) more.push('Standing charge');
+  if (s.credits) more.push('Credits');
+  if (s.brPct) more.push('%');
+  if (s.solarExp) more.push('Export');
+  if (s.tariffs) more.push('Tariffs');
+  if (s.years === 'latest') more.push('Latest year'); else if (Array.isArray(s.years)) more.push(s.years.join(', '));
+  var name = p.filter(Boolean).join(' \u00b7 '), names = barFavs.filter(function(f) { return f.id !== not; }).map(function(f) { return f.name; });
+  function fit(t) { return t.length > 60 ? t.slice(0, 59) + '\u2026' : t; }
+  for (var i = 0; names.indexOf(fit(name)) !== -1 && i < more.length; i++) name += (i ? ', ' : ' + ') + more[i];
+  var base = fit(name).slice(0, 56), n = 2;
+  name = fit(name);
+  while (names.indexOf(name) !== -1) name = base + ' ' + n++;
+  return name;
+}
+function favWhenChoices(s) {
+  var k = barFavDated(s), cal = s.calendar;
+  if (k === 'hh') {
+    var c = [['today', 'Today'], ['yesterday', 'Yesterday']];
+    if (s.show === 'devices' && s.metric !== 'co2') c.push(['tomorrow', 'Tomorrow, once it has a plan']);
+    return s.hhDate ? c.concat([['fixed', 'Always ' + barFmtDate(s.hhDate)]]) : c;
+  }
+  if (k === 'daily') {
+    var c2 = [['latest', cal ? 'This month' : 'This billing period']];
+    return s.bKey ? c2.concat([['fixed', 'Always ' + (cal ? MONTHS_SHORT[+s.bKey.slice(5, 7) - 1] + ' ' + s.bKey.slice(0, 4) : 'the period from ' + barFmtDate(s.bKey))]]) : c2;
+  }
+  return [];
+}
+// The date on screen, for "Always …"
+function favDates(s) {
+  var st = barStateNow(), k = barFavDated(s);
+  return k === 'hh' ? {hhDate: st.hhDate} : k === 'daily' ? {bKey: st.bKey} : {};
+}
+function favOpen(id) {
+  var f = id ? barFavById(id) : null, now = barFavNow(), form = document.getElementById('fav-form');
+  if (!f && !now) return;
+  var held = f ? f.state : now;
+  // a favourite's own date is kept on offer; one with none is offered the date on screen, where it is on screen
+  var dates = held.hhDate || held.bKey ? {} : !f || (now && barFavStr(barFavBare(held)) === barFavStr(now)) ? favDates(held) : {};
+  _favEdit = {id: id, state: Object.assign({}, held, dates)};
+  var ch = favWhenChoices(_favEdit.state), k = barFavDated(held);
+  var when = f ? f.when : k === 'hh' ? (barHHDate === barTomorrowStr() ? 'tomorrow' : 'today') : k ? 'latest' : 'fixed';
+  document.getElementById('fav-title').textContent = f ? 'Edit favourite' : 'Add to favourites';
+  document.getElementById('fav-remove').style.display = f ? '' : 'none';
+  document.getElementById('fav-error').textContent = '';
+  document.getElementById('fav-when-wrap').style.display = ch.length ? '' : 'none';
+  form.name.value = f ? f.name : barFavName(now);
+  form.when.innerHTML = ch.map(function(c) { return '<option value="' + c[0] + '"' + (c[0] === when ? ' selected' : '') + '>' + _eraEsc(c[1]) + '</option>'; }).join('');
+  document.getElementById('fav-backdrop').classList.add('open');
+  form.name.focus(); form.name.select();
+}
+function favClose() { document.getElementById('fav-backdrop').classList.remove('open'); }
+function favSubmit(ev) {
+  ev.preventDefault();
+  var form = ev.target, when = form.when.options.length ? form.when.value : 'fixed';
+  favPost({op: 'save', favourite: {id: _favEdit.id, name: form.name.value, when: when, state: when === 'fixed' ? _favEdit.state : barFavBare(_favEdit.state)}}, 'fav-error',
+    function(d) { if (!_favEdit.id) barFavSetId(d.id); favClose(); });
+}
+function favRemove() { favPost({op: 'delete', id: _favEdit.id}, 'fav-error', favClose); }
+// The favourite opened, with the settings on screen: its name kept, and its date where it still has one
+function favUpdate() {
+  var f = barFavById(barFavId), now = barFavNow();
+  if (!f || !now) return;
+  var k = barFavDated(now), when = f.when;
+  if (k !== barFavDated(f.state) || (k && !!now.calendar !== !!f.state.calendar) || (k && !favWhenChoices(now).some(function(c) { return c[0] === when; }) && when !== 'fixed'))
+    when = k === 'hh' ? 'today' : k ? 'latest' : 'fixed';
+  if (k && when === 'fixed') now = Object.assign(now, k === 'hh' ? {hhDate: f.state.hhDate} : {bKey: f.state.bKey});
+  favPost({op: 'save', favourite: {id: f.id, name: f.name, when: when, state: now}}, null);
+}
+// One change sent, and the list as it then stands taken back; an error said in `errId`, or above the charts
+function favPost(body, errId, done) {
+  return fetch(apiUrl('/api/favourite-charts'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+    .then(function(r) { return r.json(); }).then(function(d) {
+      if (!d.ok) throw new Error(d.error || 'Not saved');
+      barFavs = d.favourites;
+      if (done) done(d);
+      barFavNavRender(); favsRender();
+      return d;
+    }).catch(function(e) {
+      if (errId) document.getElementById(errId).textContent = e.message;
+      else barFavSay('The favourite was not saved: ' + e.message);
+    });
+}
+
+// The ⚙︎ menu's panel: the order, a name, a removal, and the file
+function favsOpen() {
+  document.getElementById('favs-error').textContent = '';
+  document.getElementById('favs-backdrop').classList.add('open');
+  favsRender();
+  fetch(apiUrl('/api/favourite-charts')).then(function(r) { return r.json(); }).then(function(d) {
+    if (d.favourites) { barFavs = d.favourites; barFavNavRender(); favsRender(); }
+  }).catch(function() {});
+}
+function favsClose() { document.getElementById('favs-backdrop').classList.remove('open'); }
+function favsRender() {
+  var el = document.getElementById('favs-list');
+  document.getElementById('favs-download').disabled = !barFavs.length;
+  if (!barFavs.length) { el.innerHTML = '<div class="eras-sub">None yet.</div>'; return; }
+  el.innerHTML = barFavs.map(function(f) {
+    var on = favWhenChoices(f.state).filter(function(c) { return c[0] === f.when; })[0];
+    return '<div class="era-row" data-id="' + f.id + '"><button type="button" class="fav-grip" aria-label="Move ' + _eraEsc(f.name) + ': the up and down arrow keys">\u283f</button>' +
+      '<div class="era-main"><div class="era-label">' + _eraEsc(f.name) + '</div>' + (on ? '<div class="era-meta">Opens on: ' + _eraEsc(on[1]) + '</div>' : '') + '</div>' +
+      '<div class="era-actions"><button type="button" class="btn btn-secondary btn-sm" onclick="favOpen(\'' + f.id + '\')">Edit</button></div></div>';
+  }).join('');
+  el.querySelectorAll('.fav-grip').forEach(function(g) {
+    g.addEventListener('pointerdown', favsDrag);
+    g.addEventListener('keydown', function(e) {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      var row = g.parentNode, id = row.getAttribute('data-id'), to = e.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+      if (!to) return;
+      row.parentNode.insertBefore(row, e.key === 'ArrowUp' ? to : to.nextSibling);
+      favsOrder().then(function() { var b = el.querySelector('[data-id="' + id + '"] .fav-grip'); if (b) b.focus(); });
+    });
+  });
+}
+function favsOrder() {
+  return favPost({op: 'order', ids: [].map.call(document.querySelectorAll('#favs-list .era-row'), function(r) { return r.getAttribute('data-id'); })}, 'favs-error');
+}
+function favsDrag(e) {
+  var grip = e.currentTarget, row = grip.parentNode, list = row.parentNode, moved = false;
+  e.preventDefault();
+  row.classList.add('dragging');
+  function move(ev) {
+    var over = [].filter.call(list.children, function(r) { var b = r.getBoundingClientRect(); return r !== row && ev.clientY > b.top && ev.clientY < b.bottom; })[0];
+    if (!over) return;
+    var b = over.getBoundingClientRect(), after = ev.clientY > (b.top + b.bottom) / 2;
+    if ((after ? over.nextSibling : over) === row || (after ? over : over.previousSibling) === row) return;
+    list.insertBefore(row, after ? over.nextSibling : over);
+    moved = true;
+  }
+  function up() {
+    ['pointermove', 'pointerup', 'pointercancel'].forEach(function(n, i) { document.removeEventListener(n, i ? up : move); });
+    row.classList.remove('dragging');
+    if (moved) favsOrder();
+  }
+  document.addEventListener('pointermove', move);
+  document.addEventListener('pointerup', up);
+  document.addEventListener('pointercancel', up);
+}
+function favsDownload() {
+  fetch(apiUrl('/api/favourite-charts?file=1')).then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }).then(function(b) {
+    var url = URL.createObjectURL(b), a = document.createElement('a');
+    a.href = url; a.download = 'emt-favourite-charts.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 10000);
+  }).catch(function(e) { document.getElementById('favs-error').textContent = 'Could not make the file: ' + e.message; });
+}
+function favsImport(input) {
+  var f = input.files[0], err = document.getElementById('favs-error');
+  if (!f) return;
+  err.textContent = '';
+  f.text().then(function(t) {
+    var file;
+    try { file = JSON.parse(t); } catch (e) { throw new Error(f.name + ' is not a favourites file from EMT'); }
+    return favPost({op: 'import', file: file}, 'favs-error', function(d) {
+      err.textContent = d.added ? d.added + ' added.' : 'Nothing new in that file: all of them are here already.';
+    });
+  }).catch(function(e) { err.textContent = e.message; });
+  input.value = '';
+}
+document.addEventListener('keydown', function(e) {
+  if (e.key !== 'Escape') return;
+  if (document.getElementById('fav-backdrop').classList.contains('open')) favClose(); else favsClose();
+});
+
 
 // BL-104 PR 5: the retired Spiral tab's saved view (grouping, winding, hidden years, the standing
 // charge in net) carried into the Running total's spiral, once — when the page opened from a
@@ -4013,6 +4486,7 @@ function barPlanLoad() {
       var key = JSON.stringify([d.date, d.slots, d.whole, (d.now || {}).slot]), nowKey = JSON.stringify(d.now);
       var same = key === barPlan.key, still = nowKey === barPlan.nowKey;
       barPlan.date = d.date; barPlan.d = d; barPlan.key = key;
+      if (barFavTomorrow && barPlanView()) { barPlan.nowKey = nowKey; barRender(); return; }
       if (same && still || !barPlanView() || _activeChart !== 'bar') { barPlan.nowKey = nowKey; return; }
       // The half-hour under way alone has moved: a chart being pointed at keeps its hover, and is drawn at a later read
       if (same && barChartInstance && barChartInstance.getActiveElements().length) return;
@@ -4517,6 +4991,7 @@ function barYLabel(v) {
 
 function barRender() {
   if (!barData) return;
+  barFavSyncSoon();
   _setBarLoading(false);   // data's here — clear any "Loading…" overlay
   barAccSyncUI();
   var _tb = document.getElementById('bar-table');
@@ -4531,6 +5006,7 @@ function barRender() {
   var _calSeg = document.getElementById('bar-cal-seg');
   if (barPeriod === 'hh') {
     if (_calSeg) _calSeg.style.display = 'none';
+    barFavTomorrowTry();
     if (barHHDate > barHHMax()) { barHHDate = barTodayStr(); barSaveState(); }     // tomorrow is the plan's alone
     if (barHHDataDate !== barHHDate) { barLoadHH(); return; }
     if (barSolar()) barSolarFcLoad();
@@ -5237,7 +5713,7 @@ function barHHGetPeriods() {
   list.reverse(); curIdx = list.length - 1 - curIdx;   // newest first (top of the wheel)
   return { list: list, curIdx: curIdx };
 }
-function barHHSelect(v) { if (v && v !== barHHDate) { barHHDate = v; barSaveState(); barLoadHH(); } }
+function barHHSelect(v) { barFavTomorrow = false; if (v && v !== barHHDate) { barHHDate = v; barSaveState(); barLoadHH(); } }
 function barMakeHHRolodex(lbl) { PeriodSpinner.attach(lbl, { getPeriods: barHHGetPeriods, onSelect: barHHSelect }); }
 // Step the HH day by ±delta days (to today, or tomorrow while it has a plan: barHHMax).
 // The HH view's date panel, under the 📅 button: Go (or Enter) loads the day, Cancel, Escape or a
@@ -5651,7 +6127,7 @@ function barAccFmt(v, unit) {
 function barAccYearsApply(on) {
   if (!on) { barAccYearsWanted = null; return; }
   if (!barAccYearsWanted || barSpansPending()) return;
-  var have = barGetYears(), want = barAccYearsWanted.filter(function(y) { return have.indexOf(y) !== -1; });
+  var have = barGetYears(), want = barAccYearsWanted === 'all' ? have : barAccYearsWanted === 'latest' ? have.slice(-1) : barAccYearsWanted.filter(function(y) { return have.indexOf(y) !== -1; });
   if (want.length) barActiveYears = new Set(want);
   barAccYearsWanted = null;
 }
@@ -8013,6 +8489,7 @@ function barToggleSort() {
   if (btn) btn.textContent = barSortDesc ? '↓ Latest first' : '↑ Oldest first';
   var arrow = document.getElementById('bar-sort-arrow');
   if (arrow) arrow.textContent = barSortDesc ? '↓' : '↑';
+  barSaveState();
   barBuildTable();
 }
 
@@ -8192,12 +8669,14 @@ document.addEventListener('DOMContentLoaded', function() {
     // ?tab= opens a tab once, over the remembered one (/corrections → the Billing tab).
     try { var q = new URLSearchParams(location.search).get('tab'); if (q) saved = q; } catch(e) {}
     var tabs = document.querySelectorAll('.chart-tab');
+    if (barFavFromUrl()) saved = 'bar';
     // BL-104 PR 5: the Spiral tab is retired — a remembered one, or ?tab=spiral, opens Usage Stats on
     // the Running total's spiral, its saved view carried over once (barFromSpiral)
     if (saved === 'spiral') { _barFromSpiral = true; saved = 'bar'; }
     if (saved === 'heatmap') { showChart('heatmap', tabs[1]); }
     else if (saved === 'bar') { showChart('bar', tabs[2]); _restoreUsagePlace(); }
     else { loadChartContent('daily'); updateToggleLabel('daily'); }
+    barFavNavSync();
   }, 350);
 });
 
