@@ -17,6 +17,9 @@ internal name for everything before the first public release and never appears i
   forecast is under the battery card's PV gauge, without the chart.
 - **Taller charts on the Overview's power cards.** The gap between a card's title and its gauges is closed up, and the
   small chart has the room. The cards are the same size.
+- **Solar yield keeps its latest half-hour after a restart.** When EMT started just before or on a half-hour, that
+  half-hour's yield could be missing from Usage Stats and the Overview until the next one ended. It now comes within a
+  few minutes.
 - **Usage Stats' table draws cleanly in Safari.** With the page zoomed out, moving along the bars could leave yellow
   lines in the table at the last half-hour you pointed at, until the mouse crossed them. Rows also showed through a
   thin gap between the table's header and its Totals as it scrolled, in any browser. Only the drawing was wrong, not

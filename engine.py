@@ -8428,11 +8428,13 @@ async def solar_yield_task(ha) -> None:
     while True:
         try:
             now = datetime.now(timezone.utc).replace(tzinfo=None)
-            hh = _sy.half_hour_floor(now)
+            # the last half-hour HA has had time to compile: a first pass right on a half-hour (a restart) does not
+            # count as its, or its bar waited for the next one's (29 Dec 2026, the user)
+            hh = _sy.half_hour_floor(now - timedelta(seconds=_SOLAR_AFTER_HH_S))
             for sensor, role in _solar_yield_sensors():
                 last = done.get(sensor)
                 if role == "primary":
-                    due = last is None or (last[0] != hh and (now - hh).total_seconds() >= _SOLAR_AFTER_HH_S)
+                    due = last is None or last[0] != hh
                 else:
                     due = last is None or (now - last[1]).total_seconds() >= _SOLAR_HISTORY_EVERY_S
                 if not due or _engine_paused or _store is None or _engine_ha is None:
