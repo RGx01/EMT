@@ -1953,8 +1953,11 @@ def api_overview_plan():
         windows = (_car.from_sessions(_build_upcoming_dispatches(hist, {}, {}, now.isoformat()))
                    or _car.from_bottlecapdave(got["cars"]))
         plan = _pp.plan(got["plan"], now, t0, t1) or {}
-        car = _car.points(windows, now, t0, t1)
-        if car:
+        # An empty plan is a plan where something would have told EMT of a charge; elsewhere there is none to draw
+        import engine as _eng
+        asked = _eng._kraken_client is not None and _eng.tariff_kind_at(now.isoformat()) == "intelligent"
+        if windows or got["cars"] or asked:
+            car = _car.points(windows, now, t0, t1)
             if plan.get("imp") and not _car.predbat_has_it(got["plan"], windows, now):
                 plan["imp"] = _car.added(plan["imp"], car)
             plan["car"] = car

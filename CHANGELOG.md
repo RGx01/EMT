@@ -18,7 +18,7 @@ internal name for everything before the first public release and never appears i
 - **What is planned, on the Overview.** The small charts carry on past the "now" line, dashed, to midnight. If you run
   Predbat, the battery card (its charge, or its energy in kWh) and Live Power's import and export follow its plan, and
   change as soon as Predbat does. On Intelligent, the car's card shows the charging Octopus has planned, with or without
-  Predbat, and the planned import includes it. Where the card has room, the figure after the arrow is about where the
+  Predbat, level to midnight if nothing more is planned today, and the planned import includes it. Where the card has room, the figure after the arrow is about where the
   day ends. Point at a chart for the planned figure at any time. **Plan** on any of the cards turns it off. It is for
   show only: no cost or bill uses it. There is nothing to set up. With more than one battery that has a charge sensor,
   or more than one car, it is not on their cards, as the plan is for all of them together.
