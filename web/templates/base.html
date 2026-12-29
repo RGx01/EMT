@@ -7,6 +7,13 @@
       var sys = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
       document.documentElement.setAttribute('data-theme', stored || sys);
     })();
+    // The menu's width as dragged in this browser, before anything is drawn (navWidth)
+    (function() {
+      try {
+        var w = parseInt(localStorage.getItem('emt_nav_w'), 10);
+        if (w >= 180 && w <= 480) document.documentElement.style.setProperty('--nav-w', w + 'px');
+      } catch (e) {}
+    })();
   </script>
   <meta charset="UTF-8">
     <!-- Inline data-URI favicon: no separate request or path to resolve, so it
@@ -91,7 +98,7 @@
 
     /* ── Sidebar ── */
     .sidebar {
-      width: var(--nav-w);
+      width: min(var(--nav-w), 50vw);
       background: var(--surface);
       border-right: 1px solid var(--border);
       display: flex;
@@ -101,6 +108,11 @@
       z-index: 10;
     }
 
+    /* The menu's right edge, dragged to widen it (29 Dec 2026, the user) */
+    .nav-grip { position: absolute; top: 0; bottom: 0; right: -5px; width: 10px; cursor: col-resize; touch-action: none; z-index: 1; }
+    .nav-grip::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: transparent; }
+    .nav-grip:hover::after, .nav-grip:focus-visible::after, .nav-grip.dragging::after { background: var(--accent); }
+    .nav-grip:focus { outline: none; }
     .sidebar-brand {
       padding: 20px 16px 16px;
       border-bottom: 1px solid var(--border);
@@ -108,6 +120,7 @@
 
     .sidebar-brand img.logo {
       width: 180px;
+      max-width: 100%;
       height: auto;
       display: block;
       transition: filter 0.3s ease;
@@ -125,6 +138,8 @@
     nav {
       padding: 16px 12px;
       flex: 1;
+      min-height: 0;
+      overflow-y: auto;           /* a long list of favourites scrolls between the logo and the version */
     }
 
     nav a {
@@ -221,7 +236,7 @@
 
     /* ── Main content ── */
     .main {
-      margin-left: var(--nav-w);
+      margin-left: min(var(--nav-w), 50vw);
       flex: 1;
       min-width: 0;
       overflow: hidden;
@@ -494,12 +509,13 @@
       .sidebar {
         position: fixed;
         top: 0; left: 0; bottom: 0;
-        width: 240px;
+        width: min(280px, 85vw);
         transform: translateX(-100%);
         transition: transform 0.25s ease;
         z-index: 10;
       }
       .sidebar.open { transform: translateX(0); }
+      .nav-grip { display: none; }
       .main { margin-left: 0; }
       .grid-2, .grid-3 { grid-template-columns: 1fr; }
       .content { padding: 16px; }
@@ -600,6 +616,8 @@
 <div class="layout">
 
   <aside class="sidebar" id="sidebar">
+    <div class="nav-grip" id="nav-grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Menu width"
+         aria-valuemin="180" aria-valuemax="480" title="Drag to change the menu's width · double-click to reset"></div>
     <div class="sidebar-brand">
       <img class="logo" src="{{ url_for('serve_logo') }}" alt="Energy Meter Tracker" title="Toggle light/dark mode" style="cursor:pointer;" onclick="globalToggleTheme()" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
       <span style="display:none;font-family:var(--mono);font-size:12px;font-weight:600;color:var(--accent);letter-spacing:0.08em;text-transform:uppercase;">Energy Meter<br>Tracker</span>
@@ -1076,6 +1094,48 @@ window.EMT = window.EMT || {};
   if (btn) btn.textContent = theme === 'dark' ? '\u263e' : '\u2600';
 })();
 // Remember last visited page — set on nav click and on every page load
+// The menu's width, in px: 180 to 480 and at most half the window; null, back to its own. `keep`: remembered in this browser
+var NAV_W = {min: 180, max: 480, own: 220};
+function navWidth(w, keep) {
+  var root = document.documentElement;
+  if (w == null) root.style.removeProperty('--nav-w');
+  else {
+    w = Math.round(Math.max(NAV_W.min, Math.min(w, NAV_W.max, window.innerWidth / 2)));
+    root.style.setProperty('--nav-w', w + 'px');
+  }
+  document.getElementById('nav-grip').setAttribute('aria-valuenow', w == null ? NAV_W.own : w);
+  if (!keep) return;
+  try { w == null ? localStorage.removeItem('emt_nav_w') : localStorage.setItem('emt_nav_w', w); } catch (e) {}
+  window.dispatchEvent(new Event('resize'));          // the charts fit themselves to what is left
+}
+(function() {
+  var grip = document.getElementById('nav-grip'), side = document.getElementById('sidebar'), x0 = 0, w0 = 0, moved = false;
+  function now() { return side.getBoundingClientRect().width; }
+  grip.setAttribute('aria-valuenow', Math.round(now()));
+  grip.addEventListener('pointerdown', function(e) {
+    if (e.button) return;
+    x0 = e.clientX; w0 = now(); moved = false;
+    grip.setPointerCapture(e.pointerId); grip.classList.add('dragging'); e.preventDefault();
+  });
+  grip.addEventListener('pointermove', function(e) {
+    if (!grip.classList.contains('dragging') || (!moved && Math.abs(e.clientX - x0) < 3)) return;
+    moved = true;
+    navWidth(w0 + e.clientX - x0, false);
+  });
+  function end() {
+    if (!grip.classList.contains('dragging')) return;
+    grip.classList.remove('dragging');
+    if (moved) navWidth(now(), true);
+  }
+  grip.addEventListener('pointerup', end);
+  grip.addEventListener('pointercancel', end);
+  grip.addEventListener('dblclick', function() { navWidth(null, true); });
+  grip.addEventListener('keydown', function(e) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    navWidth(now() + (e.key === 'ArrowRight' ? 20 : -20), true);
+  });
+})();
 function navFold(btn) {
   var sub = document.getElementById('nav-charts');
   sub.hidden = !sub.hidden;
