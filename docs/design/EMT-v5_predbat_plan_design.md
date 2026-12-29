@@ -54,7 +54,8 @@ fall into direct import."
   other device, and a car or battery where there are several, is in Direct import.
 - **At the tariff's prices** (`engine.planned_rates`): the clock's rate, or Agile's published one. On Intelligent a
   half-hour with a planned charge is off-peak whole, as EMT prices one under way; on the 6-hour cap, the planned charges
-  are counted after the ones made, and past it the car is at peak. No price yet, no bar in cost.
+  are counted after the ones made, and past it the car is at peak. No price yet, no bar in cost; but
+  nothing planned is £0 at any price, as Agile's prices stop at 23:00 in winter, an hour short of the day.
 - **Hatched and outlined**, in each category's own colour, to midnight. The half-hour under way is one bar: what is counted
   (the car, then the battery, inside the meter's import) and what is planned for the rest of it.
 - **The Running total** carries on dashed, over the half-hour under way.
