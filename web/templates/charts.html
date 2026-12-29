@@ -3985,10 +3985,19 @@ function barSolarFcLoad() {
 var barPlan = {date: null, d: null, key: '', nowKey: '', at: 0, busy: false, drawing: false};
 function barPlanWanted() { var cb = document.getElementById('bar-plan-cb'); return !cb || cb.checked; }
 function barPlanView() {
-  return barPeriod === 'hh' && barShow === 'devices' && barMetric !== 'co2' && barHHDate === barTodayStr();
+  return barPeriod === 'hh' && barShow === 'devices' && barMetric !== 'co2' && (barHHDate === barTodayStr() || barHHDate === barTomorrowStr());
 }
-function barPlanHeld() {
-  return barPlanView() && barPlan.date === barHHDate && (Object.keys(barPlan.d.slots).length > 0 || !!barPlan.d.now);
+function barTomorrowStr() { return barAddDay(barTodayStr()); }
+// Whether anything is held for today, or for tomorrow (`next`): the slots are both days', apart at tomorrow's midnight
+function barPlanHas(next) {
+  var d = barPlan.d;
+  return barPlan.date === barTodayStr() && (!next && !!d.now || Object.keys(d.slots).some(function(s) { return next === (s >= d.next); }));
+}
+function barPlanNext() { return !!barPlan.date && barHHDate > barPlan.date; }        // tomorrow is on screen
+function barPlanHeld() { return barPlanView() && barPlanHas(barHHDate !== barTodayStr()); }
+// The last day the HH view goes to: tomorrow while there is a plan for it and Plan is on, else today
+function barHHMax() {
+  return barPeriod === 'hh' && barShow === 'devices' && barMetric !== 'co2' && barPlanWanted() && barPlanHas(true) ? barTomorrowStr() : barTodayStr();
 }
 function barPlanOn() { return barPlanHeld() && barPlanWanted(); }
 function barPlanLoad() {
@@ -3999,6 +4008,7 @@ function barPlanLoad() {
     .then(function(d) {
       barPlan.busy = false; barPlan.at = Date.now();
       if (d.error || !d.slots) return;                         // what is held stays; past half-hours are not drawn
+      if (document.getElementById('bar-hh-datepanel')) return;     // a date is being picked: a redraw would close it
       var key = JSON.stringify([d.date, d.slots, d.whole, (d.now || {}).slot]), nowKey = JSON.stringify(d.now);
       var same = key === barPlan.key, still = nowKey === barPlan.nowKey;
       barPlan.date = d.date; barPlan.d = d; barPlan.key = key;
@@ -4039,6 +4049,7 @@ function barPlanShare(r, f) {
 function barPlanRun(aggList, at) {
   var out = aggList.map(function() { return null; }), d = barPlan.d || {}, bm = (barBlockMinutes || 30) * 6e4;
   if (!d.whole) return out;
+  if (barPlanNext()) return barPlanRunOn(out, aggList, at, 0, 0);          // tomorrow's own, from its midnight
   var cur = aggList.findIndex(function(a) { var t = Date.parse(a.slot + 'Z'); return t <= at && at < t + bm; });
   if (cur < 0) return out;
   var run = (cur ? barNetSeries(aggList.slice(0, cur), true)[cur - 1] : 0) || 0;
@@ -4047,11 +4058,14 @@ function barPlanRun(aggList, at) {
   if (nw) { if (nw.imp == null || nw.exp == null) return out; run += nw.imp - nw.exp; }
   if (barMetric === 'cost' && barIncStanding()) run += barStandingVal(aggList[cur]);     // the day's first half-hour under way
   out[cur] = run;
-  for (var i = cur + 1; i < aggList.length; i++) {
+  return barPlanRunOn(out, aggList, at, cur + 1, run);
+}
+function barPlanRunOn(out, aggList, at, i, run) {
+  for (var under = (Math.floor(at / 18e5) + 1) * 18e5; i < aggList.length; i++) {
     var p = barPlanOf(aggList[i].slot, at);
-    if (!p) { if (Date.parse(aggList[i].slot + 'Z') < hh + 18e5) { out[i] = run; continue; } break; }
+    if (!p) { if (Date.parse(aggList[i].slot + 'Z') < under) { out[i] = run; continue; } break; }
     if (p.imp == null || p.exp == null) break;
-    out[i] = run += p.imp - p.exp;
+    out[i] = run += p.imp - p.exp + barStandingVal(aggList[i]);
   }
   return out;
 }
@@ -4080,7 +4094,7 @@ function barPlanAdd(datasets, aggList) {
   if (from < 0) return out;
   var ls = barLineStyle(aggList.length);
   out = out.map(function(ds) {
-    return ds._net ? Object.assign({}, ds, {data: ds.data.map(function(v, i) { return i > from ? null : v; })}) : ds; });
+    return ds._net ? Object.assign({}, ds, {data: ds.data.map(function(v, i) { return i > from || barPlanNext() ? null : v; })}) : ds; });
   out.push({type: 'line', label: barNetLabel() + ' planned', _plan: true, _planRun: true, data: run.map(function(v) { return v == null ? null : r3(v); }),
             yAxisID: 'yNet', borderColor: barNetColor(), backgroundColor: barNetColor(), borderDash: [5, 4], borderWidth: ls.width,
             pointRadius: 0, pointHitRadius: 6, pointHoverRadius: 4, fill: false, tension: 0, stack: 'planrun', order: -1});
@@ -4111,10 +4125,10 @@ function barPlanFoot(idx) {
 // "Planned from 18:00: ≈3.1 kWh import, ≈2.0 kWh export", and where the prices run out before midnight
 function barPlanLegend() {
   if (!barPlanOn()) return '';
-  var at = Date.now(), from = null, until = null, imp = 0, exp = 0;
+  var at = Date.now(), from = null, until = null, ends = null, imp = 0, exp = 0;
   (barHHRows || []).forEach(function(a) {
     var p = barPlanOf(a.slot, at);
-    if (!p) return;
+    if (!p) { if (from != null && ends == null && barPlan.d.whole) ends = a.label; return; }
     if (from == null) from = a.label;
     if (p.imp == null || p.exp == null) { if (until == null) until = a.label; return; }
     imp += p.imp; exp += p.exp;
@@ -4125,7 +4139,7 @@ function barPlanLegend() {
     ? barPlanFig(imp, dp) + ' import, ' + barPlanFig(exp, dp) + ' export' : barPlanFig(imp, dp) + ' for the car';
   return '<span style="display:flex;align-items:center;gap:5px;"><span style="display:inline-block;width:14px;height:10px;border:1px solid var(--muted);' +
     'background:repeating-linear-gradient(135deg,var(--muted) 0 1.5px,transparent 1.5px 4px);"></span>Planned from ' + from + ': ' + what +
-    (until != null && until !== from ? ' (no price yet from ' + until + ')' : '') + '</span>';
+    (until != null && until !== from ? ' (no price yet from ' + until + ')' : ends != null ? ' (the plan ends at ' + ends + ')' : '') + '</span>';
 }
 
 // The hover's lines under a Solar yield bar: the Site's total and the export, each inverter's total beside its
@@ -4516,6 +4530,7 @@ function barRender() {
   var _calSeg = document.getElementById('bar-cal-seg');
   if (barPeriod === 'hh') {
     if (_calSeg) _calSeg.style.display = 'none';
+    if (barHHDate > barHHMax()) { barHHDate = barTodayStr(); barSaveState(); }     // tomorrow is the plan's alone
     if (barHHDataDate !== barHHDate) { barLoadHH(); return; }
     if (barSolar()) barSolarFcLoad();
     if (barPlanView()) barPlanLoad();
@@ -5210,7 +5225,7 @@ function barHHGetPeriods() {
   }
   if (barHHDate < earliest) earliest = barHHDate;
   var list = [], curIdx = -1;
-  var d = new Date(earliest + 'T00:00:00'), end = new Date(today + 'T00:00:00');
+  var d = new Date(earliest + 'T00:00:00'), end = new Date(barHHMax() + 'T00:00:00');
   while (d <= end) {
     var ds = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
     if (ds === barHHDate) curIdx = list.length;
@@ -5223,7 +5238,7 @@ function barHHGetPeriods() {
 }
 function barHHSelect(v) { if (v && v !== barHHDate) { barHHDate = v; barSaveState(); barLoadHH(); } }
 function barMakeHHRolodex(lbl) { PeriodSpinner.attach(lbl, { getPeriods: barHHGetPeriods, onSelect: barHHSelect }); }
-// Step the HH day by ±delta days (clamped so we never view a future day).
+// Step the HH day by ±delta days (to today, or tomorrow while it has a plan: barHHMax).
 // The HH view's date panel, under the 📅 button: Go (or Enter) loads the day, Cancel, Escape or a
 // click outside closes it. A second click on the button closes it too.
 function barHHDatePanel(anchor, today) {
@@ -5270,8 +5285,8 @@ function barStepHH(delta) {
   var d = new Date(barHHDate + 'T00:00:00');
   d.setDate(d.getDate() + delta);
   var ns = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
-  var today = barTodayStr();
-  if (ns > today) ns = today;
+  var last = barHHMax();
+  if (ns > last) ns = last;
   if (ns === barHHDate) return;
   barHHDate = ns; barSaveState(); barLoadHH();
 }
@@ -5287,6 +5302,7 @@ async function barLoadHH() {
     j = j.stats || {};
     barHHRows     = j.rows || [];
     barHHDataDate = barHHDate;
+    if (barPlanNext() && barHHRows.length) barHHRows[0].standing = barPlan.d.standing || 0;    // known ahead, as the plan is not
     if (j.currency) barCurrency = j.currency;
     if (j.block_minutes) barBlockMinutes = j.block_minutes;
     var _prevErr = document.getElementById('bar-load-error');
@@ -7569,13 +7585,13 @@ function barBuildSubBar() {
 
     var lbl = document.createElement('span');
     lbl.className = 'bar-period-label';
-    lbl.textContent = barHHLabel(barHHDate) + (barHHDate === today ? ' · today' : '');
+    lbl.textContent = barHHLabel(barHHDate) + (barHHDate === today ? ' · today' : barHHDate > today ? ' · tomorrow' : '');
     barMakeHHRolodex(lbl);
 
     var next = document.createElement('button');
     next.className = 'bar-nav-btn'; next.textContent = '→';
     next.title = 'Next day';
-    next.disabled = (barHHDate >= today);
+    next.disabled = (barHHDate >= barHHMax());
     next.onclick = function() { barStepHH(1); };
 
     // Calendar jump: a small panel of the page's own, a date field with Go and Cancel. The browser's
@@ -7597,6 +7613,14 @@ function barBuildSubBar() {
 
     bar.appendChild(prev); bar.appendChild(lbl); bar.appendChild(next); bar.appendChild(calWrap);
     bar.appendChild(todayBtn);
+    if (barHHMax() > today) {                                   // there while Plan is on and has tomorrow
+      var tomBtn = document.createElement('button');
+      tomBtn.className = 'bar-nav-btn'; tomBtn.id = 'bar-hh-tomorrow'; tomBtn.textContent = 'Tomorrow';
+      tomBtn.title = 'What is planned for tomorrow';
+      tomBtn.disabled = (barHHDate > today);
+      tomBtn.onclick = function() { barHHSelect(barTomorrowStr()); };
+      bar.appendChild(tomBtn);
+    }
     return;
   }
   if (barPeriod === 'daily' && !barRunning()) {
@@ -7846,13 +7870,19 @@ function barBuildTable() {
   var colTotals = {};
   cols.forEach(function(c){ colTotals[c.key] = 0; });
   var grandTotal = 0;
-  var planOn = pd.isHH && barPlanOn(), planAt = Date.now(), planSum = {total: 0}, planTo = null, planAny = false;
+  var planOn = pd.isHH && barPlanOn(), planAt = Date.now(), planSum = {total: 0}, planTo = null, planAny = false, planNext = planOn && barPlanNext();
 
   rowIndices.forEach(function(i) {
     var lbl = labels[i];
     var agg = aggList[i];
     var rowTotal = 0;
     var plan = planOn ? barPlanOf(agg.slot, planAt) : null;
+    if (planNext && !plan) {                                  // past the end of the plan: not known, rather than none
+      if (planTo == null || String(lbl) < planTo) planTo = String(lbl);
+      html += '<tr class="bar-planned" data-row="' + i + '"><td>' + barPeriodLabel(lbl, i, pd) + '</td>' +
+        cols.map(function() { return '<td>—</td>'; }).join('') + '<td class="col-total">—</td></tr>';
+      return;
+    }
     if (plan) {
       var pr = barPlanRow(plan, cols, barStandingVal(agg));
       planAny = true;
@@ -7961,8 +7991,9 @@ function barBuildTable() {
   }
   _totalsHtml += '<td class="col-total">' + barFmt(grandTotalFmt) + '</td>';
   _totalsHtml += '</tr>';
-  if (planAny && barPlan.d.whole) {
-    _totalsHtml += '<tr class="totals-row bar-planned" title="What was used so far, and what is planned"><td>With plan' +
+  if (planNext) _totalsHtml = '';                             // nothing of tomorrow has been used
+  if (planAny && barPlan.d.whole && !(planNext && planTo === String(labels[0]))) {
+    _totalsHtml += '<tr class="totals-row bar-planned" title="' + (planNext ? 'What is planned' : 'What was used so far, and what is planned') + '"><td>' + (planNext ? 'Planned' : 'With plan') +
       (planTo == null ? '' : ' to ' + planTo) + '</td>' + cols.map(function(c) {
         return '<td>' + barPlanCell((colTotals[c.key] || 0) + (planSum[c.key] || 0), c.key) + '</td>'; }).join('') +
       '<td class="col-total">' + barPlanCell(grandTotal + planSum.total, 'total') + '</td></tr>';
