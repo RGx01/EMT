@@ -261,6 +261,11 @@ class OnThePages(unittest.TestCase):
           console.log(JSON.stringify([k([b,s,t],[]), k([b,s,t],['s']), k([b,s],['s']), k([b],[]), k([b],['b'])]));""")
         self.assertEqual(got, ["s", "t", "b", "b", None])
 
+    def test_the_solar_card_is_asked_for_as_often_as_the_other_cards(self):
+        """29 Dec 2026, the user: the dials moved and the chart lagged. It was asked for every 5 minutes, theirs every 1."""
+        every = dict(re.findall(r"^setInterval\((_pvFcLoad|_tdLoad), (\d+)\);", LIVE, re.M))
+        self.assertEqual(every, {"_pvFcLoad": "60000", "_tdLoad": "60000"})
+
     def test_the_small_chart_draws_the_yield_and_the_forecast(self):
         js = "".join(_fn(LIVE, n) for n in ("_pvDayHas", "_pvDayAt", "_pvDayDraw"))
         got = self.run_js("""

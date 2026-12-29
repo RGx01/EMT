@@ -2898,7 +2898,7 @@ function _pvFcLoad() {
     .then(function(d) { if (!d.error) { _pvFc = d; _pvFcRender(); _expandSync(); } })
     .catch(function() {}).then(function() { _pvFcBusy = false; });
 }
-setInterval(_pvFcLoad, 300000);
+setInterval(_pvFcLoad, 60000);        // as _tdLoad: at 5 minutes a finished half-hour's bar came late (29 Dec 2026, the user)
 document.addEventListener('visibilitychange', function() { if (!document.hidden) _pvFcLoad(); });
 
 // Today's half-hours: bars and the dashed line, in the day's 24 hours as the other cards' charts have them
