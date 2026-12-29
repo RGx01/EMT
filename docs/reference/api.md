@@ -47,7 +47,7 @@ each day's local midnight (`overview_days.py`):
   Agile cards draw as far as their prices go.
 - **What is planned, by the half-hour** (`/api/plan/half-hours`, `plan_hh.py`): today's half-hours still to come for Usage
   Stats' HH view, each the car, the battery's grid charging, the rest and the export, in kWh and at the tariff's prices
-  (`engine.planned_rates`), a cost None where there is no price yet. Never in the table, a total or the store.
+  (`engine.planned_rates`), a cost None where there is no price yet; `now`, the one under way, counted and planned. Never stored.
 - **A device**: its power sensor's samples (`sub_meter_history`, kept 50 hours), trapezoid-summed in SQLite into
   5-minute steps (`BlockStore.get_sample_energy_steps`). A gap over 5 minutes adds nothing. The route keeps a
   day's finished steps and sums only the samples from the first unfinished one (`_ov_day_steps`; a restore

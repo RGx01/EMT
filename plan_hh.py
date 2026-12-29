@@ -49,6 +49,8 @@ def half_hours(attrs, windows, alone, now, end):
     out = {"whole": whole, "slots": {}, "rest": None}
     if whole:
         out["rest"] = _flows(pts, windows, alone, now, first) if first <= pts["imp"][-1][0] else None
+    elif between(windows, now, first) > 0.001:
+        out["rest"] = {"car": between(windows, now, first), "bat": 0.0, "house": 0.0, "exp": 0.0}
     t = first
     while t < end:
         u = t + _HALF

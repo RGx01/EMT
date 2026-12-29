@@ -325,6 +325,9 @@
   #bar-table th.col-total {
     border-left: 2px solid var(--border);
   }
+  #bar-table tr.bar-planned td { font-style: italic; }
+  #bar-table thead tr.totals-row.bar-planned td { color: var(--muted); }
+  #bar-table .bar-planned-tag { font-size: 10px; opacity: 0.75; }
   #bar-table tbody tr:nth-child(even) td { background: var(--bg); }
   #bar-table tbody tr:nth-child(odd) td { background: var(--surface); }
   #bar-table tbody tr:hover td { background: rgba(127,127,127,0.1) !important; }
@@ -1727,7 +1730,7 @@ function _doPdfExport(win, iconSrc) {
       'th,td{border:1px solid #ddd;padding:4px 8px;text-align:right;}' +
       'th{background:#f5f5f5;font-weight:600;text-align:center;}' +
       'td:first-child,th:first-child{text-align:left;}' +
-      'tr.totals-row{font-weight:700;background:#f0faf7;}' +
+      'tr.totals-row{font-weight:700;background:#f0faf7;}tr.bar-planned{font-style:italic;color:#555;}' +
       'tr:nth-child(even){background:#fafafa;}' +
       '.col-total{font-weight:600;background:#f5f5f5;}' +
       '.bar-legend-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;}' +
@@ -3977,13 +3980,16 @@ function barSolarFcLoad() {
 // ── What is planned, on the HH view (EMT-v5_predbat_plan_design.md §3, 29 Dec 2026, the user) ──
 // Today's half-hours still to come: the car's planned charging, what the battery takes from the grid on Predbat's plan,
 // and the rest as Direct import, each in its own colour, hatched and outlined, with the export; and the Running total
-// carried on to midnight, dashed. Never in the table or a total. Read again each minute, drawn again when it changes.
-var barPlan = {date: null, d: null, key: '', at: 0, busy: false, drawing: false};
+// carried on to midnight, dashed. The half-hour under way is what is counted and what is planned for the rest of it. In
+// the table too, marked ≈, with a row of its own under Totals, which stay what was used. Read again each minute.
+var barPlan = {date: null, d: null, key: '', nowKey: '', at: 0, busy: false, drawing: false};
 function barPlanWanted() { var cb = document.getElementById('bar-plan-cb'); return !cb || cb.checked; }
 function barPlanView() {
   return barPeriod === 'hh' && barShow === 'devices' && barMetric !== 'co2' && barHHDate === barTodayStr();
 }
-function barPlanHeld() { return barPlanView() && barPlan.date === barHHDate && Object.keys(barPlan.d.slots).length > 0; }
+function barPlanHeld() {
+  return barPlanView() && barPlan.date === barHHDate && (Object.keys(barPlan.d.slots).length > 0 || !!barPlan.d.now);
+}
 function barPlanOn() { return barPlanHeld() && barPlanWanted(); }
 function barPlanLoad() {
   if (barPlan.busy || Date.now() - barPlan.at < 55000) return;
@@ -3993,12 +3999,17 @@ function barPlanLoad() {
     .then(function(d) {
       barPlan.busy = false; barPlan.at = Date.now();
       if (d.error || !d.slots) return;                         // what is held stays; past half-hours are not drawn
-      var key = JSON.stringify([d.date, d.slots, d.whole]);     // not `now`: it moves at every read
-      var same = key === barPlan.key;
+      var key = JSON.stringify([d.date, d.slots, d.whole, (d.now || {}).slot]), nowKey = JSON.stringify(d.now);
+      var same = key === barPlan.key, still = nowKey === barPlan.nowKey;
       barPlan.date = d.date; barPlan.d = d; barPlan.key = key;
-      if (same || !barPlanView() || _activeChart !== 'bar') return;
+      if (same && still || !barPlanView() || _activeChart !== 'bar') { barPlan.nowKey = nowKey; return; }
+      // The half-hour under way alone has moved: a chart being pointed at keeps its hover, and is drawn at a later read
+      if (same && barChartInstance && barChartInstance.getActiveElements().length) return;
+      barPlan.nowKey = nowKey;
+      var lit = _barHover, css = barHoverStyle().textContent;    // the table's marks outlast a redraw nobody asked for
       barPlan.drawing = true;
       try { barRender(); } finally { barPlan.drawing = false; }
+      _barHover = lit; barHoverStyle().textContent = css;
     });
 }
 setInterval(function() { if (!document.hidden && _activeChart === 'bar' && barPlanView()) barPlanLoad(); }, 60000);
@@ -4006,8 +4017,9 @@ setInterval(function() { if (!document.hidden && _activeChart === 'bar' && barPl
 // where nothing is planned, a value null where its price is not known yet. A block shorter than half an hour takes its share.
 function barPlanOf(slot, at) {
   var d = barPlan.d || {}, s = String(slot || ''), hh = s.slice(0, 14) + (+s.slice(14, 16) < 30 ? '00' : '30') + ':00';
-  var r = (d.slots || {})[hh];
-  if (!r || Date.parse(hh + 'Z') <= at) return null;
+  var r = (d.slots || {})[hh], t = Date.parse(hh + 'Z');
+  if (t <= at) return t > at - 18e5 && d.now && d.now.slot === hh && (barBlockMinutes || 30) === 30 ? barPlanShare(d.now, 1) : null;
+  if (!r) return null;
   return barPlanShare(r, Math.min(1, (barBlockMinutes || 30) / 30));
 }
 function barPlanShare(r, f) {
@@ -4033,6 +4045,7 @@ function barPlanRun(aggList, at) {
   if (cur) out[cur - 1] = run;
   var hh = Math.floor(at / 18e5) * 18e5, nw = d.now && Date.parse(d.now.slot + 'Z') === hh ? barPlanShare(d.now, 1) : null;
   if (nw) { if (nw.imp == null || nw.exp == null) return out; run += nw.imp - nw.exp; }
+  if (barMetric === 'cost' && barIncStanding()) run += barStandingVal(aggList[cur]);     // the day's first half-hour under way
   out[cur] = run;
   for (var i = cur + 1; i < aggList.length; i++) {
     var p = barPlanOf(aggList[i].slot, at);
@@ -4054,14 +4067,14 @@ function barPlanFill(color) {
 function barPlanAdd(datasets, aggList) {
   var at = Date.now(), parts = aggList.map(function(a) { return barPlanOf(a.slot, at); });
   var r3 = function(v) { return Math.round(v * 1000) / 1000; };
-  function bars(label, color, val) {
+  function bars(label, color, col, val) {
     var data = parts.map(function(p) { var v = p && val(p); return v ? r3(v) : null; });
-    return data.some(function(v) { return v != null; }) ? [{label: label + ' planned', _plan: true, data: data, stack: 'main',
+    return data.some(function(v) { return v != null; }) ? [{label: label + ' planned', _plan: true, _col: col, data: data, stack: 'main',
       backgroundColor: barPlanFill(color), borderColor: color, borderWidth: 1, borderSkipped: false, borderRadius: 0}] : [];
   }
   var out = datasets.slice();
-  barMeters.forEach(function(m) { out = out.concat(bars(m.label + ' import', m.color, function(p) { return p[m.id]; })); });
-  out = out.concat(bars('Export', barExportColor, function(p) { return p.exp && -p.exp; }));
+  barMeters.forEach(function(m) { out = out.concat(bars(m.label + ' import', m.color, 'imp_' + m.id, function(p) { return p[m.id]; })); });
+  out = out.concat(bars('Export', barExportColor, 'exp', function(p) { return p.exp && -p.exp; }));
   if (!barShowNet()) return out;
   var run = barPlanRun(aggList, at), from = run.findIndex(function(v) { return v != null; });
   if (from < 0) return out;
@@ -4073,6 +4086,18 @@ function barPlanAdd(datasets, aggList) {
             pointRadius: 0, pointHitRadius: 6, pointHoverRadius: 4, fill: false, tension: 0, stack: 'planrun', order: -1});
   return out;
 }
+// A planned half-hour's cells in the table's columns, and its Total: null where it is not planned, or has no price yet
+function barPlanRow(p, cols, standing) {
+  var out = {total: !barPlan.d.whole || p.imp == null || p.exp == null ? null : p.imp - p.exp};
+  cols.forEach(function(c) {
+    var v = c.key === 'imp_total' ? p.imp : c.key === 'exp' ? (p.exp == null ? null : -p.exp) : c.key === 'standing' ? standing : p[c.mid];
+    if (!barPlan.d.whole && !v) v = null;                 // the car's charging alone is known, not the home's
+    out[c.key] = v == null ? null : v;
+    if (c.key === 'standing' && out.total != null) out.total += standing;
+  });
+  return out;
+}
+function barPlanCell(v, key) { return v == null ? '—' : (key === 'standing' ? '' : '≈') + barFmt(v); }
 function barPlanFig(v, dp) {
   return v == null ? 'not known yet' : '≈' + (v < 0 ? '-' : '') + (barMetric === 'cost' ? barCurrency : '') +
     Math.abs(v).toFixed(dp) + (barMetric === 'kwh' ? ' kWh' : '');
@@ -4689,7 +4714,7 @@ function barRender() {
   });
   barBuildLegend();
   barBuildSubBar();
-  if (!barZoomDragging && !barPlan.drawing) barBuildTable();     // the table once, when the zoom is let go; it has no plan
+  if (!barZoomDragging) barBuildTable();          // the table once, when the zoom is let go
 }
 
 // ── The zoom ──
@@ -7821,11 +7846,28 @@ function barBuildTable() {
   var colTotals = {};
   cols.forEach(function(c){ colTotals[c.key] = 0; });
   var grandTotal = 0;
+  var planOn = pd.isHH && barPlanOn(), planAt = Date.now(), planSum = {total: 0}, planTo = null, planAny = false;
 
   rowIndices.forEach(function(i) {
     var lbl = labels[i];
     var agg = aggList[i];
     var rowTotal = 0;
+    var plan = planOn ? barPlanOf(agg.slot, planAt) : null;
+    if (plan) {
+      var pr = barPlanRow(plan, cols, barStandingVal(agg));
+      planAny = true;
+      if (pr.total == null) { if (planTo == null || String(lbl) < planTo) planTo = String(lbl); }
+      else Object.keys(pr).forEach(function(k) { planSum[k] = (planSum[k] || 0) + (pr[k] || 0); });
+      if (barMetric === 'cost' && barIncStanding()) {        // the day's charge is not a prediction: it stays in Totals
+        colTotals.standing = (colTotals.standing || 0) + barStandingVal(agg); grandTotal += barStandingVal(agg);
+        planSum.standing -= pr.total == null ? 0 : barStandingVal(agg); planSum.total -= pr.total == null ? 0 : barStandingVal(agg);
+      }
+      html += '<tr class="bar-planned" data-row="' + i + '"><td>' + barPeriodLabel(lbl, i, pd) + ' <span class="bar-planned-tag">' +
+        (Date.parse(agg.slot + 'Z') <= planAt ? 'under way' : 'planned') + '</span></td>' +
+        cols.map(function(c) { return '<td>' + barPlanCell(pr[c.key], c.key) + '</td>'; }).join('') +
+        '<td class="col-total">' + barPlanCell(pr.total, 'total') + '</td></tr>';
+      return;
+    }
     html += '<tr data-row="' + i + '"><td>' + barPeriodLabel(lbl, i, pd) + '</td>';
     var _rowHasVal = false;
     cols.forEach(function(c) {
@@ -7919,6 +7961,12 @@ function barBuildTable() {
   }
   _totalsHtml += '<td class="col-total">' + barFmt(grandTotalFmt) + '</td>';
   _totalsHtml += '</tr>';
+  if (planAny && barPlan.d.whole) {
+    _totalsHtml += '<tr class="totals-row bar-planned" title="What was used so far, and what is planned"><td>With plan' +
+      (planTo == null ? '' : ' to ' + planTo) + '</td>' + cols.map(function(c) {
+        return '<td>' + barPlanCell((colTotals[c.key] || 0) + (planSum[c.key] || 0), c.key) + '</td>'; }).join('') +
+      '<td class="col-total">' + barPlanCell(grandTotal + planSum.total, 'total') + '</td></tr>';
+  }
 
   html += '</tbody>';
   // Insert totals row as second row in thead

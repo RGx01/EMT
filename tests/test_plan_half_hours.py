@@ -68,6 +68,8 @@ class HalfHours(unittest.TestCase):
         self.assertEqual((got["whole"], got["rest"]), (False, None))
         self.assertEqual({k: v["car"] for k, v in got["slots"].items()}, {_t(23).isoformat(): 1.75, _t(23, 30).isoformat(): 1.75})
         self.assertEqual(hh.half_hours({}, [], False, NOW, END)["slots"], {})
+        got = hh.half_hours({}, [(_t(22), _t(23), 6.0)], True, NOW, END)              # charging now: what is left of it
+        self.assertAlmostEqual(got["rest"]["car"], 2.0)
 
 
 class Prices(unittest.TestCase):
@@ -120,9 +122,10 @@ class TheRoute(unittest.TestCase):
         import web.server as server
         now, end = _t(22, 10), END
         reads = [{"ts": "x", "value": 100.0}, {"ts": "y", "value": 100.5}]
+        used = lambda v: {"meta": {"sub_meter": True}, "channels": {"import": {"reads": [{"value": 0}, {"value": v}]}}}   # noqa: E731
         store = mock.Mock()
         store.load_current_block.return_value = {"start": _t(22).isoformat(), "meters": {
-            "electricity_main": {"meta": {}, "channels": {"import": {"reads": reads}}}}}
+            "b": used(0.4), "e1": used(0.3), "electricity_main": {"meta": {}, "channels": {"import": {"reads": reads}}}}}
         q = {"got": {"plan": ATTRS, "cars": []}, "now": now, "t0": _t(0), "t1": end, "day": "2026-06-01", "hist": [],
              "battery": [("b", False)], "ev": ["e1", "e2"], "windows": [], "alone": False}
         with mock.patch.object(server, "_plan_inputs", lambda: q), mock.patch.object(server, "_config_timezone", lambda: "Etc/UTC"), \
@@ -133,7 +136,16 @@ class TheRoute(unittest.TestCase):
         self.assertEqual((got["date"], got["battery"], got["ev"], got["whole"]), ("2026-06-01", "b", None, True))
         self.assertEqual(got["slots"][_t(23).isoformat()]["cost"], {"car": 0, "bat": 0.4, "house": 0.08, "exp": 0})
         self.assertEqual(got["now"]["slot"], _t(22).isoformat())
-        self.assertEqual(got["now"]["kwh"]["house"], 0.7)                  # 0.5 counted, 0.2 to come
+        # 0.5 counted, 0.4 of it the battery's, and 0.2 to come; two cars are nobody's, so Direct import's
+        self.assertEqual(got["now"]["kwh"], {"house": 0.3, "bat": 0.4, "car": 0, "exp": 0})
+
+        q.update(ev=["e1"])                                                # one car: it comes first, then the battery
+        with mock.patch.object(server, "_plan_inputs", lambda: q), mock.patch.object(server, "_config_timezone", lambda: "Etc/UTC"), \
+             mock.patch.object(server.store_access, "store", lambda: store), \
+             mock.patch.object(engine, "planned_rates", lambda s: {b: {"imp": 0.2, "exp": 0.1} for b in s}), \
+             server.app.test_request_context("/api/plan/half-hours"):
+            got = server.api_plan_half_hours().get_json()
+        self.assertEqual(got["now"]["kwh"], {"house": 0.2, "bat": 0.2, "car": 0.3, "exp": 0})
 
     def test_the_soak_leaves_it_out(self):
         with open(os.path.join(_ROOT, ".build", "soak.py"), encoding="utf-8") as f:
@@ -158,7 +170,7 @@ class ThePage(unittest.TestCase):
         js = ("var barMetric='%s',barBlockMinutes=%d,barPeriod='hh',barPlan={d:%s};" % (metric, block, json.dumps(plan or self.PLAN)) +
               "var barMeters=[{id:'electricity_main',is_sub:false},{id:'b',is_sub:true}];"
               "function barStandingVal(){return 0;} function barIncStanding(){return false;} function barCreditVal(){return 0;}" +
-              "\n".join(_fn(n) for n in ("barNetRaw", "barNetVal", "barNetSeries", "barPlanOf", "barPlanShare", "barPlanRun")) +
+              "\n".join(_fn(n) for n in ("barNetRaw", "barNetVal", "barNetSeries", "barPlanRow", "barPlanOf", "barPlanShare", "barPlanRun")) +
               "var at=Date.parse('2026-06-01T22:10:00Z');"
               "var rows=['21:30','22:00','22:30','23:00','23:30'].map(function(t,i){return {slot:'2026-06-01T'+t+':00',"
               "imp_kwh:i?0:4,exp_kwh:0,imp_cost:i?0:1,exp_cost:0};});"
@@ -174,7 +186,11 @@ class ThePage(unittest.TestCase):
     def test_a_device_not_on_the_chart_is_direct_import(self):
         self.assertEqual(self._run("barPlanOf('2026-06-01T22:30:00',at)"), {"electricity_main": 1.3, "b": 0, "exp": 0, "imp": 1.3})
         self.assertEqual(self._run("barPlanOf('2026-06-01T23:00:00',at)"), {"electricity_main": 0.4, "b": 2, "exp": 1, "imp": 2.4})
-        self.assertIsNone(self._run("barPlanOf('2026-06-01T22:00:00',at)"))
+
+    def test_the_half_hour_under_way_is_drawn_while_it_is_that_half_hours(self):
+        self.assertEqual(self._run("barPlanOf('2026-06-01T22:00:00',at)")["imp"], 0.7)
+        self.assertIsNone(self._run("barPlanOf('2026-06-01T21:30:00',at)"))
+        self.assertIsNone(self._run("barPlanOf('2026-06-01T22:00:00',Date.parse('2026-06-01T22:31:00Z'))"))
 
     def test_a_past_half_hour_is_never_drawn_from_an_old_plan(self):
         self.assertIsNone(self._run("barPlanOf('2026-06-01T22:30:00',Date.parse('2026-06-01T22:31:00Z'))"))
@@ -191,8 +207,23 @@ class ThePage(unittest.TestCase):
         p = dict(self.PLAN, now=None)
         self.assertEqual(self._run("barPlanRun(rows,at)", p, metric="cost"), [1, 1, None, None, None])
 
-    def test_the_table_and_the_other_views_have_no_plan(self):
-        self.assertNotIn("barPlan", _fn("barBuildTable"))
+    COLS = "[{key:'imp_electricity_main',mid:'electricity_main'},{key:'imp_b',mid:'b'},{key:'imp_hp',mid:'hp'},{key:'imp_total'},{key:'exp'}]"
+
+    def test_a_planned_row_of_the_table(self):
+        self.assertEqual(self._run("barPlanRow(barPlanOf('2026-06-01T23:00:00',at)," + self.COLS + ",0)"),
+                         {"total": 1.4, "imp_electricity_main": 0.4, "imp_b": 2, "imp_hp": None, "imp_total": 2.4, "exp": -1})
+        self.assertEqual(self._run("barPlanRow(barPlanOf('2026-06-01T22:30:00',at),[{key:'imp_total'},{key:'exp'}],0)", metric="cost"),
+                         {"total": None, "imp_total": None, "exp": 0})
+
+    def test_totals_stay_what_was_used_with_the_plan_in_its_own_row(self):
+        table = _fn("barBuildTable")
+        plan, used = table.index("if (plan) {"), table.index("colTotals[c.key] = (colTotals[c.key] || 0) + vr;")
+        self.assertLess(plan, used)
+        self.assertIn("      return;\n    }", table[plan:used])                # a planned row never reaches the totals' sums
+        self.assertIn("if (planAny && barPlan.d.whole) {", table)
+        self.assertIn("With plan", table)
+
+    def test_the_other_views_have_no_plan(self):
         self.assertIn("barPeriod === 'hh' && barShow === 'devices' && barMetric !== 'co2' && barHHDate === barTodayStr()",
                       _fn("barPlanView"))
 
