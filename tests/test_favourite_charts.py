@@ -171,10 +171,23 @@ class WhatAFavouriteHolds(unittest.TestCase):
         got = self._run("""
           var a = barFavState(st({period: 'hh'}), Y);
           barFavs = [{id: 'a', state: Object.assign({hhDate: '2026-02-03'}, JSON.parse(barFavStr(a)))}];
-          function at(s, id) { barFavId = id; var r = barFavOnScreen(barFavState(st(s), Y)); return r && [r.fav.id, r.changed]; }
+          function at(s, id) { barFavId = id; var r = barFavOnScreen(barFavState(st(s), Y), {when: null, hhDate: '2026-04-04'}); return r && [r.fav.id, r.changed]; }
           return [at({period: 'hh'}, null), at({period: 'hh', hhDate: '2026-03-03'}, 'a'), at({period: 'hh', net: true}, 'a'),
                   at({period: 'hh', net: true}, null), at({show: 'flow'}, 'a')];""")
         self.assertEqual(got, [["a", False], ["a", False], ["a", True], None, None])
+
+    def test_the_same_chart_for_today_and_for_tomorrow(self):
+        """29 Dec 2026, the user on b16: "It won't let me add a favourite HH cost chart for today and another for tomorrow".
+        Fails on b16, where the first was taken as both."""
+        got = self._run("""
+          var a = barFavState(st({period: 'hh'}), Y), T = {when: 'today', hhDate: '2026-06-15'}, M = {when: 'tomorrow', hhDate: '2026-06-16'};
+          function at(id, day) { barFavId = id; var r = barFavOnScreen(a, day); return r && [r.fav.id, r.changed, !!r.add]; }
+          barFavs = [{id: 't', when: 'today', state: a}];
+          var out = [at('t', T), at('t', M), at('t', {when: null, hhDate: '2026-06-01'})];
+          barFavs.push({id: 'm', when: 'tomorrow', state: a}, {id: 'x', when: 'fixed', state: Object.assign({hhDate: '2026-02-03'}, a)});
+          return out.concat([at('t', T), at('t', M), at(null, M), at('m', T), at('t', {when: null, hhDate: '2026-02-03'})]);""")
+        self.assertEqual(got, [["t", False, False], ["t", False, True], ["t", False, False],
+                               ["t", False, False], ["m", False, False], ["m", False, False], ["t", False, False], ["x", False, False]])
 
 
 if __name__ == "__main__":

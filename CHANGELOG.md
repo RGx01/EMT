@@ -32,7 +32,8 @@ internal name for everything before the first public release and never appears i
 - **Favourite charts.** **☆** on Usage Stats keeps the chart, with its settings, under a name of your choice. Favourites
   are listed under **Charts** in the menu, below Billing, Heatmaps and Usage Stats, for everyone who uses this EMT. One
   opens on today, or this billing period, unless you choose another. Change a setting on one and **Update** keeps it, or
-  **Save as new** makes another. Click **★** to rename or remove it. **Favourite charts** in the ⚙︎ menu has the order,
+  **Save as new** makes another. The same chart can
+  be kept for today and for tomorrow. Click **★** to rename or remove it. **Favourite charts** in the ⚙︎ menu has the order,
   and a file to share them. They are in EMT's backups.
 - **Power on the Agile cards, up to date.** The power line could stop up to 10 minutes before now. It now moves on every
   half a minute, with the price now, and shows each minute rather than five-minute averages. With Predbat, its planned
