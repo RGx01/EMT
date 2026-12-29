@@ -55,10 +55,8 @@ def _done(windows, t) -> float:
 
 
 def points(windows, now, day0, day1) -> list:
-    """What is still to come today as a running total, [minutes since day0, kWh] from now to the day's end; [] with
-    none."""
-    if _done(windows, day1) - _done(windows, now) < 0.01:
-        return []
+    """What is still to come today as a running total, [minutes since day0, kWh] from now to the day's end: level where
+    nothing more is planned today, as when the charge is after midnight (29 Dec 2026, the user)."""
     ts = sorted({now, day1} | {t for a, b, _ in windows for t in (a, b) if now < t < day1})
     return [[round((t - day0).total_seconds() / 60.0, 2), round(_done(windows, t) - _done(windows, now), 3)] for t in ts]
 

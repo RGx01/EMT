@@ -56,6 +56,8 @@ car charge plan".
   half-hour's kWh, and needs no other integration. BottlecapDave's dispatching sensor is for a home where EMT has none.
   Its documentation gives a planned charge's times and no energy, so without one it is the charger's power for all of
   them, which can be more than the car takes.
+- **Level to midnight with nothing more planned today** (the user, on b9, with a charge planned for 05:00: no line read as
+  no plan). Only where EMT would know of a charge: on Intelligent and connected, or with BottlecapDave's sensor.
 - **On the import as well**, unless Predbat has it: the car is in Predbat's plan where, over the car's windows, its house
   load rises by 80% of the car's energy, or its import less what the battery takes does. Judged by the figures, as
   Predbat's settings for a car are many. A home using most of a car's power at the time could be taken for one with the

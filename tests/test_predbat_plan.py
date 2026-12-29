@@ -176,7 +176,12 @@ class TheCar(unittest.TestCase):
         w = [(_t(23), _t(1, 0, 2), 14.0)]
         self.assertEqual(car_plan.points(w, _t(12), DAY0, DAY1), [[720.0, 0.0], [1380.0, 0.0], [1440.0, 7.0]])
         self.assertEqual(car_plan.points(w, _t(23, 30), DAY0, DAY1), [[1410.0, 0.0], [1440.0, 3.5]])     # under way
-        self.assertEqual(car_plan.points([(_t(1, 0, 2), _t(2, 0, 2), 7.0)], _t(12), DAY0, DAY1), [])
+
+    def test_its_line_is_level_with_nothing_more_today(self):
+        """b9 drew nothing with the charge after midnight, which read as no plan (29 Dec 2026, the user)."""
+        flat = [[720.0, 0.0], [1440.0, 0.0]]
+        self.assertEqual(car_plan.points([(_t(1, 0, 2), _t(2, 0, 2), 7.0)], _t(12), DAY0, DAY1), flat)
+        self.assertEqual(car_plan.points([], _t(12), DAY0, DAY1), flat)
 
     def _attrs(self, imp, load, soc=0.0):
         r = lambda a, b: {"results": _r(h1200=a, h2300=a, n0100=b, n0600=b)}                   # noqa: E731
@@ -243,6 +248,18 @@ class TheRoute(unittest.TestCase):
         self.assertGreater(car, 0)
         self.assertAlmostEqual(got["plan"]["imp"][-1][1], 5.0 + car, places=2)
         self.assertNotIn("imp", self._get(ev, None, hist)["plan"])          # no Predbat: the car's card alone
+
+    def test_an_empty_plan_is_drawn_only_where_emt_would_know_of_a_charge(self):
+        import engine
+        ev = {"e": {"meta": {"sub_meter": True, "meter_type": "ev"}}}
+        for client, kind, drawn in ((object(), "intelligent", True), (object(), "agile", False),
+                                    (None, "intelligent", False)):
+            with mock.patch.object(engine, "_kraken_client", client), \
+                 mock.patch.object(engine, "tariff_kind_at", lambda _t, k=kind: k):
+                got = self._get(ev)["plan"]
+            self.assertEqual(got is not None, drawn, (client, kind))
+            if drawn:
+                self.assertEqual([p[1] for p in got["car"]], [0.0, 0.0])
 
     def test_the_choice_is_a_setting(self):
         import web.server as server
