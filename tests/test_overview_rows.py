@@ -150,6 +150,12 @@ class ThePage(unittest.TestCase):
         i = PAGE.index("function buildSocCard(")
         self.assertIn("onclick=\"_expandPower(this)\"", PAGE[i:PAGE.index("\n}\n", i)])
 
+    def test_the_gauges_sit_close_under_the_title_and_the_charts_have_the_room(self):
+        """29 Dec 2026, the user: the gap between a card's title and its gauges goes to its chart."""
+        self.assertIn(".ov-power-row .card-title { margin-bottom: 0; }", PAGE)
+        self.assertIn(".ov-power-row .dev-gauge-label { line-height: 15px; }", PAGE)
+        self.assertIn("min-height: 124px;", PAGE[PAGE.index("\n.td {"):PAGE.index("\n.td-head {")])
+
     def test_the_power_cards_can_be_gauges_only(self):
         self.assertIn('ov-power-row{% if overview_power_compact %} compact{% endif %}"', PAGE)
         self.assertIn(".ov-power-row.compact .td { display: none; }", PAGE)
