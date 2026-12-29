@@ -172,7 +172,7 @@ class ThePage(unittest.TestCase):
               "var barMeters=[{id:'electricity_main',is_sub:false},{id:'b',is_sub:true}];"
               "function barStandingVal(){return 0;} function barIncStanding(){return false;} function barCreditVal(){return 0;}" +
               "\n".join(_fn(n) for n in ("barNetRaw", "barNetVal", "barNetSeries", "barPlanRow", "barPlanOf", "barPlanShare", "barPlanRun", "barPlanRunOn",
-                                         "barPlanNext", "barPlanHas")) +
+                                         "barPlanNext", "barPlanHas", "barHHMax", "barLoadState")) +
               "var at=Date.parse('2026-06-01T22:10:00Z');"
               "var rows=['21:30','22:00','22:30','23:00','23:30'].map(function(t,i){return {slot:'2026-06-01T'+t+':00',"
               "imp_kwh:i?0:4,exp_kwh:0,imp_cost:i?0:1,exp_cost:0};});"
@@ -240,6 +240,18 @@ class ThePage(unittest.TestCase):
         self.assertEqual(self._run(today, dict(self.PLAN, next="2026-06-02T00:00:00")), [True, False])
         self.assertEqual(self._run(today.replace("2026-06-01", "2026-06-02"), self.NEXT), [False, False])    # a day old
         self.assertIn("barPlanWanted() && barPlanHas(true) ? barTomorrowStr() : barTodayStr()", _fn("barHHMax"))
+
+    def test_a_refresh_leaves_tomorrow_on_screen(self):
+        """29 Dec 2026, the user on 2026.12.17-b14: "when the tomorrow HH chart updates it flips back to today". Each refresh
+        of the days restores the saved view (_applyBarJson, barLoadState), which took any later day back to today."""
+        go = ("(function(){barTodayStr=function(){return '2026-06-01';}; barTomorrowStr=function(){return '2026-06-02';};"
+              "barPlanWanted=function(){return %s;}; barShow='devices'; EMT={lsKey:function(k){return k;}};"
+              "barShowFromUrl=barFromSpiral=function(){};"
+              "localStorage={getItem:function(){return JSON.stringify({period:'hh',metric:'kwh',hhDate:'2026-06-02'});}};"
+              "barHHDate='2026-06-02'; %s barLoadState([2026]); return barHHDate;})()")
+        self.assertEqual(self._run(go % ("true", ""), self.NEXT), "2026-06-02")
+        self.assertEqual(self._run(go % ("true", "barPlan={date:null,d:null};"), self.NEXT), "2026-06-01")   # a page just opened
+        self.assertEqual(self._run(go % ("false", ""), self.NEXT), "2026-06-01")                             # Plan off
 
     def test_the_tomorrow_button(self):
         sub = _fn("barBuildSubBar")

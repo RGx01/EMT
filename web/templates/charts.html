@@ -1992,9 +1992,10 @@ function barLoadState(availableYears) {
     if (['date','month'].indexOf(st.order) !== -1)             barMonthOrder = st.order;
     if (['day','month','year'].indexOf(st.spanRes) !== -1)     barSpanRes = st.spanRes;
     if (typeof st.calendar === 'boolean')                      barCalendar = st.calendar;
-    // HH day: restore, but never a future day (default today).
+    // HH day: restore, but no later than the view goes (barHHMax). Every refresh of the days comes through here too, so
+    // tomorrow stays while it has a plan; a page just opened has none yet, and starts on today.
     if (typeof st.hhDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(st.hhDate)) {
-      barHHDate = st.hhDate > barTodayStr() ? barTodayStr() : st.hhDate;
+      barHHDate = st.hhDate > barHHMax() ? barTodayStr() : st.hhDate;
     }
     // Restore billing period selection (bKey e.g. "2026-04-15")
     if (st.bKey) {
