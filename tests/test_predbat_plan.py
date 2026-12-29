@@ -151,6 +151,32 @@ class TheReading(unittest.TestCase):
         self.assertEqual(self._read(ha)["cars"], [{"planned_dispatches": [1]}])
 
 
+class ThePower(unittest.TestCase):
+    """For the Agile cards: the plan's average kW, a half-hour at a time (29 Dec 2026, the user)."""
+
+    def _go(self, now, car=None):
+        imp = _r(h1200=5.0, h1300=6.0, h1400=6.0, n0100=6.0, n0200=9.0)
+        return pp.power({"imp": {"results": imp}}, now, car)
+
+    def test_by_the_half_hour_past_midnight_to_the_plans_end(self):
+        got = self._go(_t(12, 10))["imp"]
+        self.assertEqual(got[:4], [["2026-06-01T12:10:00", 1.0], ["2026-06-01T12:30:00", 1.0],
+                                   ["2026-06-01T13:00:00", 0.0], ["2026-06-01T13:30:00", 0.0]])
+        self.assertEqual(got[-1], ["2026-06-02T01:30:00", 3.0])
+
+    def test_a_last_few_minutes_are_left_out(self):
+        self.assertEqual(self._go(_t(12, 27))["imp"][0][0], "2026-06-01T12:30:00")
+
+    def test_the_car_goes_on_top_of_the_import(self):
+        w = [(_t(13), _t(13, 30), 3.5)]
+        got = dict(self._go(_t(12), lambda a, b: car_plan.between(w, a, b))["imp"])
+        self.assertEqual((got["2026-06-01T12:30:00"], got["2026-06-01T13:00:00"], got["2026-06-01T13:30:00"]), (1.0, 7.0, 0.0))
+
+    def test_an_old_plan_or_none_is_nothing(self):
+        self.assertEqual(self._go(_t(13)), {})
+        self.assertEqual(pp.power({}, _t(12)), {})
+
+
 def _t(h, m=0, d=1):
     return datetime(2026, 6, d, h, m)
 

@@ -69,18 +69,46 @@ def _in_out(pts):
     return ups, downs
 
 
+def _live(a, now) -> list:
+    """An entity's points, [] where its plan is an old one."""
+    pts = _points((a or {}).get("results"))
+    if not pts or now - pts[0][0] > STALE:
+        return []
+    if pts[0][0] > now and pts[0][0] - now < timedelta(minutes=5):          # the clocks a little apart
+        pts.insert(0, (now, pts[0][1]))
+    return pts
+
+
+def power(attrs: dict, now, car=None) -> dict:
+    """{"imp", "exp"}: [start, average kW] a half-hour, as far as the plan runs, for the Agile cards; the first is what is
+    left of the one under way, unless that is under 5 minutes. `car(a, b)`: kWh to put on the import between two times.
+    Averages, as Predbat plans by the half-hour and rounds its totals: the 5-minute steps are mostly rounding."""
+    out = {}
+    for name in ("imp", "exp"):
+        pts, t, out[name] = _live((attrs or {}).get(name), now), now, []
+        if not pts or pts[0][0] > now:
+            continue
+        while True:
+            end = t.replace(minute=t.minute // 30 * 30, second=0, microsecond=0) + timedelta(minutes=30)
+            if end > pts[-1][0]:
+                break
+            if end - t >= timedelta(minutes=5):
+                kwh = max(0.0, _at(pts, end) - _at(pts, t)) + (car(t, end) if car and name == "imp" else 0.0)
+                out[name].append([t.isoformat(), round(kwh / ((end - t).total_seconds() / 3600.0), 2)])
+            t = end
+    return out if any(out.values()) else {}
+
+
 def plan(attrs: dict, now, day0, day1):
     """{"soc": points in %, "imp", "exp", and the battery's "in", "out": points in kWh}, each [] where Predbat does not
     give it; None with nothing to draw. `now`, `day0` and `day1` naive UTC, the days' bounds the local day's."""
     out = {"in": [], "out": []}
     for name in ("soc", "imp", "exp"):
         a = (attrs or {}).get(name) or {}
-        pts = _points(a.get("results"))
-        if not pts or now - pts[0][0] > STALE:
+        pts = _live(a, now)
+        if not pts:
             out[name] = []
             continue
-        if pts[0][0] > now and pts[0][0] - now < timedelta(minutes=5):      # the clocks a little apart
-            pts.insert(0, (now, pts[0][1]))
         if name == "soc":
             out["in"], out["out"] = (_day(x, now, day0, day1) for x in _in_out(pts))
             size = a.get("soc_max")

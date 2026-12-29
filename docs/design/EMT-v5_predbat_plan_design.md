@@ -64,3 +64,15 @@ car charge plan".
   car in it, and the car is then left out.
 - **No Predbat, no plan on the import**: the car alone would read as the whole home's.
 - **One car.** Octopus's plan does not say whose it is, so with two it is on the import alone.
+
+## 5. The Agile cards (29 Dec 2026)
+
+The user: "can we do something with the agile cards to show power at a greater frequency (same as the power cards)?
+possibly even the plan?"
+
+- **The readings were there**: the engine keeps one every 10 seconds and the page fetched them every 30. The card cut them
+  at its own "now", which came with the prices, every 10 minutes. Now it keeps time itself, and averages by the minute.
+- **The plan in kW, a step a half-hour**, as the prices are and as Predbat plans. Its totals are rounded and in 5-minute
+  steps, so the power between two of them is mostly rounding. To the last published price, so past midnight, unlike the
+  cards that count a day.
+- **The car on the import** as in §4, and the kW scale allows for the plan shown or not, so **Plan** moves nothing else.

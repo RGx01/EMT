@@ -43,7 +43,8 @@ each day's local midnight (`overview_days.py`):
   `car_plan.py`: the car's planned dispatches, EMT's own record of them, else BottlecapDave's sensor; added to the
   planned import unless Predbat's plan already takes that energy in the car's windows. The page joins it to the lines
   above at now (`_tdWithPlan`); `overview_hide_plan` is the user's choice not to draw it. A route of its own, so a slow
-  Home Assistant does not hold up the cards.
+  Home Assistant does not hold up the cards. `power`: the import and export in average kW a half-hour, to the end of Predbat's plan, which the
+  Agile cards draw as far as their prices go.
 - **A device**: its power sensor's samples (`sub_meter_history`, kept 50 hours), trapezoid-summed in SQLite into
   5-minute steps (`BlockStore.get_sample_energy_steps`). A gap over 5 minutes adds nothing. The route keeps a
   day's finished steps and sums only the samples from the first unfinished one (`_ov_day_steps`; a restore

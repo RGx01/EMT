@@ -54,6 +54,11 @@ def _done(windows, t) -> float:
     return sum(k * min(1.0, max(0.0, (t - a) / (b - a))) for a, b, k in windows)
 
 
+def between(windows, a, b) -> float:
+    """kWh planned from `a` to `b`."""
+    return _done(windows, b) - _done(windows, a)
+
+
 def points(windows, now, day0, day1) -> list:
     """What is still to come today as a running total, [minutes since day0, kWh] from now to the day's end: level where
     nothing more is planned today, as when the charge is after midnight (29 Dec 2026, the user)."""
