@@ -37,10 +37,13 @@ each power card today against yesterday, as cumulative [minute, value] points si
 each day's local midnight (`overview_days.py`):
 
 - **Live Power**: the main meter's half-hours, plus the half-hour in progress from its register reads.
-- **Predbat's plan** (`/api/overview/plan`, `predbat_plan.py`; [design](../design/EMT-v5_predbat_plan_design.md)): the
-  charge, the battery's energy, import and export planned from now to midnight, read from Predbat's entities in Home Assistant a minute at
-  most apart, never stored. The page joins it to the lines above at now (`_tdWithPlan`); `overview_hide_plan` is the
-  user's choice not to draw it. A route of its own, so a slow Home Assistant does not hold up the cards.
+- **What is planned** (`/api/overview/plan`; [design](../design/EMT-v5_predbat_plan_design.md)), from now to midnight,
+  never stored. `predbat_plan.py`: the charge, the battery's energy, import and export from Predbat's entities, as Home
+  Assistant pushes them; `/api/power`'s `plan_stamp` changes when Predbat publishes, and the page fetches the plan then.
+  `car_plan.py`: the car's planned dispatches, EMT's own record of them, else BottlecapDave's sensor; added to the
+  planned import unless Predbat's plan already takes that energy in the car's windows. The page joins it to the lines
+  above at now (`_tdWithPlan`); `overview_hide_plan` is the user's choice not to draw it. A route of its own, so a slow
+  Home Assistant does not hold up the cards.
 - **A device**: its power sensor's samples (`sub_meter_history`, kept 50 hours), trapezoid-summed in SQLite into
   5-minute steps (`BlockStore.get_sample_energy_steps`). A gap over 5 minutes adds nothing. The route keeps a
   day's finished steps and sums only the samples from the first unfinished one (`_ov_day_steps`; a restore
@@ -140,7 +143,7 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
 
 | Family | For |
 |---|---|
-| `/api/power*`, `/api/carbon*`, `/api/charge-sessions`, `/api/agile-prices`, `/api/overview/days`, `/api/overview/plan` | the Overview: live power, carbon, the smart-charging card, Agile in your region, the cards' today against yesterday, Predbat's plan |
+| `/api/power*`, `/api/carbon*`, `/api/charge-sessions`, `/api/agile-prices`, `/api/overview/days`, `/api/overview/plan` | the Overview: live power, carbon, the smart-charging card, Agile in your region, the cards' today against yesterday, what is planned |
 | `/api/blocks/settlement`, `/api/data-health`, `/api/settlement/*` (re-fetch, the asker's state, parity) | Data Management: a half-hour's details, the health strip, the re-fetch |
 | `/api/gaps/*`, `/api/backfill/*`, `/api/historical/*` | filling gaps; importing from Octopus, a CSV or PDF bills |
 | `/api/blocks/delete*` | deletes |

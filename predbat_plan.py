@@ -9,8 +9,8 @@ from the plan's own time to a day or two ahead (read off a real one, 29 Dec 2026
   * the battery's charge is in kWh, `soc_max` its size;
   * a value the same as those either side is left out, so a level stretch has its two ends alone.
 
-  * read(ha)           — {"soc", "imp", "exp"}: each entity's attributes, or {} with no Predbat. Kept for _KEEP_S, so
-                         open pages do not each ask;
+  * read(ha)           — each entity's attributes, as Home Assistant sent them last: as new as Predbat's own;
+  * stamp(ha)          — changes when Predbat publishes, so an open page fetches the plan then;
   * plan(attrs, now, day0, day1) — those as [minutes since day0, value] points from now to the end of the day, or None.
 """
 import asyncio
@@ -22,12 +22,12 @@ from solar_forecast import _utc
 
 logger = logging.getLogger(__name__)
 
-ENTITIES = {"soc": "predbat.soc_kw_best", "imp": "predbat.best_import_energy", "exp": "predbat.best_export_energy"}
+ENTITIES = {"soc": "predbat.soc_kw_best", "imp": "predbat.best_import_energy", "exp": "predbat.best_export_energy",
+            "load": "predbat.best_load_energy"}      # the house's, not drawn: whether the car is in it (car_plan)
 STALE = timedelta(minutes=30)      # Predbat plans every 5: a plan older than this is from one that has stopped
-_KEEP_S = 60
-_LOOK_S = 1800                     # with no Predbat, how often to look for one: it reads every state in HA
-_AGAIN_S = 300                     # and where there was one, or HA did not answer
-_state = {"at": None, "attrs": {}, "ha": None, "again": False}
+_LOOK_S = 1800                     # how often to look for what is not there: it reads every state in HA
+_AGAIN_S = 300                     # and where HA did not answer
+_state = {"ha": None, "look": None, "plan": {}, "cars": {}, "held": {}, "said": False, "n": 0}
 _lock = None
 
 
@@ -73,7 +73,7 @@ def plan(attrs: dict, now, day0, day1):
     """{"soc": points in %, "imp", "exp", and the battery's "in", "out": points in kWh}, each [] where Predbat does not
     give it; None with nothing to draw. `now`, `day0` and `day1` naive UTC, the days' bounds the local day's."""
     out = {"in": [], "out": []}
-    for name in ENTITIES:
+    for name in ("soc", "imp", "exp"):
         a = (attrs or {}).get(name) or {}
         pts = _points(a.get("results"))
         if not pts or now - pts[0][0] > STALE:
@@ -92,35 +92,58 @@ def plan(attrs: dict, now, day0, day1):
     return out if any(out.values()) else None
 
 
+def _pushed(ha) -> dict:
+    """What Home Assistant has sent of itself: every change of every entity comes to EMT as it is made."""
+    got = {}
+    for name, e in ENTITIES.items():
+        a = ha.get_attributes(e)
+        if isinstance((a or {}).get("results"), dict):
+            got[name] = a
+    return got
+
+
+def stamp(ha) -> int:
+    """A number that changes when Predbat publishes a plan, for the page to see at its next look at the live power."""
+    if ha is None:
+        return 0
+    for name, a in _pushed(ha).items():
+        if _state["held"].get(name) is not a:            # each change comes as a new object; held, so it is not reused
+            _state["held"][name] = a
+            _state["n"] += 1
+    return _state["n"]
+
+
 async def read(ha) -> dict:
-    """On the engine's loop. Never raises."""
+    """{"plan": each entity's attributes, "cars": BottlecapDave's dispatching sensors' attributes}, on the engine's loop.
+    Never raises. Home Assistant is asked only for what it has not sent yet: at most every _LOOK_S, as the answer is
+    every state it has."""
     global _lock
+    from car_plan import BCD_RE
     _lock = _lock or asyncio.Lock()
     async with _lock:
         if _state["ha"] is not ha:
-            _state.update(at=None, attrs={}, ha=ha, again=False)
-        keep = _KEEP_S if _state["attrs"] else _AGAIN_S if _state["again"] else _LOOK_S
-        if _state["at"] is not None and time.monotonic() - _state["at"] < keep:
-            return _state["attrs"]
-        got, again = {}, _state["again"] or bool(_state["attrs"])
-        try:
-            if _state["attrs"]:
-                for name in _state["attrs"]:
-                    a = await ha.get_entity_attributes(ENTITIES[name])
-                    if a:
-                        got[name] = a
-            else:                                # asked for by name, an entity that is not there is a warning in the log
-                by_id = {v: k for k, v in ENTITIES.items()}
+            _state.update(ha=ha, look=None, plan={}, cars={}, held={}, said=False)
+        plan = dict(_state["plan"], **_pushed(ha))
+        due = _state["look"] is None or time.monotonic() >= _state["look"]
+        if due and not (plan and _state["cars"]):
+            wait = _LOOK_S
+            try:
                 states = await ha.get_all_states() or []
-                again = again or not states
+                if not states:
+                    wait = _AGAIN_S
+                by_id = {v: k for k, v in ENTITIES.items()}
                 for s in states:
-                    name = by_id.get(s.get("entity_id"))
-                    if name and s.get("attributes"):
-                        got[name] = s["attributes"]
-                if got:
-                    logger.info("Predbat's plan found: shown on the Overview's Live Power and battery cards")
-        except Exception as e:
-            again = True
-            logger.debug("Predbat's plan: Home Assistant did not answer: %s", e or type(e).__name__)
-        _state.update(attrs=got, at=time.monotonic(), again=again)
-        return got
+                    e, a = s.get("entity_id") or "", s.get("attributes") or {}
+                    if e in by_id and a:
+                        _state["plan"][by_id[e]] = a
+                    elif BCD_RE.match(e):
+                        _state["cars"][e] = a
+            except Exception as e:
+                wait = _AGAIN_S
+                logger.debug("Predbat's plan: Home Assistant did not answer: %s", e or type(e).__name__)
+            _state["look"] = time.monotonic() + wait
+            plan = dict(_state["plan"], **_pushed(ha))
+        if plan and not _state["said"]:
+            _state["said"] = True
+            logger.info("Predbat's plan found: shown on the Overview's Live Power and battery cards")
+        return {"plan": plan, "cars": [ha.get_attributes(e) or a for e, a in _state["cars"].items()]}

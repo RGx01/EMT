@@ -20,6 +20,7 @@ for _p in (_ROOT, os.path.join(_ROOT, "web")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import car_plan                                # noqa: E402
 import predbat_plan as pp                      # noqa: E402
 
 with open(os.path.join(_ROOT, "web", "templates", "live_power.html"), encoding="utf-8") as _f:
@@ -79,21 +80,22 @@ class ThePlan(unittest.TestCase):
 
 class _HA:
     def __init__(self, states):
-        self.states, self.all, self.one = states, 0, []
+        self.states, self.all, self.pushed = states, 0, {}
 
     async def get_all_states(self):
         self.all += 1
         return self.states
 
-    async def get_entity_attributes(self, e):
-        self.one.append(e)
-        return next((s["attributes"] for s in self.states if s["entity_id"] == e), {})
+    def get_attributes(self, e):
+        return self.pushed.get(e) or {}
+
+
+IMP, BCD = "predbat.best_import_energy", "binary_sensor.octopus_energy_abc_intelligent_dispatching"
 
 
 class TheReading(unittest.TestCase):
 
     def setUp(self):
-        pp._lock = None
         self.t = 1000.0
         p = mock.patch.object(pp.time, "monotonic", lambda: self.t)
         p.start()
@@ -103,62 +105,144 @@ class TheReading(unittest.TestCase):
         pp._lock = None                              # each asyncio.run has a loop of its own
         return asyncio.run(pp.read(ha))
 
-    def test_found_once_then_asked_for_by_name_once_a_minute(self):
-        ha = _HA([{"entity_id": "predbat.best_import_energy", "attributes": {"results": {}, "today": 1}},
-                  {"entity_id": "sensor.other", "attributes": {"a": 1}}])
-        self.assertEqual(list(self._read(ha)), ["imp"])
-        self._read(ha)
-        self.assertEqual((ha.all, ha.one), (1, []))
-        self.t += 61
-        self._read(ha)
-        self.assertEqual((ha.all, ha.one), (1, ["predbat.best_import_energy"]))
+    def test_what_home_assistant_pushes_is_used_at_once(self):
+        """b8 kept its answer for a minute, and the page asked once a minute (29 Dec 2026, the user)."""
+        ha = _HA([{"entity_id": IMP, "attributes": {"results": {"a": 1}}}])
+        self.assertEqual(self._read(ha)["plan"]["imp"]["results"], {"a": 1})
+        ha.pushed[IMP] = {"results": {"a": 2}}
+        self.assertEqual(self._read(ha)["plan"]["imp"]["results"], {"a": 2})
+        self.assertEqual(ha.all, 1)
 
-    def test_a_home_without_predbat_is_looked_at_twice_an_hour(self):
+    def test_the_stamp_changes_with_each_plan(self):
+        ha = _HA([])
+        a = pp.stamp(ha)
+        ha.pushed[IMP] = {"results": {"a": 1}}
+        b = pp.stamp(ha)
+        self.assertEqual(pp.stamp(ha), b)
+        ha.pushed[IMP] = {"results": {"a": 1}}           # published again, whatever is in it
+        self.assertEqual(len({a, b, pp.stamp(ha)}), 3)
+        self.assertEqual(pp.stamp(None), 0)
+
+    def test_a_home_without_either_is_looked_at_twice_an_hour(self):
         ha = _HA([{"entity_id": "sensor.other", "attributes": {"a": 1}}])
-        self.assertEqual(self._read(ha), {})
+        self.assertEqual(self._read(ha), {"plan": {}, "cars": []})
         self.t += 1700
         self._read(ha)
-        self.assertEqual((ha.all, ha.one), (1, []))      # and never asked by name: HA's 404 is a warning in the log
+        self.assertEqual(ha.all, 1)
         self.t += 200
         self._read(ha)
         self.assertEqual(ha.all, 2)
 
-    def test_one_lost_is_looked_for_again_sooner(self):
-        ha = _HA([{"entity_id": "predbat.soc_kw_best", "attributes": {"soc_max": 1}}])
-        self._read(ha)
-        found, ha.states = ha.states, []
-        self.t += 61
-        self.assertEqual(self._read(ha), {})
-        ha.states = found
-        self.t += 301
-        self.assertEqual(list(self._read(ha)), ["soc"])
-
-    def test_a_failure_never_raises(self):
-        class Bad:
+    def test_no_answer_is_asked_again_sooner_and_never_raises(self):
+        class Bad(_HA):
             async def get_all_states(self):
+                await super().get_all_states()
                 raise RuntimeError("gone")
-        self.assertEqual(self._read(Bad()), {})
+        ha = Bad([])
+        self._read(ha)
+        self.t += 301
+        self.assertEqual(self._read(ha), {"plan": {}, "cars": []})
+        self.assertEqual(ha.all, 2)
+
+    def test_bottlecapdaves_sensor_is_found(self):
+        ha = _HA([{"entity_id": BCD, "attributes": {"planned_dispatches": []}}])
+        self.assertEqual(self._read(ha)["cars"], [{"planned_dispatches": []}])
+        ha.pushed[BCD] = {"planned_dispatches": [1]}
+        self.assertEqual(self._read(ha)["cars"], [{"planned_dispatches": [1]}])
+
+
+def _t(h, m=0, d=1):
+    return datetime(2026, 6, d, h, m)
+
+
+class TheCar(unittest.TestCase):
+
+    def test_emts_own_plan_is_cut_to_octopuss_times(self):
+        s = [{"exact_start": "2026-06-01T23:10:00", "exact_end": "2026-06-02T00:20:00",
+              "fill": [{"slot": "2026-06-01T23:00:00", "kwh": 2.0}, {"slot": "2026-06-01T23:30:00", "kwh": 3.0},
+                       {"slot": "2026-06-02T00:00:00", "kwh": 1.0}]}]
+        self.assertEqual(car_plan.from_sessions(s),
+                         [(_t(23, 10), _t(23, 30), 2.0), (_t(23, 30), _t(0, 0, 2), 3.0), (_t(0, 0, 2), _t(0, 20, 2), 1.0)])
+
+    def test_bottlecapdaves_with_an_energy_or_the_chargers_power(self):
+        d = {"start": "2026-06-01T23:00:00+00:00", "end": "2026-06-02T01:00:00+00:00"}
+        go = lambda x, **a: car_plan.from_bottlecapdave([dict({"planned_dispatches": [x]}, **a)])     # noqa: E731
+        self.assertEqual(go(dict(d, charge_in_kwh=-9.5))[0][2], 9.5)
+        self.assertEqual(go(d, charge_point_power_in_kw=7.0)[0][2], 14.0)
+        self.assertEqual(go(d), [])                                          # neither: nothing to draw
+        self.assertEqual(go({"start": None, "end": "x"}), [])
+
+    def test_its_line_runs_from_now_to_midnight(self):
+        w = [(_t(23), _t(1, 0, 2), 14.0)]
+        self.assertEqual(car_plan.points(w, _t(12), DAY0, DAY1), [[720.0, 0.0], [1380.0, 0.0], [1440.0, 7.0]])
+        self.assertEqual(car_plan.points(w, _t(23, 30), DAY0, DAY1), [[1410.0, 0.0], [1440.0, 3.5]])     # under way
+        self.assertEqual(car_plan.points([(_t(1, 0, 2), _t(2, 0, 2), 7.0)], _t(12), DAY0, DAY1), [])
+
+    def _attrs(self, imp, load, soc=0.0):
+        r = lambda a, b: {"results": _r(h1200=a, h2300=a, n0100=b, n0600=b)}                   # noqa: E731
+        return {"imp": r(5.0, 5.0 + imp), "load": r(3.0, 3.0 + load), "soc": r(1.0, 1.0 + soc)}
+
+    def test_whether_predbat_has_the_car_is_read_from_its_figures(self):
+        w = [(_t(23), _t(1, 0, 2), 14.0)]
+        has = lambda *a: car_plan.predbat_has_it(self._attrs(*a), w, _t(12))                   # noqa: E731
+        self.assertFalse(has(1.0, 1.0))                      # the house alone
+        self.assertFalse(has(11.0, 1.0, 9.5))                # the battery filling at the same time is not the car
+        self.assertTrue(has(15.0, 1.0))                      # in its import
+        self.assertTrue(has(5.0, 15.0, -10.0))               # in its load, some of it from the battery
+        self.assertFalse(car_plan.predbat_has_it({}, w, _t(12)))
+
+    def test_added_to_the_planned_import(self):
+        self.assertEqual(car_plan.added([[720.0, 5.0], [1440.0, 6.0]], [[720.0, 0.0], [1380.0, 0.0], [1440.0, 7.0]]),
+                         [[720.0, 5.0], [1380.0, 5.917], [1440.0, 13.0]])
+        self.assertEqual(car_plan.added([], [[720.0, 0.0]]), [])
 
 
 class TheRoute(unittest.TestCase):
 
-    def _get(self, batteries):
+    def _get(self, devices, attrs=None, history=()):
         import web.server as server
         meters = {"electricity_main": {"meta": {}}}
-        meters.update(batteries)
+        meters.update(devices)
 
         async def read(_ha):
-            return {}
+            return {"plan": attrs or {}, "cars": []}
+        store = mock.Mock()
+        store.get_dispatch_history.return_value = list(history)
         with mock.patch.object(server, "load_config", lambda: {"meters": meters}), \
-             mock.patch.object(server, "_config_timezone", lambda: "Europe/London"), \
-             mock.patch.object(server, "_ha_client", None), server.app.test_request_context("/api/overview/plan"):
+             mock.patch.object(server, "_config_timezone", lambda: "Etc/UTC"), \
+             mock.patch.object(server.store_access, "store", lambda: store), \
+             mock.patch.object(pp, "read", read), \
+             mock.patch.object(server, "_run_on_engine_loop", lambda c, timeout=0: asyncio.run(c)), \
+             mock.patch.object(server, "_ha_client", object()), server.app.test_request_context("/api/overview/plan"):
             return server.api_overview_plan().get_json()
 
     def test_the_battery_is_the_homes_only_one(self):
         b = lambda **k: {"meta": dict({"sub_meter": True, "meter_type": "battery", "soc_sensor": "s"}, **k)}   # noqa: E731
-        self.assertEqual(self._get({"b1": b()}), {"plan": None, "battery": "b1"})
+        self.assertEqual(self._get({"b1": b()}), {"plan": None, "battery": "b1", "ev": None})
         self.assertIsNone(self._get({"b1": b(), "b2": b()})["battery"])          # Predbat's charge is both together
         self.assertEqual(self._get({"b1": b(retired_at="2020-01-01"), "b2": b()})["battery"], "b2")
+
+    def test_the_cars_plan_is_on_its_card_and_on_the_import(self):
+        from datetime import timezone
+        now = datetime.now(timezone.utc).replace(tzinfo=None, second=0, microsecond=0)
+        if now.hour == 23 and now.minute >= 25:
+            self.skipTest("too near midnight for a plan today")
+        slot = now.replace(minute=0 if now.minute < 30 else 30)
+        end = now.replace(hour=0, minute=0) + timedelta(days=1)
+        hist = []
+        while slot < end:                                          # 1 kWh each half-hour to midnight, seen just now
+            hist.append({"slot_start": slot.isoformat(), "kind": "planned", "energy_kwh": -1.0, "provider": "X",
+                         "last_seen": now.isoformat(), "raw_start": None, "raw_end": None})
+            slot += timedelta(minutes=30)
+        iso = lambda t: t.isoformat() + "+00:00"                   # noqa: E731
+        flat = {"results": {iso(now): 5.0, iso(end + timedelta(hours=6)): 5.0}}
+        ev = {"e": {"meta": {"sub_meter": True, "meter_type": "ev"}}}
+        got = self._get(ev, {"imp": flat, "load": flat}, hist)
+        car = got["plan"]["car"][-1][1]
+        self.assertEqual(got["ev"], "e")
+        self.assertGreater(car, 0)
+        self.assertAlmostEqual(got["plan"]["imp"][-1][1], 5.0 + car, places=2)
+        self.assertNotIn("imp", self._get(ev, None, hist)["plan"])          # no Predbat: the car's card alone
 
     def test_the_choice_is_a_setting(self):
         import web.server as server
@@ -209,6 +293,17 @@ class TheDrawing(unittest.TestCase):
         p = "{battery:'b',plan:{imp:[[700,6],[1440,8]],'in':[[700,0],[1440,2]],out:[[700,0.5],[1440,4]]}}"
         got = self._js("_tdWithPlan(%s,%s,'device','b',700)" % (e, p))["lines"]
         self.assertEqual([x["plan"] for x in got], [[[700, 3], [1440, 5]], [[700, 1], [1440, 4.5]]])
+
+    def test_the_cars_card_has_the_cars_plan(self):
+        e = "{unit:'kWh',lines:[{name:'in',today:[[0,0],[700,3]],yesterday:[]}]}"
+        p = "{battery:'b',ev:'c',plan:{'in':[[700,0],[1440,9]],car:[[700,0],[1380,0],[1440,7]]}}"
+        self.assertEqual(self._js("_tdWithPlan(%s,%s,'device','c',700)" % (e, p))["lines"][0]["plan"],
+                         [[700, 3], [1380, 3], [1440, 10]])
+
+    def test_a_new_stamp_fetches_the_plan(self):
+        i = PAGE.index("function updatePower(")
+        self.assertIn("if (_tdPlanStamp !== null && d.plan_stamp !== _tdPlanStamp) _tdPlanLoad();",
+                      PAGE[i:PAGE.index("\n}\n", i)])
 
     def _drawn(self, hide):
         """_tdDraw on a recording canvas: every stroked line as [alpha, dashed, last x, its ys]."""
