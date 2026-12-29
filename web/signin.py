@@ -312,7 +312,7 @@ finish = _finish                      # the tests replace this
 # ── the pages ─────────────────────────────────────────────────────────────────
 
 _CSS = """<style>
-:root{--bg:#f5f6f8;--card:#fff;--text:#1d2129;--muted:#5b6170;--accent:#3b82f6;--border:#d9dce3}
+:root{color-scheme:light dark;--bg:#f5f6f8;--card:#fff;--text:#1d2129;--muted:#5b6170;--accent:#3b82f6;--border:#d9dce3}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1117;--card:#1a1d27;--text:#e8eaf0;--muted:#8b90a0;--border:#2a2d3a}}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 system-ui,-apple-system,sans-serif}
 main{max-width:520px;margin:12vh auto;padding:28px 24px;background:var(--card);border:1px solid var(--border);

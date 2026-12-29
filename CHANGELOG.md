@@ -24,6 +24,12 @@ internal name for everything before the first public release and never appears i
   lines in the table at the last half-hour you pointed at, until the mouse crossed them. Rows also showed through a
   thin gap between the table's header and its Totals as it scrolled, in any browser. Only the drawing was wrong, not
   the figures.
+- **The light theme stays light in Safari.** Safari's Adaptive Dark Mode could darken EMT's light theme, but not its
+  charts, which left them hard to read. EMT now tells the browser which theme it is showing, and Safari leaves it as
+  you chose. A PDF export's page stays white too. In the dark theme, the browser's own controls, such as scrollbars and
+  date pickers, are now dark, and Settings' **Archive** and **Clear history** buttons are easier to read.
+- **The Overview's charts follow a change of theme at once.** The Agile charts' text and the small charts' "now" lines
+  kept the old theme's colours for up to a minute.
 
 ## [2026.12.16] — 2026-12-28
 

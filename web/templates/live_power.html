@@ -2900,6 +2900,15 @@ function _pvFcLoad() {
 }
 setInterval(_pvFcLoad, 60000);        // as _tdLoad: at 5 minutes a finished half-hour's bar came late (29 Dec 2026, the user)
 document.addEventListener('visibilitychange', function() { if (!document.hidden) _pvFcLoad(); });
+// A canvas keeps the colours it was drawn in: on a change of theme the forecast line, the cards' now lines and the
+// Agile charts' text stayed the old theme's until their next read (29 Dec 2026, the user). The power history and the
+// mix have their own, further down, on homes that show them.
+function _ovThemeRedraw() {
+  _pvFcRender();
+  _tdRenderAll();
+  _AGILE_CHS.forEach(function(ch) { _agileDraw(ch); });
+}
+new MutationObserver(_ovThemeRedraw).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
 
 // Today's half-hours: bars and the dashed line, in the day's 24 hours as the other cards' charts have them
 var PV_COL = '#f5b301';                       // Usage Stats' Solar yield

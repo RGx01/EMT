@@ -203,7 +203,6 @@
   .bar-hh-datepanel input[type=date] {
     background: var(--bg); color: var(--text); border: 1px solid var(--border);
     border-radius: var(--radius); padding: 3px 6px; font-family: var(--sans); font-size: 13px;
-    color-scheme: light dark;
   }
   .bar-period-label {
     font-size: 13px;
@@ -1446,7 +1445,7 @@ function chartsPdfExport() {
   // Write loading page — leave document OPEN (no win.document.close()) so we can
   // update it later via win.document.body.innerHTML without a second write() call
   win.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Generating PDF\u2026</title>' +
-    '<style>' +
+    '<style>:root{color-scheme:only light;}' +
     'body{font-family:-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;' +
     'min-height:100vh;margin:0;background:#f9f9f9;color:#333;}' +
     '.loader{text-align:center;}' +
@@ -1494,7 +1493,7 @@ function _doPdfExport(win, iconSrc) {
 
   var commonStyles =
     // Force light theme — override all CSS variables and media queries
-    ':root{color-scheme:light;' +
+    ':root{color-scheme:only light;' +
     '--bg:#fff;--surface:#fff;--text:#111;--muted:#555;--border:#ddd;--accent:#00d4aa;' +
     '--accent-dark:#00a080;--sidebar-bg:#f9f9f9;}' +
     'html,body{background:#fff!important;color:#111!important;}' +
@@ -1534,7 +1533,7 @@ function _doPdfExport(win, iconSrc) {
       .replace(/overflow\s*:\s*hidden/g, 'overflow:visible')
       .replace(/overflow\s*:\s*auto/g, 'overflow:visible');
     var lightThemeOverride =
-      ':root{color-scheme:light;background:#fff;color:#111;' +
+      ':root{color-scheme:only light;background:#fff;color:#111;' +
       '--bg:#fff;--surface:#f9f9f9;--text:#111;--muted:#555;--border:#ddd;--accent:#00a080;}' +
       'html,body{background:#fff!important;color:#111!important;}';
     moduleStyles = lightThemeOverride + '\n' + moduleStyles;
