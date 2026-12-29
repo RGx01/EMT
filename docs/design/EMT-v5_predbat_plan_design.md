@@ -26,8 +26,13 @@ Not known: whether a car's planned charging is in the import. No car was planned
   after an arrow and with an "≈".
 - **The two lines meet.** Predbat's day so far differs a little from the meter's, so the plan's increases are added to the
   meter's own total. The charge is drawn as planned, from the sensor's value now.
-- **Yesterday's line stops at now** where a plan is drawn: a third line there crowded the plan. The pointer still gives
-  yesterday's figure.
+- **"Plan" moves nothing but the plan** (the user, on seeing b8: "the card scales jump around when plan view is toggled and
+  when it is turned on yesterdays data is no longer shown"). b8 stopped yesterday's line at now, and dropped its figure
+  on a narrow card, to make room. Now yesterday's is always there, the scale allows for the plan shown or not, and the
+  end-of-day figure is left out where it would take another line.
+- **The battery's energy** (kWh) is the rises and falls of its planned charge. Predbat's battery power would say it too,
+  but the direction of its sign is not documented. The battery's losses make it a few per cent low. Not drawn on a
+  battery with no power sensor, whose line is its grid charging alone.
 - **One battery.** Predbat's charge is for all the batteries together, so with two or more it is on none of them.
 - **Nothing to set up.** Found by its usual entity names, looked for every half-hour; **Plan** on a card hides it on both
   (`overview_hide_plan`). A Predbat given another prefix is not found.

@@ -236,7 +236,6 @@ body.ov-drag-active, body.ov-drag-active * { cursor: grabbing !important; }
   border-radius: 4px; font-size: 12px; line-height: 1; padding: 2px 6px; cursor: pointer;
 }
 .td-switch button.active { color: var(--text); border-color: var(--muted); }
-.td-legend u { text-decoration: none; }
 .td-legend em { font-style: normal; color: var(--text); font-family: var(--mono); }
 .ov-power-row > .power-card, .ov-power-row .soc-card { gap: 6px; }
 /* the title close over the gauges, and what that saves is the charts' (.td): the cards are no taller (29 Dec 2026, the
@@ -1606,11 +1605,12 @@ function _tdSeries(d, kind, meterId, view){
 }
 // ── Predbat's plan, right of the now line (docs/design/EMT-v5_predbat_plan_design.md, 29 Dec 2026, the user) ──
 // The charge on the battery's card, import and export on Live Power, dashed to midnight. The figures stay what was
-// measured; what the plan adds is beside them. Yesterday's line stops at now, where a third would crowd the plan's.
+// measured; what the plan adds is beside them. The scale allows for the plan shown or not, so "Plan" moves nothing.
 var _tdPlan = null, _tdHidePlan = {{ (overview_hide_plan|default(false))|tojson }};
 // The plan's points for a card's line, or null. Pure.
 function _tdPlanPts(p, kind, meterId, name){
-  if (!p || !p.plan || !(kind === 'main' ? name !== 'soc' : name === 'soc' && p.battery === meterId)) return null;
+  var ofMeter = name === 'imp' || name === 'exp';
+  if (!p || !p.plan || (kind === 'main' ? !ofMeter : ofMeter || p.battery !== meterId)) return null;
   var pts = p.plan[name];
   return pts && pts.length > 1 ? pts : null;
 }
@@ -1634,11 +1634,6 @@ function _tdWithPlan(ser, p, kind, meterId, now){
   out.lines = lines;
   return out;
 }
-// Points up to minute m, ending on it. Pure.
-function _tdUpTo(pts, m){
-  if (!pts.length || pts[pts.length - 1][0] <= m) return pts;
-  return pts.filter(function(p){ return p[0] < m; }).concat(pts[0][0] < m ? [[m, _tdAt(pts, m)]] : []);
-}
 // The second axis's range: the temperatures' own, a degree either side, at least 4 degrees across. Pure.
 function _tdY2Range(y2){
   var lo = Infinity, hi = -Infinity;
@@ -1658,7 +1653,7 @@ function _tdDraw(canvas, ser, xmax, nowMin, hoverMin){
   // the scale: in above zero, out below, each to its own largest value
   var top = ser.top || 0, bot = 0;
   if (!ser.top) ser.lines.forEach(function(l){
-    l.today.concat(l.plan ? _tdUpTo(l.yesterday, nowMin) : l.yesterday, l.plan || []).forEach(function(p){
+    l.today.concat(l.yesterday, l.plan || []).forEach(function(p){
       if (TD_NEG[l.name]) { if (p[1] > bot) bot = p[1]; } else if (p[1] > top) top = p[1];
     });
   });
@@ -1698,10 +1693,9 @@ function _tdDraw(canvas, ser, xmax, nowMin, hoverMin){
     g.stroke();
     g.globalAlpha = 1;
   }
-  ser.lines.forEach(function(l){
-    line(l.plan ? _tdUpTo(l.yesterday, nowMin) : l.yesterday, TD_COL[l.name], 0.3, 1.5, TD_NEG[l.name] ? -1 : 1); });
+  ser.lines.forEach(function(l){ line(l.yesterday, TD_COL[l.name], 0.3, 1.5, TD_NEG[l.name] ? -1 : 1); });
   g.setLineDash([4, 3]);
-  ser.lines.forEach(function(l){ if (l.plan) line(l.plan, TD_COL[l.name], 0.85, 1.5, TD_NEG[l.name] ? -1 : 1); });
+  ser.lines.forEach(function(l){ if (l.plan && !ser.hidePlan) line(l.plan, TD_COL[l.name], 0.85, 1.5, TD_NEG[l.name] ? -1 : 1); });
   g.setLineDash([]);
   ser.lines.forEach(function(l){ line(l.today, TD_COL[l.name], 1, 2, TD_NEG[l.name] ? -1 : 1); });
   // the second axis: the outdoor temperature over the plot's whole height, dashed, its scale on the right
@@ -1731,7 +1725,7 @@ function _tdDraw(canvas, ser, xmax, nowMin, hoverMin){
     g.beginPath(); g.moveTo(Math.round(X(hoverMin)) + 0.5, padT); g.lineTo(Math.round(X(hoverMin)) + 0.5, h - padB); g.stroke();
     ser.lines.forEach(function(l){
       var sign = TD_NEG[l.name] ? -1 : 1;
-      [[l.plan && hoverMin > nowMin ? [] : l.yesterday, 0.45], [hoverMin <= nowMin ? l.today : l.plan || [], 1]].forEach(function(pa){
+      [[l.yesterday, 0.45], [hoverMin <= nowMin ? l.today : !ser.hidePlan && l.plan || [], 1]].forEach(function(pa){
         var v = _tdAt(pa[0], hoverMin);
         if (v === null || !pa[0].length) return;
         g.globalAlpha = pa[1]; g.fillStyle = TD_COL[l.name];
@@ -1763,7 +1757,7 @@ function _tdHover(el, e){
   _tdDraw(cv, st.ser, st.xmax, st.now, m);
   var html = '<div class="m">' + _tdClock(m) + '</div>';
   st.ser.lines.forEach(function(l){
-    var neg = TD_NEG[l.name], plan = m > st.now && !!l.plan;
+    var neg = TD_NEG[l.name], plan = m > st.now && !!l.plan && !st.ser.hidePlan;
     var t = m <= st.now ? _tdAt(l.today, m) : plan ? _tdAt(l.plan, m) : null, y = _tdAt(l.yesterday, m);
     html += '<div><span style="color:' + TD_COL[l.name] + '">●</span> ' + TD_NAME[l.name] + (plan ? ' planned' : '') + ' <b>'
       + (plan ? '≈' : '') + _tdFmt(t, st.ser.unit, neg) + '</b> <span class="m">· yday ' + _tdFmt(y, st.ser.unit, neg) + '</span></div>';
@@ -1788,8 +1782,12 @@ function _tdRender(el){
   var view = hasSoc ? (_tdBattView['device-' + mid] || 'soc') : 'energy';
   var ser = _tdSeries(_tdData, kind, mid, view);
   if (!ser) { el.style.display = 'none'; return; }
-  var bare = ser, planned = _tdWithPlan(ser, _tdPlan, kind, mid, _tdData.now_min), hasPlan = planned !== bare;
-  if (hasPlan && !_tdHidePlan) ser = planned;
+  // a battery with no power sensor counts only what the grid put in; the plan's is everything
+  var gridOnly = kind !== 'main' && view === 'energy' && _tdData.devices[mid].source !== 'power';
+  var bare = ser;
+  ser = _tdWithPlan(ser, gridOnly ? null : _tdPlan, kind, mid, _tdData.now_min);
+  var hasPlan = ser !== bare;
+  if (hasPlan) ser.hidePlan = _tdHidePlan;
   el.style.display = '';
   if (!el.querySelector('canvas')) {
     el.innerHTML = '<div class="td-head"><span class="td-legend"></span>' +
@@ -1821,14 +1819,13 @@ function _tdRender(el){
   ser.lines.forEach(function(l){
     var t = _tdAt(l.today, now), y = _tdAt(l.yesterday, now), sp = document.createElement('span');
     sp.title = TD_NAME[l.name] + ' since midnight' + (ser.unit === '%' ? '' : ' (kWh)') + ': today, and yesterday by this time';
-    sp.innerHTML = '<i style="background:' + TD_COL[l.name] + '"></i>' + TD_NAME[l.name] + ' <b></b><em></em><u> · yday <span></span></u>';
+    sp.innerHTML = '<i style="background:' + TD_COL[l.name] + '"></i>' + TD_NAME[l.name] + ' <b></b><em></em> · yday <span></span>';
     sp.querySelector('b').textContent = _tdFmt(t, ser.unit, TD_NEG[l.name]);
-    if (l.plan && ser.unit !== '%') {
+    if (l.plan && !ser.hidePlan && ser.unit !== '%') {
       sp.querySelector('em').textContent = ' → ≈' + _tdFmt(l.plan[l.plan.length - 1][1], ser.unit, TD_NEG[l.name]);
       sp.title += '. After the arrow: by midnight, on Predbat\'s plan';
     }
     sp.querySelector('span').textContent = _tdFmt(y, ser.unit, TD_NEG[l.name]);
-    if (l.plan && el.clientWidth < 300) sp.querySelector('u').style.display = 'none';     // no room for both: the tip has it
     legend.appendChild(sp);
   });
   if (ser.y2) {
@@ -1840,6 +1837,10 @@ function _tdRender(el){
     sp2.querySelector('span').textContent = _tdFmt(_tdAt(l2.yesterday, now), '°C');
     legend.appendChild(sp2);
   }
+  // where the plan ends the day, only where it takes no extra line: the chart keeps its height as "Plan" is pressed
+  var ems = legend.querySelectorAll('em'), full = legend.offsetHeight;
+  ems.forEach(function(e){ e.style.display = 'none'; });
+  if (legend.offsetHeight >= full) ems.forEach(function(e){ e.style.display = ''; });
   var dm = _tdData.day_min || {};
   el._td = {ser: ser, xmax: Math.max(dm.today || 1440, dm.yesterday || 1440), now: now};
   el._td.padL = _tdDraw(el.querySelector('canvas'), ser, el._td.xmax, now);

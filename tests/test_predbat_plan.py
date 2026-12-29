@@ -57,6 +57,13 @@ class ThePlan(unittest.TestCase):
         no_size = _attrs(soc={"results": _r(h1200=5.0, n0600=1.0)})
         self.assertEqual(pp.plan(no_size, NOW, DAY0, DAY1)["soc"], [])
 
+    def test_the_batterys_energy_is_the_rises_and_falls_of_its_charge(self):
+        p = pp.plan({"soc": {"results": _r(h1200=5.0, h1300=4.0, h1400=4.0, h1500=6.5, n0600=6.0), "soc_max": 10.0}},
+                    datetime(2026, 6, 1, 12, 0), DAY0, DAY1)
+        self.assertEqual(p["in"][:4], [[720.0, 0.0], [780.0, 0.0], [840.0, 0.0], [900.0, 2.5]])
+        self.assertEqual(p["out"][:4], [[720.0, 0.0], [780.0, 1.0], [840.0, 1.0], [900.0, 1.0]])
+        self.assertEqual(p["in"][-1], [1440.0, 2.5])
+
     def test_a_plan_from_a_predbat_that_stopped_is_not_shown(self):
         self.assertIsNone(pp.plan(_attrs(), NOW + timedelta(minutes=40), DAY0, DAY1))
 
@@ -169,7 +176,7 @@ class TheDrawing(unittest.TestCase):
         def fn(n):
             i = PAGE.index("function %s(" % n)
             return PAGE[i:PAGE.index("\n}\n", i) + 2]
-        src = "\n".join(fn(n) for n in ("_tdAt", "_tdPlanPts", "_tdWithPlan", "_tdUpTo"))
+        src = "\n".join(fn(n) for n in ("_tdAt", "_tdPlanPts", "_tdWithPlan"))
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
             fh.write(src + "\nconsole.log(JSON.stringify(%s));" % expr)
         try:
@@ -197,9 +204,34 @@ class TheDrawing(unittest.TestCase):
         self.assertTrue(self._js("(function(){var s=%s;return _tdWithPlan(s,null,'main','m',700)===s"
                                  " && _tdWithPlan(s,{plan:null},'main','m',700)===s;})()" % self.MAIN))
 
-    def test_yesterday_stops_at_now(self):
-        self.assertEqual(self._js("[_tdUpTo([[0,0],[1440,9]],720), _tdUpTo([[0,0],[5,1]],720), _tdUpTo([],5)]"),
-                         [[[0, 0], [720, 4.5]], [[0, 0], [5, 1]], []])
+    def test_the_batterys_energy_carries_on_too(self):
+        e = "{unit:'kWh',lines:[{name:'in',today:[[0,0],[700,3]],yesterday:[]},{name:'out',today:[[0,0],[700,1]],yesterday:[]}]}"
+        p = "{battery:'b',plan:{imp:[[700,6],[1440,8]],'in':[[700,0],[1440,2]],out:[[700,0.5],[1440,4]]}}"
+        got = self._js("_tdWithPlan(%s,%s,'device','b',700)" % (e, p))["lines"]
+        self.assertEqual([x["plan"] for x in got], [[[700, 3], [1440, 5]], [[700, 1], [1440, 4.5]]])
+
+    def _drawn(self, hide):
+        """_tdDraw on a recording canvas: every stroked line as [alpha, dashed, last x, its ys]."""
+        i = PAGE.index("function _tdDraw(")
+        src = PAGE[i:PAGE.index("\n}\n", i) + 2]
+        return self._js("""(function(){
+          var TD_COL={imp:'r'},TD_NEG={},window={},cur,dash=[],out=[];
+          var _tdFmt=function(){return ''},_tdY2Range=null,_tdClock=null;
+          var g={setTransform:function(){},clearRect:function(){},setLineDash:function(d){dash=d},beginPath:function(){cur=[]},
+                 moveTo:function(x,y){cur.push([x,y])},lineTo:function(x,y){cur.push([x,y])},
+                 stroke:function(){out.push([g.globalAlpha,dash.length>0,cur[cur.length-1][0],cur.map(function(q){return q[1]})])}};
+          var cv={clientWidth:1444,clientHeight:100,getContext:function(){return g}};
+          %s
+          _tdDraw(cv,{unit:'kWh',hidePlan:%s,lines:[{name:'imp',today:[[0,0],[700,5]],yesterday:[[0,0],[1440,6]],
+                      plan:[[700,5],[1440,12]]}]},1440,700);
+          return out.slice(1);})()""" % (src, "true" if hide else "false"))
+
+    def test_the_button_moves_only_the_plan(self):
+        """The scale jumped, and yesterday's line was cut at now (29 Dec 2026, the user, on b8)."""
+        on, off = self._drawn(False), self._drawn(True)
+        self.assertEqual([x for x in on if not x[1]], off)          # yesterday and today, the same to the pixel
+        self.assertEqual(len([x for x in on if x[1]]), 1)
+        self.assertEqual(off[0][2], 1442)                           # yesterday's, to the end of the day
 
 
 if __name__ == "__main__":
