@@ -219,7 +219,9 @@
     With a solar forecast in Home Assistant (Solcast, Forecast.Solar and others), <strong>HH</strong> draws what it
     expects as a dashed line, across the whole of today and on earlier days for as long as the integration keeps
     them. While there is a forecast for it, <strong>Tomorrow</strong>, beside <strong>Today</strong>, shows the whole of
-    tomorrow's. The <strong>Forecast</strong> box turns the line off, and tomorrow with it. EMT shows the forecast as Home Assistant has it
+    tomorrow's. The <strong>Forecast</strong> box turns the line off, and tomorrow with it unless Predbat has export
+    planned. With <strong>Export</strong> ticked and Predbat running, the export it has planned for the rest of today and for
+    tomorrow is there as hatched bars, and in the table marked ≈. EMT shows the forecast as Home Assistant has it
     now and keeps no copy, so an earlier day's may have been revised since. Choose which forecast is used in
     <a href="{{ url_for('help_section', section='settings') }}">Settings → Site → Solar</a>.
   </p>

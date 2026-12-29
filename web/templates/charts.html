@@ -853,7 +853,7 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
         <option value="total">Site total</option>
       </select>
       <label id="bar-solar-exp-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"
-             title="The grid export below the axis, beside what the panels made">
+             title="The grid export below the axis, beside what the panels made; on HH, Predbat's planned export too, hatched">
         <input type="checkbox" id="bar-solar-exp" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
         Export
       </label>
@@ -2248,7 +2248,7 @@ function barFavOpen(id) {
 function barFavTomorrowTry() {
   if (!barFavTomorrow) return;
   if (barHHMax() === barTomorrowStr()) { barFavTomorrow = false; barHHDate = barTomorrowStr(); barSaveState(); }
-  else if (barSolar() ? barSolarFcNext.date === barTodayStr() : barPlan.date === barTodayStr() || !barPlanView()) {
+  else if (barSolar() ? barSolarFcNext.date === barTodayStr() && (!barSolarExport() || barPlan.date === barTodayStr()) : barPlan.date === barTodayStr() || !barPlanView()) {
     barFavTomorrow = false;
     barFavSay((barSolar() ? 'There is no forecast for tomorrow' : 'Nothing is planned for tomorrow') + ' yet, so this favourite opened on today.');
   }
@@ -4429,6 +4429,10 @@ function barSolarDatasets(aggList) {
   if (barSolarExport()) {
     ds.push({label: 'Export', _col: 'exp', data: aggList.map(function(a) { return -Math.round((a.exp_kwh || 0) * 1000) / 1000; }),
              backgroundColor: barExportColor, borderRadius: 3, stack: 'main'});
+    var at = Date.now(), pl = aggList.map(function(a) { var v = barSolarPlanExp(a, at); return v ? -Math.round(v * 1000) / 1000 : null; });
+    if (pl.some(function(v) { return v != null; }))
+      ds.push({label: 'Export planned', _plan: true, _col: 'exp', data: pl, stack: 'main', backgroundColor: barPlanFill(barExportColor),
+               borderColor: barExportColor, borderWidth: 1, borderSkipped: false, borderRadius: 0});
   }
   if (barSolarFcOn()) {
     var ls = barLineStyle(aggList.length);
@@ -4487,6 +4491,14 @@ function barPlanWanted() { var cb = document.getElementById('bar-plan-cb'); retu
 function barPlanView() {
   return barPeriod === 'hh' && barShow === 'devices' && barMetric !== 'co2' && (barHHDate === barTodayStr() || barHHDate === barTomorrowStr());
 }
+// Predbat's planned export on Solar yield, today and tomorrow, while Export is ticked (29 Dec 2026, the user). Not where
+// the plan is the car's charging alone: its export is then not known, rather than none.
+function barSolarPlanView() {
+  return barSolar() && barPeriod === 'hh' && barSolarExport() && (barHHDate === barTodayStr() || barHHDate === barTomorrowStr());
+}
+function barSolarPlanOn() { return barSolarPlanView() && barPlanHas(barHHDate !== barTodayStr()) && !!barPlan.d.whole; }
+function barSolarPlanExp(a, at) { var p = barSolarPlanOn() ? barPlanOf((a || {}).slot, at) : null; return p ? p.exp : null; }
+function barPlanUsed() { return barPlanView() || barSolarPlanView(); }
 function barTomorrowStr() { return barAddDay(barTodayStr()); }
 // Whether anything is held for today, or for tomorrow (`next`): the slots are both days', apart at tomorrow's midnight
 function barPlanHas(next) {
@@ -4496,10 +4508,12 @@ function barPlanHas(next) {
 function barPlanNext() { return !!barPlan.date && barHHDate > barPlan.date; }        // tomorrow is on screen
 function barPlanHeld() { return barPlanView() && barPlanHas(barHHDate !== barTodayStr()); }
 // The last day the HH view goes to: tomorrow while there is a plan for it and Plan is on, or on Solar yield a forecast and
-// Forecast is on (29 Dec 2026, the user: "with solar yield there is no tomorrow chart when theres a forecast"); else today
+// Forecast is on (29 Dec 2026, the user: "with solar yield there is no tomorrow chart when theres a forecast"), or a planned
+// export and Export is on; else today
 function barHHMax() {
   if (barPeriod !== 'hh') return barTodayStr();
   var next = barSolar() ? barSolarFcWanted() && barSolarFcNext.date === barTodayStr() && barSolarFcNext.kwh > 0
+      || barSolarExport() && barPlanHas(true) && barPlan.d.whole
     : barShow === 'devices' && barMetric !== 'co2' && barPlanWanted() && barPlanHas(true);
   return next ? barTomorrowStr() : barTodayStr();
 }
@@ -4516,8 +4530,8 @@ function barPlanLoad() {
       var key = JSON.stringify([d.date, d.slots, d.whole, (d.now || {}).slot]), nowKey = JSON.stringify(d.now);
       var same = key === barPlan.key, still = nowKey === barPlan.nowKey;
       barPlan.date = d.date; barPlan.d = d; barPlan.key = key;
-      if (barFavTomorrow && barPlanView()) { barPlan.nowKey = nowKey; barRender(); return; }
-      if (same && still || !barPlanView() || _activeChart !== 'bar') { barPlan.nowKey = nowKey; return; }
+      if (barFavTomorrow && barPlanUsed()) { barPlan.nowKey = nowKey; barRender(); return; }
+      if (same && still || !barPlanUsed() || _activeChart !== 'bar') { barPlan.nowKey = nowKey; return; }
       // The half-hour under way alone has moved: a chart being pointed at keeps its hover, and is drawn at a later read
       if (same && barChartInstance && barChartInstance.getActiveElements().length) return;
       barPlan.nowKey = nowKey;
@@ -4527,7 +4541,7 @@ function barPlanLoad() {
       _barHover = lit; barHoverStyle().textContent = css;
     });
 }
-setInterval(function() { if (!document.hidden && _activeChart === 'bar' && barPlanView()) barPlanLoad(); }, 60000);
+setInterval(function() { if (!document.hidden && _activeChart === 'bar' && barPlanUsed()) barPlanLoad(); }, 60000);
 // One bar's plan by what is drawn: {a meter's id: value, exp: value}, a device not on the chart in the house's; null
 // where nothing is planned, a value null where its price is not known yet. A block shorter than half an hour takes its share.
 function barPlanOf(slot, at) {
@@ -4629,7 +4643,7 @@ function barPlanFoot(idx) {
 }
 // "Planned from 18:00: ≈3.1 kWh import, ≈2.0 kWh export", and where the prices run out before midnight
 function barPlanLegend() {
-  if (!barPlanOn()) return '';
+  if (!barPlanOn() && !barSolarPlanOn()) return '';
   var at = Date.now(), from = null, until = null, ends = null, imp = 0, exp = 0;
   (barHHRows || []).forEach(function(a) {
     var p = barPlanOf(a.slot, at);
@@ -4640,7 +4654,7 @@ function barPlanLegend() {
   });
   if (from == null) return '';
   var dp = barMetric === 'cost' ? 2 : 1;
-  var what = from === until ? 'no price yet' : barPlan.d.whole
+  var what = barSolar() ? barPlanFig(exp, dp) + ' export' : from === until ? 'no price yet' : barPlan.d.whole
     ? barPlanFig(imp, dp) + ' import, ' + barPlanFig(exp, dp) + ' export' : barPlanFig(imp, dp) + ' for the car';
   return '<span style="display:flex;align-items:center;gap:5px;"><span style="display:inline-block;width:14px;height:10px;border:1px solid var(--muted);' +
     'background:repeating-linear-gradient(135deg,var(--muted) 0 1.5px,transparent 1.5px 4px);"></span>Planned from ' + from + ': ' + what +
@@ -4650,8 +4664,9 @@ function barPlanLegend() {
 // The hover's lines under a Solar yield bar: the Site's total and the export, each inverter's total beside its
 // strings', and how much of the yield is HA's hours split in two (an estimate)
 function barSolarFoot(agg) {
-  var y = agg.solar_kwh, out = '──────────\n';
-  out += 'Total: ' + (y == null ? 'none held' : y.toFixed(3) + ' kWh') + '  Export: ' + (agg.exp_kwh || 0).toFixed(3) + ' kWh';
+  var y = agg.solar_kwh, out = '──────────\n', pe = barSolarPlanExp(agg, Date.now());
+  out += 'Total: ' + (y == null ? 'none held' : y.toFixed(3) + ' kWh') +
+    (pe == null ? '  Export: ' + (agg.exp_kwh || 0).toFixed(3) + ' kWh' : '  Export planned: ≈' + pe.toFixed(3) + ' kWh');
   var by = barSolarBy(agg);
   barSolarInverters().forEach(function(g) {
     if (!g.strings.length) return;
@@ -4674,6 +4689,7 @@ function barSolarLegend(el, dot) {
   if (barSolarExport()) el.innerHTML += dot(barExportColor, 'Export');
   if (barSolarFcOn()) el.innerHTML += '<span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);">' +
     '<span style="display:inline-block;width:18px;border-top:2px dashed ' + barNetColor() + ';"></span>Forecast</span>';
+  el.innerHTML += barPlanLegend();
 }
 
 // The Solar yield view's table's columns: each inverter's strings and its "rest of" where above 0, then its total
@@ -4703,6 +4719,7 @@ function barSolarColumns() {
 function barSolarBuildTable(tbl, aggList, labels, pd) {
   barSolarShown = aggList;
   var exp = barSolarExport(), cols = barSolarColumns(), fc = barSolarFcOn(), tf = 0;
+  var at = Date.now(), tp = 0, planAny = false, next = pd.isHH && barHHDate > barTodayStr();     // the planned export, marked ≈, apart from the Totals
   var th = function(color, text, key) {
     return '<th data-col="' + barSolEsc(key) + '"><span class="bar-legend-dot" style="background:' + color + ';margin-right:5px;"></span>' + barSolEsc(text) + '</th>'; };
   var html = '<thead><tr><th style="cursor:pointer;user-select:none;" onclick="barToggleSort()" title="Click to change sort order">Period <span id="bar-sort-arrow">' +
@@ -4715,7 +4732,8 @@ function barSolarBuildTable(tbl, aggList, labels, pd) {
   idx.forEach(function(i) {
     var a = aggList[i], y = a.solar_kwh, e = r3(a.exp_kwh || 0), by = barSolarBy(a);
     if (y != null) { y = r3(y); ty += y; any = true; }
-    te += e;
+    var pe = barSolarPlanExp(a, at);
+    if (pe == null) te += e; else { pe = r3(pe); tp += pe; planAny = true; }
     var f = fc ? barSolarFcOf(a) : null;
     if (f != null) { f = r3(f); tf += f; }
     var cells = '';
@@ -4726,12 +4744,16 @@ function barSolarBuildTable(tbl, aggList, labels, pd) {
     });
     body += '<tr data-row="' + i + '"><td>' + barPeriodLabel(labels[i], i, pd) + '</td>' + cells + '<td>' + (y == null ? '—' : barFmt(y)) +
       (a.solar_est_kwh > 0.0005 ? ' <span title="Part of it from HA’s hourly figures, each hour halved" style="color:var(--muted);">≈</span>' : '') +
-      '</td>' + (fc ? '<td>' + (f == null ? '—' : barFmt(f)) + '</td>' : '') + (exp ? '<td>' + barFmt(-e) + '</td>' : '') + '</tr>';
+      '</td>' + (fc ? '<td>' + (f == null ? '—' : barFmt(f)) + '</td>' : '') + 
+      (!exp ? '' : pe != null ? '<td style="font-style:italic;">≈' + barFmt(-pe) + '</td>' : '<td>' + (next ? '—' : barFmt(-e)) + '</td>') + '</tr>';
   });
   html += '<tr class="totals-row"><td style="font-weight:600;">Totals</td>' +
     tcol.map(function(v) { return '<td>' + (v == null ? '—' : barFmt(r3(v))) + '</td>'; }).join('') +
     '<td>' + (any ? barFmt(r3(ty)) : '—') +
-    '</td>' + (fc ? '<td>' + barFmt(r3(tf)) + '</td>' : '') + (exp ? '<td>' + barFmt(-r3(te)) + '</td>' : '') + '</tr></thead><tbody>' + body + '</tbody>';
+    '</td>' + (fc ? '<td>' + barFmt(r3(tf)) + '</td>' : '') + (exp ? '<td>' + (next ? (planAny ? '≈' + barFmt(-r3(tp)) : '—') : barFmt(-r3(te))) + '</td>' : '') + '</tr>' +
+    (planAny && !next ? '<tr class="totals-row bar-planned" title="What was exported so far, and what is planned"><td>With plan</td>' +
+      cols.map(function() { return '<td></td>'; }).join('') + '<td></td>' + (fc ? '<td></td>' : '') + '<td>≈' + barFmt(-r3(te + tp)) + '</td></tr>' : '') +
+    '</thead><tbody>' + body + '</tbody>';
   tbl.innerHTML = html;
 }
 
@@ -5040,7 +5062,7 @@ function barRender() {
     if (barHHDate > barHHMax()) { barHHDate = barTodayStr(); barSaveState(); }     // tomorrow is the plan's or the forecast's alone
     if (barHHDataDate !== barHHDate) { barLoadHH(); return; }
     if (barSolar()) barSolarFcLoad();
-    if (barPlanView()) barPlanLoad();
+    if (barPlanUsed()) barPlanLoad();
   } else if (_calSeg) {
     _calSeg.style.display = barPeriod === 'span' ? 'none' : '';   // a span is its own dates
   }
@@ -5178,8 +5200,8 @@ function barRender() {
             var onLine = items.some(function(it) { return it.dataset._net; });
             var agg = barGetDataForPeriod().aggList[idx];
             if (!agg) return '';
-            if (items[0].dataset._plan) return barPlanFoot(idx);
             if (barSolar()) return barSolarFoot(agg);
+            if (items[0].dataset._plan) return barPlanFoot(idx);
             if (barBrackets()) {
               return '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n' + (barBrBoth()
                 ? barBrFootLine(agg, 'meter', 'Import') + '\n' + barBrFootLine(agg, 'export', 'Export')

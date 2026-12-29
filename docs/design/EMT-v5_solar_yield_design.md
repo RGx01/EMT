@@ -117,6 +117,10 @@ need a setting in EMT? users could have multiple integrations?"
   would need each day's kept as it stood; not built.
 - **Tomorrow** (29 Dec 2026, the user: "with solar yield there is no tomorrow chart when theres a forecast"): the HH
   view goes to tomorrow while there is a forecast for it and the Forecast box is on, as Devices does for the plan.
+- **Predbat's planned export** (29 Dec 2026, the user: "if predbat is available the predicted export should show for both
+  today and tomorrow if the export option is checked"): hatched, with **Export** ticked, which alone decides it; the table
+  marks it ≈ under a **With plan** row, as Devices does. It opens tomorrow by itself, with no forecast. Not where the plan
+  is the car's charging alone, whose export is not known.
 - **Shown** as a dashed line on the HH Solar yield view (a box, on by default), its hover and table; and on the
   Overview: made today, still forecast today, tomorrow. The forecast is the whole home's, so it is not split between
   inverters. No PV power sensor, no dial and so no card for it.
