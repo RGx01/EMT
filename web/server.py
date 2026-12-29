@@ -2011,11 +2011,21 @@ def api_plan_half_hours():
         under_way = None
         if got["rest"]:
             cb = store.load_current_block() or {}
-            main = next((m for m in (cb.get("meters") or {}).values() if not (m.get("meta") or {}).get("sub_meter")), {})
-            ch, r = main.get("channels") or {}, dict(got["rest"])
+            r, meters = dict(got["rest"]), cb.get("meters") or {}
+
+            def counted(mid, channel="import"):
+                ch = ((meters.get(mid) or {}).get("channels") or {}).get(channel) or {}
+                return _od.partial_kwh(ch.get("reads")) or 0.0
             if cb.get("start") and _od.parse_utc(cb["start"]).replace(tzinfo=None).isoformat() == start:
-                r["house"] += _od.partial_kwh((ch.get("import") or {}).get("reads")) or 0.0
-                r["exp"] += _od.partial_kwh((ch.get("export") or {}).get("reads")) or 0.0
+                main = next((m for m, d in meters.items() if not (d.get("meta") or {}).get("sub_meter")), None)
+                imp = counted(main)                     # the car first, then the battery, inside the meter's import
+                car = min(imp, counted(q["ev"][0])) if len(q["ev"]) == 1 else 0.0
+                r["car"] += car
+                if got["whole"]:
+                    bat = min(imp - car, counted(q["battery"][0][0])) if len(q["battery"]) == 1 else 0.0
+                    r["bat"] += bat
+                    r["house"] += imp - car - bat
+                    r["exp"] += counted(main, "export")
             under_way = dict(out(start, r), slot=start)
         one = {"battery": [m for m, _soc in q["battery"]], "ev": q["ev"]}
         return jsonify(dict({k: v[0] if len(v) == 1 else None for k, v in one.items()}, date=q["day"], whole=got["whole"],

@@ -55,10 +55,13 @@ fall into direct import."
 - **At the tariff's prices** (`engine.planned_rates`): the clock's rate, or Agile's published one. On Intelligent a
   half-hour with a planned charge is off-peak whole, as EMT prices one under way; on the 6-hour cap, the planned charges
   are counted after the ones made, and past it the car is at peak. No price yet, no bar in cost.
-- **Hatched and outlined**, in each category's own colour, from the next half-hour to midnight.
-- **The Running total** carries on dashed. The half-hour under way has no bar, but the line has it: what the meter has
-  counted and what is planned for the rest.
-- **Not in the table, nor any total.** The PDF is the chart as it is on screen, so it has the bars and their key.
+- **Hatched and outlined**, in each category's own colour, to midnight. The half-hour under way is one bar: what is counted
+  (the car, then the battery, inside the meter's import) and what is planned for the rest of it.
+- **The Running total** carries on dashed, over the half-hour under way.
+- **In the table**, each figure marked ≈. Totals stay what was used; a **With plan** row under them adds the plan, and says to
+  when where prices run out. The PDF and the copy are the chart and table as on screen.
+- b12 had neither the half-hour under way nor the table. The user, the same day: "the current block is not showing the
+  prediction and also predictions/plan not showing in the data table".
 - **Without Predbat**, the car's charging alone, and no line: it is not the home's.
 - **Not on Billing's day charts**, beside the bill card. Not asked for.
 
