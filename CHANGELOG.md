@@ -9,9 +9,12 @@ internal name for everything before the first public release and never appears i
 
 - **Your solar forecast in EMT.** With a solar forecast in Home Assistant (Solcast, Forecast.Solar and others), Usage
   Stats' **Solar yield** draws it as a dashed line over the half-hours in **HH**, with a **Forecast** box to turn it
-  off, and the Overview's PV card shows what was made today, what is still forecast, and tomorrow. EMT uses the one
+  off, and the Overview's Solar card shows what was made today, what is still forecast, and tomorrow. EMT uses the one
   chosen on Home Assistant's Energy dashboard; Solcast works without that, from its own sensors. If you have more than
   one, choose in Settings → Site → **Solar**. It is for show only: no cost or bill uses it.
+- **Today's solar yield on the Overview.** The Solar card has a small chart of what your panels made in each half-hour
+  today, with the forecast as a dashed line where you have one, and can now be expanded. With no Solar card, the
+  forecast is under the battery card's PV gauge, without the chart.
 
 ## [2026.12.16] — 2026-12-28
 

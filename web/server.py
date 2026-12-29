@@ -3005,7 +3005,8 @@ def _solar_forecast_read(force=False) -> dict:
 @app.route("/api/solar/forecast", methods=["GET"])
 def api_solar_forecast():
     """The panels' forecast (the solar yield design §6): `found`, the forecasts' `names`, what is still to come today
-    and tomorrow, what was made today, and with `date` (a local day) that day's half-hours."""
+    and tomorrow, and with `date` (a local day) that day's half-hours. With a forecast or without: what was made
+    today, how many inverters are in use, and `today`, its half-hours for the Overview's Solar card."""
     import solar_forecast as _sf
     import solar_yield as _sy
     from block_store import local_date_to_utc_bounds as _bounds
@@ -3019,19 +3020,20 @@ def api_solar_forecast():
             return jsonify({"error": "date must be YYYY-MM-DD"}), 400
         store = store_access.store()
         srcs = _sf.chosen(_solar_forecast_read()["sources"], store.get_meta(_sf.META_KEY))
-        if not srcs:
-            return jsonify({"found": False})
         tz_name = _config_timezone()
         now = _dt.now(_tz.utc)
         today = now.astimezone(_ZI(tz_name)).date()
         b = [_bounds((today + _td(days=n)).isoformat(), tz_name) for n in (0, 1)]
         hh = _sf.combine(srcs)
-        out = {"found": True, "names": [s["name"] for s in srcs], "made_kwh": None}
-        out.update(_sf.summary(hh, now.replace(tzinfo=None), b[0], b[1]))
         cfg = store.solar_config()
+        out = {"found": bool(srcs), "names": [s["name"] for s in srcs], "made_kwh": None,
+               "inverters": sum(1 for a in cfg["arrays"] if a["parent_id"] is None and not a.get("archived_at"))}
+        out.update(_sf.summary(hh, now.replace(tzinfo=None), b[0], b[1]))
         made = _sy.resolve(cfg, store.solar_yield_rows(b[0][0], b[0][1]))["site"]
         if made:
             out["made_kwh"] = round(sum(v[0] for v in made.values()), 3)
+        out["today"] = {"slots": _sf.day_slots(made, hh, b[0][0], b[0][1], tz_name),
+                        "now_min": int((now.replace(tzinfo=None) - _dt.fromisoformat(b[0][0])).total_seconds() // 60)}
         if day:
             out["slots"] = _sf.between(hh, *_bounds(day.isoformat(), tz_name))
         return jsonify(out)

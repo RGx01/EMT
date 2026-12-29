@@ -135,6 +135,22 @@ def summary(hh: dict, now: datetime, today: tuple, tomorrow: tuple) -> dict:
     return {"left_kwh": round(left, 3) if t else None, "tomorrow_kwh": round(sum(m.values()), 3) if m else None}
 
 
+def day_slots(made: dict, hh: dict, utc_start: str, utc_end: str, tz: str) -> list:
+    """A local day's half-hours for the Overview's small chart: `[minutes since its start, its local HH:MM, made kWh
+    or None, forecast kWh or None]`, every one of them (46 or 50 on a day the clocks change). `made`:
+    solar_yield.resolve's `site`."""
+    from zoneinfo import ZoneInfo
+    zone, t, end, out = ZoneInfo(tz), datetime.fromisoformat(utc_start), datetime.fromisoformat(utc_end), []
+    start = t
+    while t < end:
+        k = t.isoformat()
+        out.append([int((t - start).total_seconds() // 60),
+                    t.replace(tzinfo=timezone.utc).astimezone(zone).strftime("%H:%M"),
+                    round(made[k][0], 4) if k in made else None, round(hh[k], 4) if k in hh else None])
+        t += HH
+    return out
+
+
 async def _ask(ha) -> list:
     info = await ha.ws_command("energy/info", timeout=_ASK_S) or {}
     domains = info.get("solar_forecast_domains") or []

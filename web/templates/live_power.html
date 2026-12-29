@@ -205,6 +205,7 @@ body.ov-drag-active .ov-arranging .ov-row { animation: none; }
 /* expanded: the chart takes the modal */
 .expand-modal .td { flex: 1 1 auto; min-height: 0; margin-top: 8px; }
 .expand-modal .td-head { font-size: 12px; }
+.expand-modal .pv-fc { text-align: left; }
 .expand-modal .td-tip { font-size: 12px; }
 /* Expanded, the gauges as on the card — one size, labels level, the reading inside the arc — a little larger
    (22 Nov 2026, the user: the card's sizes applied in the Power row only, so the overlay mixed old and new) */
@@ -1734,6 +1735,7 @@ function _tdHover(el, e){
   tip.style.top = Math.max(0, (r.height - th) / 2) + 'px';
 }
 function _tdRender(el){
+  if (el && el.getAttribute('data-td-kind') === 'solar') { _pvDayRender(el); return; }
   if (!el || !_tdData) return;
   var kind = el.getAttribute('data-td-kind'), mid = el.getAttribute('data-td-mid') || el.id.replace(/^td-/, '');
   var hasSoc = el.getAttribute('data-td-soc') === '1';
@@ -1826,7 +1828,7 @@ function _tdSetView(mid, view){
                                   body: JSON.stringify({overview_battery_view: next})}).catch(function(){});
 }
 function _tdLoad(){
-  if (document.hidden || !document.querySelector('.td[data-td-kind]')) return;
+  if (document.hidden || !document.querySelector('.td[data-td-kind]:not([data-td-kind="solar"])')) return;
   fetch(apiUrl('/api/overview/days'), {cache: 'no-store'})
     .then(function(r){ return r.ok ? r.json() : null; })
     .then(function(d){ if (d && !d.error) { _tdData = d; _tdRenderAll(); } })
@@ -1900,6 +1902,7 @@ function _ovRefresh(){
   document.getElementById('ov-hidden-style').textContent = _ovCss(_ovHidden);
   _ovDecorate();
   _ovFoot();
+  if (typeof _pvFcRender === 'function') _pvFcRender();     // the solar figures move off a card that was hidden
   _ovLayoutNow();             // at once, not on the next frame: a card shown or hidden moves its row now
 }
 // One card at a time: EMT changes that card in the list it holds, and answers with the list. This page used to send
@@ -2828,51 +2831,153 @@ function buildSocCard(meterId, info) {
   if (battSection || _invHtml || pvGauge || tempGauge || capSection)
     gaugeSection = '<div class="dev-gauges">' + battSection + _invHtml + pvGauge + tempGauge + capSection + '</div>';
 
-  // the Solar card has no day of its own to expand into (29 Nov 2026): no expand button
-  return '<div class="soc-card' + (isSolar ? '' : ' expandable-card') + '" id="soc-card-' + meterId + '" data-ov-card="device-' + meterId + '" data-type="' + type + '" data-v2x="' + v2x + '">' +
-    (isSolar ? '' : '<button class="expand-btn" title="Expand" onclick="_expandPower(this)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">' +
+  return '<div class="soc-card expandable-card" id="soc-card-' + meterId + '" data-ov-card="device-' + meterId + '" data-type="' + type + '" data-v2x="' + v2x + '">' +
+    ('<button class="expand-btn" title="Expand"' + (isSolar ? ' style="display:none;"' : '') + ' onclick="_expandPower(this)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">' +
       '<path d="M3 3h4M3 3v4M13 3h-4M13 3v4M3 13h4M3 13v-4M13 13h-4M13 13v-4"/></svg></button>') +
     '<div class="card-title" style="font-size:12px;align-self:flex-start;">' + icon + ' ' + label + '</div>' +
     gaugeSection +
     (pvGauge ? '<div class="pv-fc" style="display:none;"></div>' : '') +
     // the car on IOG-SMB: today's noon-to-noon 6 hours, charged and planned (22 Nov 2026, the user)
     // today against yesterday; a battery with an SoC sensor can switch to its SoC
-    // the Solar card is no meter's: it has no day of its own to show
-    (isSolar ? '' : '<div class="td" id="td-' + meterId + '" data-td-kind="device" data-td-soc="' + (isBatt && info.soc_entity ? '1' : '') + '"></div>') +
+    // the Solar card is no meter's: today's half-hours of yield, with the forecast (29 Dec 2026, the user)
+    '<div class="td" id="td-' + meterId + '" data-td-kind="' + (isSolar ? 'solar' : 'device') + '" data-td-soc="' + (isBatt && info.soc_entity ? '1' : '') + '"' + (isSolar ? ' style="display:none;"' : '') + '></div>' +
   '</div>';
 }
 
 // ── The solar forecast (the solar yield design §6, 28 Dec 2026) ──
-// Under the PV dial: made today, still to come today, and tomorrow. The forecast is the home's, not an inverter's,
-// so it is on the first card with a PV dial, and says "all panels" where there are more.
+// Under the PV dials: made today, still to come today, and tomorrow; and today's half-hours, the yield as bars and the
+// forecast as a dashed line (29 Dec 2026, the user: "a little solar yield chart on the card much like the HH yield
+// chart"). The figures are the home's, not an inverter's, so they are on one card, and say "All panels" where there is
+// more than one inverter: the first Solar card shown, else (a battery's card alone has the dial) that one, without
+// the chart, as it has its own.
 var _pvFc = null, _pvFcBusy = false;
-function _pvFcHtml(d, many) {
-  if (!d || !d.found) return '';
+function _pvFcHtml(d) {
+  if (!d) return '';
   var k = function(v) { return '<b>' + v.toFixed(1) + '</b> kWh'; }, out = [], t = [];
   if (d.made_kwh != null) t.push(k(d.made_kwh) + ' made');
   if (d.left_kwh != null) t.push(k(d.left_kwh) + ' still forecast');
   if (t.length) out.push('Today: ' + t.join(' · '));
   if (d.tomorrow_kwh != null) out.push('Tomorrow: ' + k(d.tomorrow_kwh) + ' forecast');
-  if (d.left_kwh == null && d.tomorrow_kwh == null) return '';
-  return (many ? 'All panels<br>' : '') + out.join('<br>');
+  return (out.length && d.inverters > 1 ? 'All panels<br>' : '') + out.join('<br>');
+}
+// The card they go on: of `cards` ({key, solar}, in the page's order) and the keys hidden. Pure.
+function _pvFcPick(cards, hidden) {
+  var shown = cards.filter(function(c) { return hidden.indexOf(c.key) < 0; });
+  return shown.filter(function(c) { return c.solar; })[0] || shown[0] || null;
 }
 function _pvFcRender() {
-  var els = document.querySelectorAll('#soc-cards-container .pv-fc');
-  els.forEach(function(el, i) {
-    var h = i === 0 ? _pvFcHtml(_pvFc, els.length > 1) : '';
+  var els = Array.from(document.querySelectorAll('.soc-card .pv-fc'));
+  var pick = _pvFcPick(els.map(function(el) {
+    var c = el.closest('.soc-card');
+    return {el: el, key: c.getAttribute('data-ov-card'), solar: c.getAttribute('data-type') === 'solar'};
+  }), _ovHidden);
+  els.forEach(function(el) {
+    var on = !!pick && pick.el === el, card = el.closest('.soc-card'), solar = card.getAttribute('data-type') === 'solar';
+    var h = on && _pvFc && (solar || _pvFc.found) ? _pvFcHtml(_pvFc) : '';
     if (el.innerHTML !== h) el.innerHTML = h;
     el.style.display = h ? '' : 'none';
-    if (i === 0) el.title = h ? 'From ' + (_pvFc.names || []).join(' + ') + ', in Home Assistant' : '';
+    el.title = h && _pvFc.found ? 'Forecast from ' + (_pvFc.names || []).join(' + ') + ', in Home Assistant' : '';
+    if (!solar) return;
+    var td = card.querySelector('.td'), day = on && _pvDayHas(_pvFc);
+    td.setAttribute('data-pv-on', day ? '1' : '');
+    var x = card.querySelector('.expand-btn[title="Expand"]');
+    if (x) x.style.display = day ? '' : 'none';
+    _pvDayRender(td);
   });
+  var open = _expandModal && _expandModal.querySelector('.td[data-td-kind="solar"]');
+  if (open) _pvDayRender(open);
 }
 function _pvFcLoad() {
-  if (_pvFcBusy || !document.querySelector('#soc-cards-container .pv-fc')) return;
+  if (_pvFcBusy || document.hidden || !document.querySelector('.soc-card .pv-fc')) return;
   _pvFcBusy = true;
   fetch(apiUrl('/api/solar/forecast')).then(function(r) { return r.json(); })
     .then(function(d) { if (!d.error) { _pvFc = d; _pvFcRender(); _expandSync(); } })
     .catch(function() {}).then(function() { _pvFcBusy = false; });
 }
 setInterval(_pvFcLoad, 300000);
+document.addEventListener('visibilitychange', function() { if (!document.hidden) _pvFcLoad(); });
+
+// Today's half-hours: bars and the dashed line, in the day's 24 hours as the other cards' charts have them
+var PV_COL = '#f5b301';                       // Usage Stats' Solar yield
+function _pvDayHas(d) {
+  return !!(d && d.today && d.today.slots.some(function(s) { return s[2] != null || s[3] != null; }));
+}
+function _pvDayAt(slots, m) {
+  return slots.filter(function(s) { return m >= s[0] && m < s[0] + 30; })[0] || null;
+}
+function _pvDayDraw(canvas, d, hoverMin) {
+  var dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (!w || !h) return 2;
+  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  var g = canvas.getContext('2d'), slots = d.today.slots, xmax = slots.length * 30;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  var top = Math.max.apply(null, slots.map(function(s) { return Math.max(s[2] || 0, s[3] || 0); })) || 1;
+  var big = h > 160, pad = 2, padB = big ? 18 : 2, padT = big ? 28 : 4, padL = 2;     // big: room for "now"
+  g.font = '12px sans-serif';
+  if (big) padL = Math.max(40, Math.ceil(g.measureText(top.toFixed(2) + ' kWh').width) + 12);
+  var X = function(m) { return padL + (w - padL - pad) * (m / xmax); };
+  var Y = function(v) { return padT + (h - padT - padB) * (1 - v / top); };
+  if (big) {
+    g.fillStyle = 'rgba(128,128,128,0.8)'; g.textAlign = 'center'; g.textBaseline = 'top';
+    slots.forEach(function(s) { if (s[0] % 180 === 0) g.fillText(s[1], Math.max(X(s[0]), padL + 14), h - padB + 4); });
+    g.textAlign = 'right'; g.textBaseline = 'middle';
+    g.fillText(top.toFixed(2) + ' kWh', padL - 6, Y(top)); g.fillText('0', padL - 6, Y(0));
+  }
+  var y0 = Math.round(Y(0)) + 0.5, bw = X(30) - X(0);
+  g.strokeStyle = 'rgba(128,128,128,0.25)'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(padL, y0); g.lineTo(w - pad, y0); g.stroke();
+  g.fillStyle = PV_COL;
+  slots.forEach(function(s) {
+    if (!s[2]) return;
+    g.globalAlpha = hoverMin == null || (hoverMin >= s[0] && hoverMin < s[0] + 30) ? 1 : 0.55;
+    g.fillRect(X(s[0]) + bw * 0.12, Y(s[2]), bw * 0.76, Y(0) - Y(s[2]));
+  });
+  g.globalAlpha = 1;
+  g.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--text').trim() || '#e8eaf0';
+  g.lineWidth = 1.5; g.lineJoin = 'round'; g.setLineDash([4, 3]); g.beginPath();
+  var pen = false;
+  slots.forEach(function(s) {
+    if (s[3] == null) { pen = false; return; }
+    if (pen) g.lineTo(X(s[0] + 15), Y(s[3])); else g.moveTo(X(s[0] + 15), Y(s[3]));
+    pen = true;
+  });
+  g.stroke(); g.setLineDash([]);
+  if (window.EMT && EMT.drawNow) EMT.drawNow(g, X(Math.min(d.today.now_min, xmax)), big ? 12 : padT, h - padB, !big);
+  return padL;
+}
+function _pvDayHover(el, e) {
+  var cv = el.querySelector('canvas'), tip = el.querySelector('.td-tip');
+  if (!cv || !tip || !_pvDayHas(_pvFc)) return;
+  var slots = _pvFc.today.slots, xmax = slots.length * 30, padL = el._pvPad || 2, r = cv.getBoundingClientRect();
+  var x = e ? e.clientX - r.left : 0;
+  var s = e ? _pvDayAt(slots, (x - padL) / ((r.width - padL - 2) || 1) * xmax) : null;
+  _pvDayDraw(cv, _pvFc, s ? s[0] : null);
+  if (!s) { tip.style.display = 'none'; return; }
+  var f = function(v) { return v == null ? '—' : v.toFixed(2) + ' kWh'; };
+  tip.innerHTML = '<div class="m">' + s[1] + '</div><div><span style="color:' + PV_COL + '">●</span> Yield <b>' + f(s[2]) +
+    '</b></div>' + (_pvFc.found ? '<div><span>┅</span> Forecast <b>' + f(s[3]) + '</b></div>' : '');
+  tip.style.display = 'block';
+  var tw = tip.offsetWidth;
+  tip.style.left = Math.max(0, Math.min(r.width - tw, x + 10 + tw > r.width ? x - tw - 10 : x + 10)) + 'px';
+  tip.style.top = Math.max(0, (r.height - tip.offsetHeight) / 2) + 'px';
+}
+function _pvDayRender(el) {
+  var on = _pvDayHas(_pvFc) && (el.getAttribute('data-pv-on') === '1' || !!el.closest('.expand-modal'));
+  el.style.display = on ? '' : 'none';
+  if (!on) return;
+  if (!el.querySelector('canvas')) {
+    el.innerHTML = '<div class="td-head"><span class="td-legend"></span></div>' +
+      '<div class="td-plot"><canvas></canvas><div class="td-tip"></div></div>';
+    var cv = el.querySelector('canvas');
+    cv.addEventListener('pointermove', function(e) { _pvDayHover(el, e); });
+    cv.addEventListener('pointerdown', function(e) { _pvDayHover(el, e); });
+    cv.addEventListener('pointerleave', function() { _pvDayHover(el, null); });
+    if (window.ResizeObserver) new ResizeObserver(function() { _pvDayRender(el); }).observe(el.querySelector('.td-plot'));
+  }
+  el.querySelector('.td-legend').innerHTML = '<span><i style="height:8px;background:' + PV_COL + '"></i>Yield</span>' +
+    (_pvFc.found ? '<span><i style="width:16px;height:0;background:none;border-top:2px dashed var(--text);"></i>Forecast</span>' : '');
+  el._pvPad = _pvDayDraw(el.querySelector('canvas'), _pvFc, null);
+}
 
 // ── Expand / collapse overlay ──────────────────────────────────────────────
 // Cards stay in the DOM. On expand, we clone the card's innerHTML into a

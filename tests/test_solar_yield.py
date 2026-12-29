@@ -277,17 +277,18 @@ class TheView(unittest.TestCase):
 
 class TheSolarCard(unittest.TestCase):
     """Live Power with solar and no battery (29 Nov 2026, the user asked): the Site's PV dial on a Solar card of its
-    own, with no day panel and no expand button — expand opens a card's day, and this card has none."""
+    own. Its day is today's half-hours of yield (29 Dec 2026, the user; test_solar_forecast), and its expand button
+    is there only with one."""
 
-    def test_no_day_and_no_expand(self):
+    def test_the_day_and_the_expand_wait_for_figures(self):
         src = open(os.path.join(_ROOT, "web", "templates", "live_power.html"), encoding="utf-8").read()
         i = src.index("function buildSocCard(meterId, info) {")
         fn = src[i:src.index("\n}\n", i)]
         self.assertIn("var isSolar = type === 'solar';", fn)
         self.assertIn("if ((isBatt || isSolar) && info.pv_entity) {", fn)
-        self.assertIn("(isSolar ? '' : ' expandable-card')", fn)
-        self.assertIn("(isSolar ? '' : '<button class=\"expand-btn\"", fn)
-        self.assertIn("(isSolar ? '' : '<div class=\"td\"", fn)
+        self.assertIn("""title="Expand"' + (isSolar ? ' style="display:none;"' : '')""", fn)
+        self.assertIn("""data-td-kind="' + (isSolar ? 'solar' : 'device')""", fn)
+        self.assertIn("""(isSolar ? ' style="display:none;"' : '') + '></div>'""", fn)
 
 
 if __name__ == "__main__":
