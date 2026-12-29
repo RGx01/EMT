@@ -131,6 +131,13 @@
       <strong>Running total</strong>, by the day, the month or the year, the net so far from the first bar, on
       its own axis — its last point is the table's Total. Not in month order. <strong>Inc. standing
       charge</strong> adds it to the cost.</li>
+    <li><strong>Plan</strong>, on HH and for today, draws what is still to come as hatched bars, in kWh or cost. The
+      car is the charging your supplier has planned; the battery is what it takes from the grid on
+      <strong>Predbat</strong>'s plan; everything else is Direct import, any other device included, and so are the cars
+      or batteries where you have more than one. With Predbat your export is there too, and the Running total carries on
+      dashed to midnight. Costs are at your tariff's prices, with a planned charge off-peak up to the 6-hour cap; a
+      half-hour whose price isn't out yet has no bar. The bars start at the next half-hour. It is a prediction: the table
+      and its totals have only what was used.</li>
     <li><strong>Inc. credits</strong>, in Cost and by the day or longer, takes what your supplier credited to you off
       the net (<a href="{{ url_for('help_section', section='charts') }}#usage-credits">Credits</a>, below).</li>
     <li><strong>Tariffs</strong> lays your Octopus tariffs along the bars (import above, export below);

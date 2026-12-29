@@ -45,6 +45,9 @@ each day's local midnight (`overview_days.py`):
   above at now (`_tdWithPlan`); `overview_hide_plan` is the user's choice not to draw it. A route of its own, so a slow
   Home Assistant does not hold up the cards. `power`: the import and export in average kW a half-hour, to the end of Predbat's plan, which the
   Agile cards draw as far as their prices go.
+- **What is planned, by the half-hour** (`/api/plan/half-hours`, `plan_hh.py`): today's half-hours still to come for Usage
+  Stats' HH view, each the car, the battery's grid charging, the rest and the export, in kWh and at the tariff's prices
+  (`engine.planned_rates`), a cost None where there is no price yet. Never in the table, a total or the store.
 - **A device**: its power sensor's samples (`sub_meter_history`, kept 50 hours), trapezoid-summed in SQLite into
   5-minute steps (`BlockStore.get_sample_energy_steps`). A gap over 5 minutes adds nothing. The route keeps a
   day's finished steps and sums only the samples from the first unfinished one (`_ov_day_steps`; a restore

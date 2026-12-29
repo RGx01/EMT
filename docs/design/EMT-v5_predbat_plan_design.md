@@ -2,7 +2,7 @@
 
 29 Dec 2026. The user: "could we use predbats plan to plot data right of the now line on charts? It would effect running
 total lines etc, we could show outlines of bars or hatched bars to indicate predicted etc". First: the battery and Live
-Power cards. Later, to be discussed: a day's bars on Billing and Usage Stats.
+Power cards; then Usage Stats' half-hours (§3).
 
 ## 1. What Predbat gives
 
@@ -42,10 +42,25 @@ car: §4.
   (`overview_hide_plan`). A Predbat given another prefix is not found.
 - **A stopped Predbat** leaves its last plan in Home Assistant: one over 30 minutes old is not drawn.
 
-## 3. Open: a day's bars
+## 3. A day's half-hours (Usage Stats, HH; 29 Dec 2026)
 
-Hatched or outlined bars for the half-hours to come. To decide: import and export alone, or cost as well; whose prices;
-and what the day's totals, table and PDF show. Not built.
+The user: "shall we put the plan on the HH usage stats?" The first proposal was kWh alone, in one colour, as the import's
+price depends on what is off-peak and Predbat's import has no devices. The user: "we can easily work out from predbat and
+the TOU of any particular tariff the cost/category of the load type. the ones that aren't controlled by octopus or edf
+fall into direct import."
+
+- **By category.** The car is what the supplier has planned (§4). The battery is what its planned charge rises by while
+  the home imports, a 5-minute step at a time, so charging from the panels is not counted. The rest is Direct import. Any
+  other device, and a car or battery where there are several, is in Direct import.
+- **At the tariff's prices** (`engine.planned_rates`): the clock's rate, or Agile's published one. On Intelligent a
+  half-hour with a planned charge is off-peak whole, as EMT prices one under way; on the 6-hour cap, the planned charges
+  are counted after the ones made, and past it the car is at peak. No price yet, no bar in cost.
+- **Hatched and outlined**, in each category's own colour, from the next half-hour to midnight.
+- **The Running total** carries on dashed. The half-hour under way has no bar, but the line has it: what the meter has
+  counted and what is planned for the rest.
+- **Not in the table, nor any total.** The PDF is the chart as it is on screen, so it has the bars and their key.
+- **Without Predbat**, the car's charging alone, and no line: it is not the home's.
+- **Not on Billing's day charts**, beside the bill card. Not asked for.
 
 ## 4. The car (29 Dec 2026)
 

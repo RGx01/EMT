@@ -94,6 +94,7 @@ DENY = {
     "/api/backfill/reach": "plans an Octopus import",
     "/api/historical/site-plan": "discovers sites from Home Assistant history",
     "/api/overview/plan": "Home Assistant state",
+    "/api/plan/half-hours": "Home Assistant state",
     "/api/solar/forecast": "Home Assistant state",
     "/api/solar/forecast/sources": "Home Assistant state",
     "/api/carbon": "calls carbonintensity.org.uk on every request, uncached",

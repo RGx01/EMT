@@ -812,6 +812,11 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
         <input type="checkbox" id="bar-solar-fc" checked onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
         Forecast
       </label>
+      <label id="bar-plan-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"
+             title="What is planned for the rest of today, as hatched bars: Predbat's plan and the car's planned charging">
+        <input type="checkbox" id="bar-plan-cb" checked onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
+        Plan
+      </label>
       <label id="bar-standing-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;">
         <input type="checkbox" id="bar-standing-cb" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
         <span>Inc. standing charge</span>
@@ -1424,7 +1429,7 @@ function barPdfSettings() {
   var _sby = document.getElementById('bar-solar-by');
   if (shown(_sby) && _sby.selectedIndex >= 0) add('Solar', _sby.options[_sby.selectedIndex].text);
   var opts = [['bar-solar-exp-wrap', 'bar-solar-exp', 'Export'], ['bar-solar-fc-wrap', 'bar-solar-fc', 'Forecast'],
-              ['bar-standing-wrap', 'bar-standing-cb', 'Standing charge'],
+              ['bar-plan-wrap', 'bar-plan-cb', 'Plan'], ['bar-standing-wrap', 'bar-standing-cb', 'Standing charge'],
               ['bar-credits-wrap', 'bar-credits-cb', barCreditChoice() === 'free' ? 'Free electricity credits' : 'All credits'],
               ['bar-net-wrap', 'bar-net-cb', null], ['bar-run-wrap', 'bar-run-cb', 'Running total'],
               ['bar-tariff-wrap', 'bar-tariff-cb', 'Tariffs'],
@@ -1953,6 +1958,7 @@ function barSaveState() {
       span:        barSpanId,
       solarExp:    barSolarExport(),
       solarFc:     barSolarFcWanted(),
+      plan:        barPlanWanted(),
       solarBy:     barSolarDetail(),
     }));
   } catch(e) {}
@@ -2020,6 +2026,8 @@ function barLoadState(availableYears) {
     if (_se) _se.checked = st.solarExp === true;
     var _sf = document.getElementById('bar-solar-fc');
     if (_sf) _sf.checked = st.solarFc !== false;
+    var _pc = document.getElementById('bar-plan-cb');
+    if (_pc) _pc.checked = st.plan !== false;
     var _sb = document.getElementById('bar-solar-by');
     if (_sb) _sb.value = (st.solarBy === 'inverters' || st.solarBy === 'total') ? st.solarBy : 'strings';
     if (typeof st.accSeries === 'string') barAccSeries = st.accSeries;
@@ -3728,6 +3736,7 @@ function barBrSyncUI() {
   vis('bar-net-wrap', !on && !fl && !so, 'flex');
   vis('bar-solar-exp-wrap', so, 'flex');
   vis('bar-solar-fc-wrap', so && barSolarFcHeld(), 'flex');
+  vis('bar-plan-wrap', barPlanHeld(), 'flex');
   vis('bar-solar-by', so && barSolarByOffered(), '');
   vis('bar-metric-seg', !so, '');           // kWh only
   vis('bar-car-seg', !so && !!EMT.hasEvMeter, 'inline-flex');   // no car in the panels' yield
@@ -3849,7 +3858,7 @@ function barGetDatasets(labels, aggList, isHH) {
     });
   }
 
-  return datasets;
+  return isHH && barPlanOn() ? barPlanAdd(datasets, aggList) : datasets;
 }
 
 // The Solar yield view's segments (the solar arrays design, 2 Dec 2026; inverters §5, totals §5.3, 3 Dec 2026):
@@ -3963,6 +3972,135 @@ function barSolarFcLoad() {
       if (barSolar() && barPeriod === 'hh' && barHHDate === day &&
           JSON.stringify(slots) !== JSON.stringify(same ? was.slots : {})) barRender();
     });
+}
+
+// ── What is planned, on the HH view (EMT-v5_predbat_plan_design.md §3, 29 Dec 2026, the user) ──
+// Today's half-hours still to come: the car's planned charging, what the battery takes from the grid on Predbat's plan,
+// and the rest as Direct import, each in its own colour, hatched and outlined, with the export; and the Running total
+// carried on to midnight, dashed. Never in the table or a total. Read again each minute, drawn again when it changes.
+var barPlan = {date: null, d: null, key: '', at: 0, busy: false, drawing: false};
+function barPlanWanted() { var cb = document.getElementById('bar-plan-cb'); return !cb || cb.checked; }
+function barPlanView() {
+  return barPeriod === 'hh' && barShow === 'devices' && barMetric !== 'co2' && barHHDate === barTodayStr();
+}
+function barPlanHeld() { return barPlanView() && barPlan.date === barHHDate && Object.keys(barPlan.d.slots).length > 0; }
+function barPlanOn() { return barPlanHeld() && barPlanWanted(); }
+function barPlanLoad() {
+  if (barPlan.busy || Date.now() - barPlan.at < 55000) return;
+  barPlan.busy = true;
+  fetch(apiUrl('/api/plan/half-hours')).then(function(r) { return r.json(); })
+    .catch(function() { return {error: true}; })
+    .then(function(d) {
+      barPlan.busy = false; barPlan.at = Date.now();
+      if (d.error || !d.slots) return;                         // what is held stays; past half-hours are not drawn
+      var key = JSON.stringify([d.date, d.slots, d.whole]);     // not `now`: it moves at every read
+      var same = key === barPlan.key;
+      barPlan.date = d.date; barPlan.d = d; barPlan.key = key;
+      if (same || !barPlanView() || _activeChart !== 'bar') return;
+      barPlan.drawing = true;
+      try { barRender(); } finally { barPlan.drawing = false; }
+    });
+}
+setInterval(function() { if (!document.hidden && _activeChart === 'bar' && barPlanView()) barPlanLoad(); }, 60000);
+// One bar's plan by what is drawn: {a meter's id: value, exp: value}, a device not on the chart in the house's; null
+// where nothing is planned, a value null where its price is not known yet. A block shorter than half an hour takes its share.
+function barPlanOf(slot, at) {
+  var d = barPlan.d || {}, s = String(slot || ''), hh = s.slice(0, 14) + (+s.slice(14, 16) < 30 ? '00' : '30') + ':00';
+  var r = (d.slots || {})[hh];
+  if (!r || Date.parse(hh + 'Z') <= at) return null;
+  return barPlanShare(r, Math.min(1, (barBlockMinutes || 30) / 30));
+}
+function barPlanShare(r, f) {
+  var v = barMetric === 'cost' ? r.cost : r.kwh, d = barPlan.d, out = {};
+  var main = (barMeters.find(function(m) { return !m.is_sub; }) || barMeters[0] || {}).id;
+  [['house', main], ['bat', d.battery], ['car', d.ev]].forEach(function(p) {
+    if (v[p[0]] == null) return;
+    var id = barMeters.some(function(m) { return m.id === p[1]; }) ? p[1] : main;
+    out[id] = (out[id] || 0) + v[p[0]] * f;
+  });
+  out.exp = v.exp == null ? null : v.exp * f;
+  out.imp = v.house == null ? null : (v.house + v.bat + v.car) * f;
+  return out;
+}
+// The Running total carried on: from the last finished half-hour, over the one under way (what is counted and what is
+// planned), to the last with a price. [value or null]. Null throughout where the plan is the car's alone.
+function barPlanRun(aggList, at) {
+  var out = aggList.map(function() { return null; }), d = barPlan.d || {}, bm = (barBlockMinutes || 30) * 6e4;
+  if (!d.whole) return out;
+  var cur = aggList.findIndex(function(a) { var t = Date.parse(a.slot + 'Z'); return t <= at && at < t + bm; });
+  if (cur < 0) return out;
+  var run = (cur ? barNetSeries(aggList.slice(0, cur), true)[cur - 1] : 0) || 0;
+  if (cur) out[cur - 1] = run;
+  var hh = Math.floor(at / 18e5) * 18e5, nw = d.now && Date.parse(d.now.slot + 'Z') === hh ? barPlanShare(d.now, 1) : null;
+  if (nw) { if (nw.imp == null || nw.exp == null) return out; run += nw.imp - nw.exp; }
+  out[cur] = run;
+  for (var i = cur + 1; i < aggList.length; i++) {
+    var p = barPlanOf(aggList[i].slot, at);
+    if (!p) { if (Date.parse(aggList[i].slot + 'Z') < hh + 18e5) { out[i] = run; continue; } break; }
+    if (p.imp == null || p.exp == null) break;
+    out[i] = run += p.imp - p.exp;
+  }
+  return out;
+}
+function barPlanFill(color) {
+  var c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = c.height = 8;
+  g.globalAlpha = 0.15; g.fillStyle = color; g.fillRect(0, 0, 8, 8);
+  g.globalAlpha = 0.8; g.strokeStyle = color; g.lineWidth = 1.5;
+  g.beginPath(); [-8, 0, 8].forEach(function(x) { g.moveTo(x - 1, 9); g.lineTo(x + 9, -1); }); g.stroke();
+  return g.createPattern(c, 'repeat');
+}
+// The bars' datasets with the plan's after them, and the measured Running total stopped where the plan's takes over
+function barPlanAdd(datasets, aggList) {
+  var at = Date.now(), parts = aggList.map(function(a) { return barPlanOf(a.slot, at); });
+  var r3 = function(v) { return Math.round(v * 1000) / 1000; };
+  function bars(label, color, val) {
+    var data = parts.map(function(p) { var v = p && val(p); return v ? r3(v) : null; });
+    return data.some(function(v) { return v != null; }) ? [{label: label + ' planned', _plan: true, data: data, stack: 'main',
+      backgroundColor: barPlanFill(color), borderColor: color, borderWidth: 1, borderSkipped: false, borderRadius: 0}] : [];
+  }
+  var out = datasets.slice();
+  barMeters.forEach(function(m) { out = out.concat(bars(m.label + ' import', m.color, function(p) { return p[m.id]; })); });
+  out = out.concat(bars('Export', barExportColor, function(p) { return p.exp && -p.exp; }));
+  if (!barShowNet()) return out;
+  var run = barPlanRun(aggList, at), from = run.findIndex(function(v) { return v != null; });
+  if (from < 0) return out;
+  var ls = barLineStyle(aggList.length);
+  out = out.map(function(ds) {
+    return ds._net ? Object.assign({}, ds, {data: ds.data.map(function(v, i) { return i > from ? null : v; })}) : ds; });
+  out.push({type: 'line', label: barNetLabel() + ' planned', _plan: true, _planRun: true, data: run.map(function(v) { return v == null ? null : r3(v); }),
+            yAxisID: 'yNet', borderColor: barNetColor(), backgroundColor: barNetColor(), borderDash: [5, 4], borderWidth: ls.width,
+            pointRadius: 0, pointHitRadius: 6, pointHoverRadius: 4, fill: false, tension: 0, stack: 'planrun', order: -1});
+  return out;
+}
+function barPlanFig(v, dp) {
+  return v == null ? 'not known yet' : '≈' + (v < 0 ? '-' : '') + (barMetric === 'cost' ? barCurrency : '') +
+    Math.abs(v).toFixed(dp) + (barMetric === 'kwh' ? ' kWh' : '');
+}
+function barPlanFoot(idx) {
+  var rows = barGetDataForPeriod().aggList, at = Date.now(), p = barPlanOf((rows[idx] || {}).slot, at), run = barPlanRun(rows, at)[idx];
+  var dp = barMetric === 'cost' ? 2 : 3;
+  return '──────────' + (p ? '\nPlanned import: ' + barPlanFig(p.imp, dp) + '  Export: ' + barPlanFig(p.exp, dp) : '') +
+    (run == null ? '' : '\nRunning total by then: ' + barPlanFig(run, dp));
+}
+// "Planned from 18:00: ≈3.1 kWh import, ≈2.0 kWh export", and where the prices run out before midnight
+function barPlanLegend() {
+  if (!barPlanOn()) return '';
+  var at = Date.now(), from = null, until = null, imp = 0, exp = 0;
+  (barHHRows || []).forEach(function(a) {
+    var p = barPlanOf(a.slot, at);
+    if (!p) return;
+    if (from == null) from = a.label;
+    if (p.imp == null || p.exp == null) { if (until == null) until = a.label; return; }
+    imp += p.imp; exp += p.exp;
+  });
+  if (from == null) return '';
+  var dp = barMetric === 'cost' ? 2 : 1;
+  var what = from === until ? 'no price yet' : barPlan.d.whole
+    ? barPlanFig(imp, dp) + ' import, ' + barPlanFig(exp, dp) + ' export' : barPlanFig(imp, dp) + ' for the car';
+  return '<span style="display:flex;align-items:center;gap:5px;"><span style="display:inline-block;width:14px;height:10px;border:1px solid var(--muted);' +
+    'background:repeating-linear-gradient(135deg,var(--muted) 0 1.5px,transparent 1.5px 4px);"></span>Planned from ' + from + ': ' + what +
+    (until != null && until !== from ? ' (no price yet from ' + until + ')' : '') + '</span>';
 }
 
 // The hover's lines under a Solar yield bar: the Site's total and the export, each inverter's total beside its
@@ -4355,6 +4493,7 @@ function barRender() {
     if (_calSeg) _calSeg.style.display = 'none';
     if (barHHDataDate !== barHHDate) { barLoadHH(); return; }
     if (barSolar()) barSolarFcLoad();
+    if (barPlanView()) barPlanLoad();
   } else if (_calSeg) {
     _calSeg.style.display = barPeriod === 'span' ? 'none' : '';   // a span is its own dates
   }
@@ -4433,7 +4572,9 @@ function barRender() {
   var showEras = barShowEras() && pd.bucketRanges && pd.bucketRanges.length;
   // a boolean: Chart.js shows an axis whose display is undefined
   var netAxis = (!!pd.isHH && barShowNet()) || (!pd.isHH && barShowRun());
-  var axes = netAxis ? barAlignZero(datasets, tariffLanes) : null;
+  // The plan's own room, drawn or not: Plan moves nothing but the plan
+  var planRoom = !!pd.isHH && barPlanHeld();
+  var axes = netAxis || planRoom ? barAlignZero(planRoom && !barPlanOn() ? barPlanAdd(datasets, pd.aggList) : datasets, tariffLanes) : null;
   // Month order: shade each bar by its year (older lighter → newer darker) so
   // adjacent same-month bars from different years are distinguishable. No legend
   // is needed — the x-axis already carries the month and year.
@@ -4458,7 +4599,7 @@ function barRender() {
                .concat(pd.groups ? [barGroupSepPlugin(pd.groups, _majors)] : []),
     options: {
       responsive: true, maintainAspectRatio: false,
-      animation: barZoomDragging ? false : undefined,     // dragging the zoom redraws every frame
+      animation: barZoomDragging || barPlan.drawing ? false : undefined,     // dragging the zoom redraws every frame
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -4482,7 +4623,7 @@ function barRender() {
             if (barMetric === 'co2') return ' ' + c.dataset.label + ': ' + barCo2Fmt(v);
             var sym = barMetric==='cost' ? barCurrency : '';
             var unit = barMetric==='kwh' ? ' kWh' : '';
-            return ' ' + c.dataset.label + ': ' + (v<0?'-':'') + sym + Math.abs(v).toFixed(barMetric==='cost'?2:3) + unit;
+            return ' ' + c.dataset.label + ': ' + (c.dataset._plan ? '≈' : '') + (v<0?'-':'') + sym + Math.abs(v).toFixed(barMetric==='cost'?2:3) + unit;
           },
           footer: function(items) {
             if (items.length === 0) return '';
@@ -4490,6 +4631,7 @@ function barRender() {
             var onLine = items.some(function(it) { return it.dataset._net; });
             var agg = barGetDataForPeriod().aggList[idx];
             if (!agg) return '';
+            if (items[0].dataset._plan) return barPlanFoot(idx);
             if (barSolar()) return barSolarFoot(agg);
             if (barBrackets()) {
               return '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n' + (barBrBoth()
@@ -4547,7 +4689,7 @@ function barRender() {
   });
   barBuildLegend();
   barBuildSubBar();
-  if (!barZoomDragging) barBuildTable();          // the table once, when the zoom is let go
+  if (!barZoomDragging && !barPlan.drawing) barBuildTable();     // the table once, when the zoom is let go; it has no plan
 }
 
 // ── The zoom ──
@@ -4912,7 +5054,7 @@ function barBuildLegend() {
   barMeters.forEach(function(m) { el.innerHTML += dot(m.color, m.label + ' import'); });
   if (barMetric === 'cost' && barIncStanding()) { el.innerHTML += dot('#4b5563', 'Standing charge'); }
   el.innerHTML += dot(barExportColor, 'Export') +
-    (barMetric === 'cost' && barPeriod !== 'hh' && barCreditMode() ? dot(BAR_CREDIT_COL, 'Credits') : '') + net;
+    (barMetric === 'cost' && barPeriod !== 'hh' && barCreditMode() ? dot(BAR_CREDIT_COL, 'Credits') : '') + net + barPlanLegend();
 }
 
 // ── Year gradient (month-ordered monthly view) ──────────────────────────────

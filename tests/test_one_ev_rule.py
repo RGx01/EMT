@@ -51,8 +51,8 @@ class OneCappedTest(unittest.TestCase):
         self.assertGreaterEqual(SRC.count("_capped_schedules()"), 2)
         self.assertEqual(SRC.count("capped_at(block_start) and _capped_schedules()"), 0)
         # settle_facts — the bill apply's mixed rebuild went with engine step 4b (the bill apply
-        # through settle()); 4a had made it two
-        self.assertEqual(SRC.count("capped_at(bs) and _capped_schedules()"), 1)
+        # through settle()); 4a had made it two. And planned_rates, the plan's prices, display only (29 Dec 2026)
+        self.assertEqual(SRC.count("capped_at(bs) and _capped_schedules()"), 2)
 
 
 if __name__ == "__main__":

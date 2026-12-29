@@ -136,8 +136,8 @@ class TheWiring(unittest.TestCase):
 
     def test_a_drag_draws_without_the_table_or_animation(self):
         r = _fn("barRender")
-        self.assertIn("if (!barZoomDragging) barBuildTable();", r)
-        self.assertIn("animation: barZoomDragging ? false : undefined,", r)
+        self.assertIn("if (!barZoomDragging && !barPlan.drawing) barBuildTable();", r)
+        self.assertIn("animation: barZoomDragging || barPlan.drawing ? false : undefined,", r)
 
 
 if __name__ == "__main__":
