@@ -57,10 +57,22 @@ def _day(pts, now, day0, day1) -> list:
     return [[round((t - day0).total_seconds() / 60.0, 2), round(v, 3)] for t, v in out]
 
 
+def _in_out(pts):
+    """The battery's charging and discharging as running totals, from its planned charge in kWh: the rises and the
+    falls. A few per cent under what its power sensor will count, by the battery's losses."""
+    up, down, ups, downs = 0.0, 0.0, [], []
+    for i, (t, v) in enumerate(pts):
+        d = v - pts[i - 1][1] if i else 0.0
+        up, down = up + max(0.0, d), down + max(0.0, -d)
+        ups.append((t, up))
+        downs.append((t, down))
+    return ups, downs
+
+
 def plan(attrs: dict, now, day0, day1):
-    """{"soc": points in %, "imp", "exp": points in kWh}, each [] where Predbat does not give it; None with nothing to
-    draw. `now`, `day0` and `day1` naive UTC, the days' bounds the local day's."""
-    out = {}
+    """{"soc": points in %, "imp", "exp", and the battery's "in", "out": points in kWh}, each [] where Predbat does not
+    give it; None with nothing to draw. `now`, `day0` and `day1` naive UTC, the days' bounds the local day's."""
+    out = {"in": [], "out": []}
     for name in ENTITIES:
         a = (attrs or {}).get(name) or {}
         pts = _points(a.get("results"))
@@ -70,6 +82,7 @@ def plan(attrs: dict, now, day0, day1):
         if pts[0][0] > now and pts[0][0] - now < timedelta(minutes=5):      # the clocks a little apart
             pts.insert(0, (now, pts[0][1]))
         if name == "soc":
+            out["in"], out["out"] = (_day(x, now, day0, day1) for x in _in_out(pts))
             size = a.get("soc_max")
             if not isinstance(size, (int, float)) or size <= 0:
                 out[name] = []

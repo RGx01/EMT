@@ -38,7 +38,7 @@ each day's local midnight (`overview_days.py`):
 
 - **Live Power**: the main meter's half-hours, plus the half-hour in progress from its register reads.
 - **Predbat's plan** (`/api/overview/plan`, `predbat_plan.py`; [design](../design/EMT-v5_predbat_plan_design.md)): the
-  charge, import and export planned from now to midnight, read from Predbat's entities in Home Assistant a minute at
+  charge, the battery's energy, import and export planned from now to midnight, read from Predbat's entities in Home Assistant a minute at
   most apart, never stored. The page joins it to the lines above at now (`_tdWithPlan`); `overview_hide_plan` is the
   user's choice not to draw it. A route of its own, so a slow Home Assistant does not hold up the cards.
 - **A device**: its power sensor's samples (`sub_meter_history`, kept 50 hours), trapezoid-summed in SQLite into

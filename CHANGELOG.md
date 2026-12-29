@@ -15,12 +15,12 @@ internal name for everything before the first public release and never appears i
 - **Today's solar yield on the Overview.** The Solar card has a small chart of what your panels made in each half-hour
   today, with the forecast as a dashed line where you have one, and can now be expanded. With no Solar card, the
   forecast is under the battery card's PV gauge, without the chart.
-- **Predbat's plan on the Overview.** If you run Predbat, the battery card's charge and Live Power's import and export
-  carry on past the "now" line, dashed, as Predbat plans them to midnight. Beside each figure since midnight is about
-  where the plan ends the day. Point at a chart for the planned figure at any time. While the plan is shown, yesterday's
-  line stops at "now"; **Plan** on either card turns it off. It is for show only: no cost or bill uses it. There is
-  nothing to set up. With more than one battery that has a charge sensor, only Live Power shows it, as Predbat's
-  charge is for all of them together.
+- **Predbat's plan on the Overview.** If you run Predbat, the battery card (its charge, or its energy in kWh) and Live
+  Power's import and export carry on past the "now" line, dashed, as Predbat plans them to midnight. Where the card has
+  room, the figure after the arrow is about where the plan ends the day. Point at a chart for the planned figure at any
+  time. **Plan** on either card turns it off. It is for show only: no cost or bill uses it. There is nothing to set up.
+  With more than one battery that has a charge sensor, only Live Power shows it, as Predbat's charge is for all of them
+  together.
 - **Taller charts on the Overview's power cards.** The gap between a card's title and its gauges is closed up, and the
   small chart has the room. The cards are the same size.
 - **Solar yield keeps its latest half-hour after a restart.** When EMT started just before or on a half-hour, that
