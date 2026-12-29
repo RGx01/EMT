@@ -693,7 +693,9 @@ SETTINGS_DEFAULTS = {
 # Insights' carbon answer carries the defaults whole, and these are nothing to do with it.
 SETTINGS_FLAGS = {"agile_hide_import": False, "agile_hide_export": False,
                   # the Overview's cost cards as totals only, its power cards as gauges only (22 Nov 2026, the user)
-                  "overview_costs_compact": False, "overview_power_compact": False}
+                  "overview_costs_compact": False, "overview_power_compact": False,
+                  # Predbat's plan not drawn on them (29 Dec 2026)
+                  "overview_hide_plan": False}
 # The other Overview cards the user has hidden, by the page's `data-ov-card` key; a device's includes its meter id,
 # so these cannot be a fixed set of flags. Keys go into the page's CSS, hence the narrow alphabet.
 _OVERVIEW_CARD_KEY = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
@@ -1263,7 +1265,7 @@ def live_power_page():
     overview_hidden, overview_hidden_read = [], False
     overview_rows, overview_card_order, overview_costs_compact = [], [], False
     overview_battery_view = {}
-    overview_power_compact = False
+    overview_power_compact = overview_hide_plan = False
     try:
         import agile_public as _ap_h
         _saved = store_access.store().get_settings()
@@ -1275,6 +1277,7 @@ def live_power_page():
         overview_costs_compact = bool(_saved.get("overview_costs_compact"))
         overview_power_compact = bool(_saved.get("overview_power_compact"))
         overview_battery_view = _overview_battery_view(_saved)
+        overview_hide_plan = bool(_saved.get("overview_hide_plan"))
     except Exception as e:      # the page asks again for the hidden cards: they would all show until it was reloaded
         logger.warning("live_power_page: the Overview's saved layout could not be read: %s", e)
 
@@ -1290,6 +1293,7 @@ def live_power_page():
         overview_costs_compact=overview_costs_compact,
         overview_power_compact=overview_power_compact,
         overview_battery_view=overview_battery_view,
+        overview_hide_plan=overview_hide_plan,
         active="live_power",
         currency=currency,
         today_total=today_total,
@@ -1912,6 +1916,33 @@ def api_overview_days():
                         "main": main, "devices": devices})
     except Exception as e:
         logger.exception("api_overview_days failed")
+        return _error_reply(e)
+
+
+@app.route("/api/overview/plan", methods=["GET"])
+def api_overview_plan():
+    """Predbat's plan for the rest of today (predbat_plan), for the Live Power card and the battery's: `plan`, None with
+    none. `battery`: the card its charge is for — the home's one battery with a charge sensor; Predbat's is for all of
+    them together, so with two it is on neither. Apart from /api/overview/days: that one does not wait for Home
+    Assistant."""
+    import overview_days as _od
+    import predbat_plan as _pp
+    from datetime import datetime as _dt, timezone as _tz
+    from zoneinfo import ZoneInfo as _ZI
+    try:
+        attrs = _run_on_engine_loop(_pp.read(_ha_client), timeout=20.0) if _ha_client is not None else {}
+        now = _dt.now(_tz.utc)
+        local = now.astimezone(_ZI(_config_timezone()))
+        _, t0, t1 = (d.astimezone(_tz.utc).replace(tzinfo=None) for d in _od.day_bounds(local))
+        day, batteries = local.date().isoformat(), []
+        for mid, d in (load_config().get("meters") or {}).items():
+            m = (d or {}).get("meta") or {}
+            if (m.get("sub_meter") and m.get("soc_sensor") and _is_meter_type(m, mid, "battery")
+                    and not (m.get("retired_at") and m["retired_at"] <= day)):
+                batteries.append(mid)
+        return jsonify({"plan": _pp.plan(attrs, now.replace(tzinfo=None), t0, t1),
+                        "battery": batteries[0] if len(batteries) == 1 else None})
+    except Exception as e:
         return _error_reply(e)
 
 
