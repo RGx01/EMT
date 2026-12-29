@@ -62,6 +62,10 @@ fall into direct import."
   when where prices run out. The PDF and the copy are the chart and table as on screen.
 - b12 had neither the half-hour under way nor the table. The user, the same day: "the current block is not showing the
   prediction and also predictions/plan not showing in the data table".
+- **Tomorrow** (the user, the same day: "can we add a tomorrow button when plan is on?"): the HH view goes one day past
+  today while Plan is on and has something for it. All of it is planned, so the table has a **Planned** row and no
+  Totals. The standing charge is known ahead and is in it. The Running total starts again at midnight. Past the end of
+  the plan is a dash, not a nought. Turning Plan off, or another view, goes back to today.
 - **Without Predbat**, the car's charging alone, and no line: it is not the home's.
 - **Not on Billing's day charts**, beside the bill card. Not asked for.
 

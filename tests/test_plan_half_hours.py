@@ -126,7 +126,7 @@ class TheRoute(unittest.TestCase):
         store = mock.Mock()
         store.load_current_block.return_value = {"start": _t(22).isoformat(), "meters": {
             "b": used(0.4), "e1": used(0.3), "electricity_main": {"meta": {}, "channels": {"import": {"reads": reads}}}}}
-        q = {"got": {"plan": ATTRS, "cars": []}, "now": now, "t0": _t(0), "t1": end, "day": "2026-06-01", "hist": [],
+        q = {"got": {"plan": ATTRS, "cars": []}, "now": now, "t0": _t(0), "t1": end, "t2": _t(0, 0, 3), "day": "2026-06-01", "hist": [],
              "battery": [("b", False)], "ev": ["e1", "e2"], "windows": [], "alone": False}
         with mock.patch.object(server, "_plan_inputs", lambda: q), mock.patch.object(server, "_config_timezone", lambda: "Etc/UTC"), \
              mock.patch.object(server.store_access, "store", lambda: store), \
@@ -134,6 +134,7 @@ class TheRoute(unittest.TestCase):
              server.app.test_request_context("/api/plan/half-hours"):
             got = server.api_plan_half_hours().get_json()
         self.assertEqual((got["date"], got["battery"], got["ev"], got["whole"]), ("2026-06-01", "b", None, True))
+        self.assertEqual(got["next"], end.isoformat())
         self.assertEqual(got["slots"][_t(23).isoformat()]["cost"], {"car": 0, "bat": 0.4, "house": 0.08, "exp": 0})
         self.assertEqual(got["now"]["slot"], _t(22).isoformat())
         # 0.5 counted, 0.4 of it the battery's, and 0.2 to come; two cars are nobody's, so Direct import's
@@ -167,10 +168,11 @@ class ThePage(unittest.TestCase):
                                               "cost": {"house": 0.1, "bat": 0.5, "car": 0, "exp": 0.2}}}}
 
     def _run(self, expr, plan=None, metric="kwh", block=30):
-        js = ("var barMetric='%s',barBlockMinutes=%d,barPeriod='hh',barPlan={d:%s};" % (metric, block, json.dumps(plan or self.PLAN)) +
+        js = ("var barHHDate='2026-06-01';var barMetric='%s',barBlockMinutes=%d,barPeriod='hh',barPlan={date:'2026-06-01',d:%s};" % (metric, block, json.dumps(plan or self.PLAN)) +
               "var barMeters=[{id:'electricity_main',is_sub:false},{id:'b',is_sub:true}];"
               "function barStandingVal(){return 0;} function barIncStanding(){return false;} function barCreditVal(){return 0;}" +
-              "\n".join(_fn(n) for n in ("barNetRaw", "barNetVal", "barNetSeries", "barPlanRow", "barPlanOf", "barPlanShare", "barPlanRun")) +
+              "\n".join(_fn(n) for n in ("barNetRaw", "barNetVal", "barNetSeries", "barPlanRow", "barPlanOf", "barPlanShare", "barPlanRun", "barPlanRunOn",
+                                         "barPlanNext", "barPlanHas")) +
               "var at=Date.parse('2026-06-01T22:10:00Z');"
               "var rows=['21:30','22:00','22:30','23:00','23:30'].map(function(t,i){return {slot:'2026-06-01T'+t+':00',"
               "imp_kwh:i?0:4,exp_kwh:0,imp_cost:i?0:1,exp_cost:0};});"
@@ -220,11 +222,35 @@ class ThePage(unittest.TestCase):
         plan, used = table.index("if (plan) {"), table.index("colTotals[c.key] = (colTotals[c.key] || 0) + vr;")
         self.assertLess(plan, used)
         self.assertIn("      return;\n    }", table[plan:used])                # a planned row never reaches the totals' sums
-        self.assertIn("if (planAny && barPlan.d.whole) {", table)
+        self.assertIn("if (planAny && barPlan.d.whole && !(planNext", table)
         self.assertIn("With plan", table)
 
+    NEXT = {"date": "2026-06-01", "whole": True, "battery": None, "ev": None, "now": None, "next": "2026-06-02T00:00:00",
+            "slots": {"2026-06-02T00:00:00": {"kwh": {"house": 0.3, "bat": 0, "car": 1.0, "exp": 0}, "cost": {}},
+                      "2026-06-02T00:30:00": {"kwh": {"house": 0.2, "bat": 0, "car": 0, "exp": 1.0}, "cost": {}}}}
+
+    def test_tomorrows_running_total_is_its_own_and_ends_with_the_plan(self):
+        got = self._run("(barHHDate='2026-06-02', barPlanRun(['00:00','00:30','01:00'].map(function(t){"
+                        "return {slot:'2026-06-02T'+t+':00'};}),at))", self.NEXT)
+        self.assertEqual([v if v is None else round(v, 3) for v in got], [1.3, 0.5, None])
+
+    def test_tomorrow_is_offered_only_where_the_plan_reaches_it(self):
+        today = "(barTodayStr=function(){return '2026-06-01';}, [barPlanHas(false),barPlanHas(true)])"
+        self.assertEqual(self._run(today, self.NEXT), [False, True])
+        self.assertEqual(self._run(today, dict(self.PLAN, next="2026-06-02T00:00:00")), [True, False])
+        self.assertEqual(self._run(today.replace("2026-06-01", "2026-06-02"), self.NEXT), [False, False])    # a day old
+        self.assertIn("barPlanWanted() && barPlanHas(true) ? barTomorrowStr() : barTodayStr()", _fn("barHHMax"))
+
+    def test_the_tomorrow_button(self):
+        sub = _fn("barBuildSubBar")
+        self.assertIn("if (barHHMax() > today) {", sub)
+        self.assertIn("tomBtn.onclick = function() { barHHSelect(barTomorrowStr()); };", sub)
+        self.assertIn("next.disabled = (barHHDate >= barHHMax());", sub)
+        # Plan turned off, or another view chosen, goes back to today
+        self.assertIn("if (barHHDate > barHHMax()) { barHHDate = barTodayStr(); barSaveState(); }", _fn("barRender"))
+
     def test_the_other_views_have_no_plan(self):
-        self.assertIn("barPeriod === 'hh' && barShow === 'devices' && barMetric !== 'co2' && barHHDate === barTodayStr()",
+        self.assertIn("barPeriod === 'hh' && barShow === 'devices' && barMetric !== 'co2' && (barHHDate === barTodayStr()",
                       _fn("barPlanView"))
 
 

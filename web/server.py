@@ -1954,7 +1954,7 @@ def api_overview_plan():
 
 def _plan_inputs() -> dict:
     """What both plan routes read: Predbat's entities and the car's planned windows; `alone`, whether the car is missing
-    from Predbat's plan; the local day's bounds, naive UTC; the batteries [(id, has a charge sensor)] and cars in use."""
+    from Predbat's plan; the local day's bounds and tomorrow's end, naive UTC; the batteries [(id, has a charge sensor)] and cars in use."""
     import car_plan as _car
     import overview_days as _od
     import predbat_plan as _pp
@@ -1966,7 +1966,8 @@ def _plan_inputs() -> dict:
     local = now.astimezone(_ZI(_config_timezone()))
     now = now.replace(tzinfo=None)
     _, t0, t1 = (d.astimezone(_tz.utc).replace(tzinfo=None) for d in _od.day_bounds(local))
-    out = {"got": got, "now": now, "t0": t0, "t1": t1, "day": local.date().isoformat(), "battery": [], "ev": []}
+    t2 = _od.day_bounds(local + _td(days=1))[2].astimezone(_tz.utc).replace(tzinfo=None)
+    out = {"got": got, "now": now, "t0": t0, "t1": t1, "t2": t2, "day": local.date().isoformat(), "battery": [], "ev": []}
     for mid, d in (load_config().get("meters") or {}).items():
         m = (d or {}).get("meta") or {}
         if not m.get("sub_meter") or (m.get("retired_at") and m["retired_at"] <= out["day"]):
@@ -1985,8 +1986,8 @@ def _plan_inputs() -> dict:
 
 @app.route("/api/plan/half-hours")
 def api_plan_half_hours():
-    """What is planned for today's half-hours still to come, for Usage Stats' HH view (plan_hh): `date`, the local day;
-    `slots`, {UTC start: {"kwh", "cost"}}, each {"house", "bat", "car", "exp"}, a cost None where its rate is not known
+    """What is planned for today's half-hours still to come and tomorrow's, for Usage Stats' HH view (plan_hh): `date`,
+    today; `next`, tomorrow's midnight in UTC; `standing`, tomorrow's standing charge; `slots`, {UTC start: {"kwh", "cost"}}, each {"house", "bat", "car", "exp"}, a cost None where its rate is not known
     yet; `now`, the half-hour under way in full, what the meter has counted and what is planned for the rest of it;
     `whole`, False where only the car's charging is planned; `battery` and `ev`, the devices those are for, None where
     the home has several or none: then they are the house's."""
@@ -1997,7 +1998,7 @@ def api_plan_half_hours():
     try:
         q = _plan_inputs()
         now, tz_name = q["now"], _config_timezone()
-        got = _hh.half_hours(q["got"]["plan"], q["windows"], q["alone"], now, q["t1"])
+        got = _hh.half_hours(q["got"]["plan"], q["windows"], q["alone"], now, q["t2"])
         start = now.replace(minute=now.minute // 30 * 30, second=0, microsecond=0).isoformat()
         rates = _eng.planned_rates([start] + list(got["slots"])) if got["slots"] or got["rest"] else {}
         store = store_access.store()
@@ -2029,6 +2030,7 @@ def api_plan_half_hours():
             under_way = dict(out(start, r), slot=start)
         one = {"battery": [m for m, _soc in q["battery"]], "ev": q["ev"]}
         return jsonify(dict({k: v[0] if len(v) == 1 else None for k, v in one.items()}, date=q["day"], whole=got["whole"],
+                            next=q["t1"].isoformat(), standing=_eng._kraken_standing_resolver(q["t1"].isoformat()),
                             now=under_way, slots={bs: out(bs, r) for bs, r in got["slots"].items()}))
     except Exception as e:
         return _error_reply(e)
