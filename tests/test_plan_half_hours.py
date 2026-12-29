@@ -99,6 +99,15 @@ class Prices(unittest.TestCase):
     def test_a_rate_not_out_yet_is_none(self):
         self.assertEqual(self._go({"imp": None, "exp": 0.1}), {"car": None, "bat": None, "house": None, "exp": 0.1})
 
+    def test_nothing_planned_costs_nothing_whatever_the_price(self):
+        """29 Dec 2026, the user: "the running total is short by an hour". Agile's prices stopped at 23:00, and an export of
+        nothing had no cost, so neither the line nor the Total went on to midnight."""
+        r = {"car": 0, "bat": 1.0, "house": 0.5, "exp": 0.0}
+        self.assertEqual(self._go({"imp": 0.2, "exp": None}, r), {"car": 0, "bat": 0.2, "house": 0.1, "exp": 0})
+        self.assertIsNone(self._go({"imp": 0.2, "exp": None})["exp"])                       # some export: not known
+        nil = {"car": 0, "bat": 0, "house": 0.0002, "exp": 0}
+        self.assertEqual(self._go({"imp": None, "exp": None}, nil), {"car": 0, "bat": 0, "house": 0, "exp": 0})
+
     def test_the_engines_rates(self):
         import engine
         bs = _t(18).isoformat()

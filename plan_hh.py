@@ -14,6 +14,7 @@ from predbat_plan import _at, _live
 
 _STEP = timedelta(minutes=5)          # Predbat's own grid
 _HALF = timedelta(minutes=30)
+_NIL = 0.0005                         # kWh shown as 0.000
 DRAW_KWH = 0.1                        # a planned charge below it moves no rate, as engine._DISPATCH_OVERLAY_MIN_KWH
 
 
@@ -73,11 +74,13 @@ def boundary(completed, windows, tz_name):
 
 
 def priced(start, r, rates, bounds=None, tz_name=None):
-    """£ for each of the half-hour's kWh, or None on a side with no rate yet. `rates`: "imp" and "exp", the clock's own;
+    """£ for each of the half-hour's kWh, or None on a side with no rate yet and something planned: none is £0 at any
+    price, and Agile's prices stop at 23:00 in winter, an hour short of the day. `rates`: "imp" and "exp", the clock's own;
     on Intelligent "lo" and "hi", its two, and on the 6-hour cap "ev_lo" and "ev_hi". A planned charge puts its whole
     half-hour off-peak, as EMT prices one under way; past the cap it does not."""
     base, ex = rates.get("imp"), rates.get("exp")
-    out = {"car": None, "bat": None, "house": None, "exp": None if ex is None else r["exp"] * ex}
+    out = dict.fromkeys(("car", "bat", "house"), None if r["car"] + r["bat"] + r["house"] >= _NIL else 0.0)
+    out["exp"] = r["exp"] * ex if ex is not None else None if r["exp"] >= _NIL else 0.0
     if base is None:
         return out
     lo, car_rate, rest_rate = rates.get("lo"), base, base
