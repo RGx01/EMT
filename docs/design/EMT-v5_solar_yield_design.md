@@ -115,6 +115,11 @@ need a setting in EMT? users could have multiple integrations?"
 - **Never kept.** Read for a page when it asks, held five minutes for all of them. An earlier day shows what the
   integration still has for it, which may have been revised since. Comparing the forecast with the yield over months
   would need each day's kept as it stood; not built.
-- **Shown** as a dashed line on the HH Solar yield view (a box, on by default), its hover and table; and under the
-  first PV dial on the Overview: made today, still forecast today, tomorrow. The forecast is the whole home's, so it
-  is not split between inverters. No PV power sensor, no dial and so no card for it.
+- **Shown** as a dashed line on the HH Solar yield view (a box, on by default), its hover and table; and on the
+  Overview: made today, still forecast today, tomorrow. The forecast is the whole home's, so it is not split between
+  inverters. No PV power sensor, no dial and so no card for it.
+- **On the Solar card, with its day** (29 Dec 2026, the user, on seeing b2: "I was expecting the forecast on the pv card
+  not the battery card. also I was expecting a little solar yield chart on the card much like the HH yield chart"). It
+  had gone on the first card with a PV dial, which was the battery's. Now the first Solar card shown, with today's
+  half-hours as bars and the forecast dashed; the yield is drawn with no forecast too. A home whose only PV dial is on
+  a battery's card keeps the figures there, without the chart: that card has a chart of its own.

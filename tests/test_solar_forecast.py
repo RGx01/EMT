@@ -153,6 +153,20 @@ class Summary(unittest.TestCase):
         self.assertEqual(got, {"left_kwh": 0.0, "tomorrow_kwh": None})
 
 
+class DaySlots(unittest.TestCase):
+    def test_every_half_hour_with_its_local_time(self):
+        got = sf.day_slots({"2026-06-01T23:30:00": (0.25, 0.0)}, {"2026-06-02T11:00:00": 1.5},
+                           "2026-06-01T23:00:00", "2026-06-02T23:00:00", "Europe/London")
+        self.assertEqual(len(got), 48)
+        self.assertEqual(got[0], [0, "00:00", None, None])
+        self.assertEqual(got[1], [30, "00:30", 0.25, None])
+        self.assertEqual(got[24], [720, "12:00", None, 1.5])
+
+    def test_a_day_the_clocks_go_back_has_fifty(self):
+        got = sf.day_slots({}, {}, "2026-10-24T23:00:00", "2026-10-26T00:00:00", "Europe/London")
+        self.assertEqual((len(got), got[2][1], got[4][1], got[-1][1]), (50, "01:00", "01:00", "23:30"))
+
+
 class Routes(unittest.TestCase):
     def setUp(self):
         import web.server as server
@@ -185,7 +199,9 @@ class Routes(unittest.TestCase):
                                  json={"sources": v})[0]
         d = go([])
         self.assertEqual((d["automatic"], [s["used"] for s in d["sources"]]), (False, [False, False]))
-        self.assertEqual(self.call(self.server.api_solar_forecast, "/")[0], {"found": False})
+        d = self.call(self.server.api_solar_forecast, "/")[0]
+        self.assertEqual((d["found"], d["left_kwh"], d["tomorrow_kwh"]), (False, None, None))
+        self.assertEqual(len(d["today"]["slots"]) in (46, 48, 50), True)         # the day's yield needs no forecast
         d = go(None)
         self.assertEqual((d["automatic"], [s["used"] for s in d["sources"]]), (True, [True, False]))
         self.assertEqual([s["available"] for s in d["sources"]], [True, False])
@@ -231,11 +247,34 @@ class OnThePages(unittest.TestCase):
 
     def test_the_card_says_made_left_and_tomorrow(self):
         got = self.run_js(_fn(LIVE, "_pvFcHtml") + """
-          var d={found:true,made_kwh:4.21,left_kwh:3.1,tomorrow_kwh:12.4};
-          console.log(JSON.stringify([_pvFcHtml(d,false).replace(/<\\/?b>/g,''), _pvFcHtml({found:false},false),
-            _pvFcHtml({found:true,made_kwh:null,left_kwh:0,tomorrow_kwh:null},true).replace(/<\\/?b>/g,'')]));""")
+          var f=function(d){return _pvFcHtml(d).replace(/<\\/?b>/g,'');};
+          console.log(JSON.stringify([f({made_kwh:4.21,left_kwh:3.1,tomorrow_kwh:12.4,inverters:1}),
+            f({made_kwh:null,left_kwh:null,tomorrow_kwh:null,inverters:2}), f({made_kwh:2,left_kwh:null,tomorrow_kwh:null,inverters:1}),
+            f({made_kwh:null,left_kwh:0,tomorrow_kwh:null,inverters:2})]));""")
         self.assertEqual(got, ["Today: 4.2 kWh made · 3.1 kWh still forecast<br>Tomorrow: 12.4 kWh forecast", "",
-                               "All panels<br>Today: 0.0 kWh still forecast"])
+                               "Today: 2.0 kWh made", "All panels<br>Today: 0.0 kWh still forecast"])
+
+    def test_the_solar_card_has_them_before_the_batterys(self):
+        """29 Dec 2026, the user: "I was expecting the forecast on the pv card not the battery card"."""
+        got = self.run_js(_fn(LIVE, "_pvFcPick") + """
+          var b={key:'b',solar:false}, s={key:'s',solar:true}, t={key:'t',solar:true}, k=function(c,h){var p=_pvFcPick(c,h);return p&&p.key;};
+          console.log(JSON.stringify([k([b,s,t],[]), k([b,s,t],['s']), k([b,s],['s']), k([b],[]), k([b],['b'])]));""")
+        self.assertEqual(got, ["s", "t", "b", "b", None])
+
+    def test_the_small_chart_draws_the_yield_and_the_forecast(self):
+        js = "".join(_fn(LIVE, n) for n in ("_pvDayHas", "_pvDayAt", "_pvDayDraw"))
+        got = self.run_js("""
+          var window={}, PV_COL='#f5b301', document={}, getComputedStyle=function(){return {getPropertyValue:function(){return '#fff';}};};
+          var bars=[], pts=[], dash=false;
+          var g={}; ['setTransform','clearRect','fillText','stroke','beginPath'].forEach(function(n){g[n]=function(){};});
+          g.measureText=function(){return {width:40};}; g.setLineDash=function(a){dash=a.length>0;};
+          g.fillRect=function(x,y,w,h){bars.push(h);}; g.moveTo=function(x,y){if(dash)pts.push(['m',y]);}; g.lineTo=function(x,y){if(dash)pts.push(['l',y]);};
+          %s
+          var d={today:{now_min:60, slots:[[0,'00:00',null,null],[30,'00:30',1,2],[60,'01:00',0.5,1],[90,'01:30',null,null]]}};
+          _pvDayDraw({clientWidth:100,clientHeight:86,getContext:function(){return g;}}, d, null);
+          console.log(JSON.stringify([bars, pts, _pvDayHas(d), _pvDayHas({today:{slots:[[0,'00:00',null,null]]}}), _pvDayAt(d.today.slots,45)[1]]));
+        """ % js)
+        self.assertEqual(got, [[40, 20], [["m", 4], ["l", 44]], True, False, "00:30"])
 
     def test_settings_asks_and_lists_only_with_a_saved_inverter_in_use(self):
         """A home with no panels is not told of a forecast, and Home Assistant is not asked for one."""
