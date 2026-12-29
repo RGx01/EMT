@@ -165,8 +165,8 @@ body.ov-drag-active .ov-arranging .ov-row { animation: none; }
   display: flex;
   flex-direction: column;
   gap: 3px;
-  flex: 1 1 110px;
-  min-height: 110px;
+  flex: 1 1 124px;
+  min-height: 124px;
 }
 .td-head {
   display: flex;
@@ -237,6 +237,10 @@ body.ov-drag-active, body.ov-drag-active * { cursor: grabbing !important; }
 }
 .td-switch button.active { color: var(--text); border-color: var(--muted); }
 .ov-power-row > .power-card, .ov-power-row .soc-card { gap: 6px; }
+/* the title close over the gauges, and what that saves is the charts' (.td): the cards are no taller (29 Dec 2026, the
+   user). No closer: a narrow card's last gauge label is under the corner buttons, which end 37px down */
+.ov-power-row .card-title { margin-bottom: 0; }
+.ov-power-row .dev-gauge-label { line-height: 15px; }
 .ov-power-row .gauge-wrap, .ov-power-row .inv-gauge-wrap { max-width: 112px; height: 62px; margin-top: 0; }
 .ov-power-row .gauge-kw { font-size: 15px; }     /* the car's: "+7.44 kW" wrapped at 17px (22 Nov 2026) */
 .gauge-value, .inv-gauge-value { white-space: nowrap; }
