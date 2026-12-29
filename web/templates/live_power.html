@@ -1257,6 +1257,7 @@ function setMiniSource(enabled){
       {% if has_power_sensor %}
       <span><i class="agile-pw-key agile-pw-key-{{ ch }}"></i>{{ 'Export' if ch == 'export' else 'Import' }} power (kW, right)</span>
       {% endif %}
+      <span class="td-switch" id="agile-plan-{{ ch }}" style="display:none;"><button type="button" title="What Predbat plans: the dashed line" onclick="_tdSetPlan(_tdHidePlan)">Plan</button></span>
       <span id="agile-status-{{ ch }}" style="margin-left:auto;font-size:12px;color:var(--muted);"></span>
     </div>
     <div class="agile-compare" id="agile-compare-{{ ch }}" style="display:none;font-size:12px;color:var(--muted);margin-top:6px;"></div>
@@ -1882,15 +1883,15 @@ function _evCapRender(el, c){
 }
 function _tdSetPlan(show){
   _tdHidePlan = !show;
-  _tdRenderAll();
+  _tdRenderAll(); _agileRedraw();
   fetch(apiUrl('/api/settings'), {method: 'POST', headers: {'Content-Type': 'application/json'},
                                   body: JSON.stringify({overview_hide_plan: _tdHidePlan})}).catch(function(){});
 }
 function _tdPlanLoad(){
-  if (document.hidden || !document.querySelector('.td[data-td-kind]:not([data-td-kind="solar"])')) return;
+  if (document.hidden || !document.querySelector('.td[data-td-kind]:not([data-td-kind="solar"]), #agile-card-import')) return;
   fetch(apiUrl('/api/overview/plan'), {cache: 'no-store'})
     .then(function(r){ return r.ok ? r.json() : null; })
-    .then(function(d){ if (d && !d.error) { _tdPlan = d; _tdRenderAll(); } })
+    .then(function(d){ if (d && !d.error) { _tdPlan = d; _tdRenderAll(); _agileRedraw(); } })
     .catch(function(){});
 }
 function _tdSetView(mid, view){
@@ -2306,8 +2307,23 @@ function _agilePrices(ch){ return ((_agile || {})[ch] || {}).prices || []; }
 // The power under the prices (19 Nov 2026, the user: "show the power history (split by import power/export
 // power appropriately) on y2 axis"): the 48-hour history card's readings (`_phData`, net kW, import positive),
 // import's side on the import card and export's on the export card, averaged a bucket at a time, from t0 to
-// now. [[bucket start ms, kW]], a bucket with no reading left out. Pure.
-var AGILE_PW_BUCKET = 300000;            // 5 minutes: 288 points over the 24 h shown
+// now, which moves with the readings (29 Dec 2026, the user: it was the prices' own, up to 10 minutes behind). [[bucket start ms, kW]], a bucket with no reading left out. Pure.
+var AGILE_PW_BUCKET = 60000;             // a minute: about a pixel of the card
+var AGILE_PW_GAP = 900000;               // no reading for 15 minutes breaks the line
+function _agileNow(){ return _agileMs(_agile.now) + Math.max(0, Date.now() - (_agile.at || Date.now())); }
+// Predbat's plan on the same axis, by the half-hour, from now to the chart's end: [[start ms, end ms, kW]]. Pure.
+function _agilePlanSeries(p, ch, now, end){
+  var pts = ((((p || {}).plan || {}).power || {})[ch === 'export' ? 'exp' : 'imp']) || [];
+  return pts.map(function(q){ var a = _agileMs(q[0]); return [Math.max(a, now), Math.floor(a / 1800000) * 1800000 + 1800000, q[1]]; })
+    .filter(function(q){ return q[1] > now && q[1] <= end; });
+}
+// What the drawing and the hover share. The scale is the plan's too, shown or not: "Plan" moves nothing else.
+function _agileParts(ch){
+  var now = _agileNow(), sp = _agileSpan(_agilePrices(ch), now);
+  var pw = _agilePowerSeries(typeof _phData !== 'undefined' ? _phData : [], ch, sp[0], now, AGILE_PW_BUCKET);
+  var plan = _agilePlanSeries(_tdPlan, ch, now, sp[0] + sp[1]);
+  return {now: now, t0: sp[0], span: sp[1], pw: pw, plan: plan, padR: pw.length || plan.length ? AGILE_PAD_R : 0};
+}
 function _agilePowerSeries(rows, ch, t0, now, bucket){
   var acc = {};
   (rows || []).forEach(function(r){
@@ -2340,9 +2356,8 @@ function _agileDraw(ch){
   var dark = document.documentElement.getAttribute('data-theme') !== 'light';
   var txt = dark ? '#9399a8' : '#555566', grid = dark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.08)';
   var list = _agilePrices(ch), color = ch === 'export' ? _agileExportColor : _agileColor;
-  var now = _agileMs(_agile.now), sp = _agileSpan(_agilePrices(ch), now), t0 = sp[0], span = sp[1];
-  var pw = _agilePowerSeries(typeof _phData !== 'undefined' ? _phData : [], ch, t0, now, AGILE_PW_BUCKET);
-  var PAD_L = AGILE_PAD_L, PAD_R = pw.length ? AGILE_PAD_R : 0, PAD_T = 12, PAD_B = 24, CW = W - PAD_L - PAD_R, CH = H - PAD_T - PAD_B;
+  var q = _agileParts(ch), now = q.now, t0 = q.t0, span = q.span, pw = q.pw;
+  var PAD_L = AGILE_PAD_L, PAD_R = q.padR, PAD_T = 12, PAD_B = 24, CW = W - PAD_L - PAD_R, CH = H - PAD_T - PAD_B;
   var all = list.map(function(x){ return x[1]; });
   if (!all.length) { ctx.fillStyle = txt; ctx.font = '12px sans-serif'; ctx.textAlign = 'center';
                      ctx.fillText('No prices yet — EMT fetches them at its next poll', W / 2, H / 2); return; }
@@ -2369,8 +2384,8 @@ function _agileDraw(ch){
   });
   ctx.globalAlpha = 1;
   // the power on y2, its 0 at the foot of the plot: labels on the right, the line over the bars
-  if (pw.length) {
-    var ps = _agilePowerScale(pw);
+  if (PAD_R) {
+    var ps = _agilePowerScale(pw.concat(q.plan.map(function(p){ return [p[0], p[2]]; })));
     function y2(kw){ return PAD_T + (1 - kw / ps.max) * CH; }
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = txt;
     for (var kv = 0; kv <= ps.max + 1e-9; kv += ps.step) ctx.fillText((+kv.toFixed(1)) + ' kW', PAD_L + CW + 4, y2(kv));
@@ -2378,10 +2393,18 @@ function _agileDraw(ch){
     ctx.beginPath();
     pw.forEach(function(p, k){
       var px = x(p[0] + AGILE_PW_BUCKET / 2), py = y2(p[1]);
-      // a gap of more than three buckets (no readings) breaks the line
-      if (k && p[0] - pw[k - 1][0] > 3 * AGILE_PW_BUCKET) ctx.moveTo(px, py); else if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      if (k && p[0] - pw[k - 1][0] > AGILE_PW_GAP) ctx.moveTo(px, py); else if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py);
     });
-    ctx.stroke(); ctx.lineWidth = 1;
+    ctx.stroke();
+    if (!_tdHidePlan && q.plan.length) {                 // a step a half-hour, as the prices are
+      ctx.setLineDash([4, 3]); ctx.beginPath();
+      q.plan.forEach(function(p, k){
+        if (k) ctx.lineTo(x(p[0]), y2(p[2])); else ctx.moveTo(x(p[0]), y2(p[2]));
+        ctx.lineTo(x(p[1]), y2(p[2]));
+      });
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.lineWidth = 1;
   }
   // now
   ctx.strokeStyle = txt; ctx.setLineDash([3, 3]); ctx.beginPath();
@@ -2431,7 +2454,11 @@ function _agileWhen(ms, now){
 }
 function _agileSummary(ch){
   var list = _agilePrices(ch), rec = _agile[ch] || {};
-  var now = _agileMs(_agile.now), out = [], ex = ch === 'export';
+  var now = _agileNow(), out = [], ex = ch === 'export';
+  var pb = document.getElementById('agile-plan-' + ch);
+  pb.style.display = _agileParts(ch).plan.length ? '' : 'none';
+  pb.firstElementChild.classList.toggle('active', !_tdHidePlan);
+  pb.firstElementChild.setAttribute('aria-pressed', String(!_tdHidePlan));
   function pp(v) { return (v < 0 ? '−' : '') + Math.abs(v).toFixed(1) + 'p'; }   // a minus sign, not a hyphen
   var p = _agileAt(list, now);
   if (p != null) out.push('Now ' + pp(p));
@@ -2470,8 +2497,10 @@ function _agileApply(){
   if (gap) gap.style.display = _agileHidden['import'] && _agileHidden['export'] ? '' : 'none';
   if (typeof _ovLayoutNow === 'function') _ovLayoutNow();     // its row shown or hidden with it, at once
 }
-function _agileRender(){
-  _agileApply();
+function _agileRender(){ _agileApply(); _agileRedraw(); }
+// The cards as they are now: with each new set of readings (30 s), and each new plan
+function _agileRedraw(){
+  if (!_agile) return;
   _AGILE_CHS.forEach(function(ch){
     if (!_agileShown(_agile, _agileHidden)[ch]) return;
     _agileSummary(ch); _agileDraw(ch);
@@ -2497,7 +2526,7 @@ function loadAgilePrices(){
   if (_agileHidden['import'] && _agileHidden['export']) { _agileApply(); return; }
   fetch(apiUrl('/api/agile-prices'), {cache: 'no-store'}).then(function(r){ return r.json(); }).then(function(d){
     if (!d || d.error) return;
-    _agile = d; _agileRender();
+    _agile = d; _agile.at = Date.now(); _agileRender();
   }).catch(function(){});
 }
 _AGILE_CHS.forEach(function(ch){
@@ -2505,18 +2534,17 @@ _AGILE_CHS.forEach(function(ch){
   if (!cv) return;
   cv.addEventListener('mousemove', function(e){
     if (!_agile) return;
-    var r = cv.getBoundingClientRect(), now = _agileMs(_agile.now), sp = _agileSpan(_agilePrices(ch), now), t0 = sp[0];
-    var pw = _agilePowerSeries(typeof _phData !== 'undefined' ? _phData : [], ch, t0, now, AGILE_PW_BUCKET);
-    var padR = pw.length ? AGILE_PAD_R : 0;
-    var ms = t0 + (e.clientX - r.left - AGILE_PAD_L) / (r.width - AGILE_PAD_L - padR) * sp[1];
+    var r = cv.getBoundingClientRect(), q = _agileParts(ch), pw = q.pw;
+    var ms = q.t0 + (e.clientX - r.left - AGILE_PAD_L) / (r.width - AGILE_PAD_L - q.padR) * q.span;
     var p = _agileAt(_agilePrices(ch), ms);
     if (p == null) { tip.style.display = 'none'; return; }
     var s = Math.floor(ms / 1800000) * 1800000;
     // the half-hour's average power, where it has readings
     var inHH = pw.filter(function(q){ return q[0] >= s && q[0] < s + 1800000; });
     var kw = inHH.length ? inHH.reduce(function(t, q){ return t + q[1]; }, 0) / inHH.length : null;
+    var to = ms > q.now && !_tdHidePlan ? q.plan.filter(function(p){ return ms >= p[0] && ms < p[1]; })[0] : null;
     tip.innerHTML = _agileHHMM(s) + '–' + _agileHHMM(s + 1800000) + '<br>' + p.toFixed(2) + 'p' +
-      (kw != null ? '<br>' + (ch === 'export' ? 'Exporting ' : 'Importing ') + kw.toFixed(2) + ' kW avg' : '');
+      (to ? '<br>Planned ' + ch + ' ' + to[2].toFixed(2) + ' kW avg' : kw != null ? '<br>' + (ch === 'export' ? 'Exporting ' : 'Importing ') + kw.toFixed(2) + ' kW avg' : '');
     tip.style.display = 'block';
     tip.style.left = Math.min(e.clientX - r.left + 10, r.width - 120) + 'px'; tip.style.top = '8px';
   });
@@ -2535,7 +2563,7 @@ if (window.ResizeObserver) _AGILE_CHS.forEach(function(ch){
   }).observe(cv.parentElement);
 });
 document.addEventListener('DOMContentLoaded', loadAgilePrices);
-// the prices move at the poll's rate refresh; every 10 minutes keeps "now" moving
+// the prices move at the poll's rate refresh; "now" moves with the readings (_agileRedraw)
 setInterval(loadAgilePrices, 600000);
 // Auto-refresh so a revised IOG plan (or a newly-completed charge) shows without a
 // page reload — dispatches poll ~5-minutely, so a 60s card refresh is ample.
@@ -4474,10 +4502,8 @@ async function _phLoad() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     var d = await r.json();
     _phData = d.rows || [];
-    if (typeof _agile !== 'undefined' && _agile) _AGILE_CHS.forEach(function(ch){
-      if (_agileShown(_agile, _agileHidden)[ch]) _agileDraw(ch);           // the power on the Agile cards' y2
-    });
     {% endif %}
+    _agileRedraw();                      // the power on the Agile cards' y2, and their "now"
     // Also load mix data
     if (_phHasCI) {
       try {

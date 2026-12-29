@@ -22,6 +22,9 @@ internal name for everything before the first public release and never appears i
   day ends. Point at a chart for the planned figure at any time. **Plan** on any of the cards turns it off. It is for
   show only: no cost or bill uses it. There is nothing to set up. With more than one battery that has a charge sensor,
   or more than one car, it is not on their cards, as the plan is for all of them together.
+- **Power on the Agile cards, up to date.** The power line could stop up to 10 minutes before now. It now moves on every
+  half a minute, with the price now, and shows each minute rather than five-minute averages. With Predbat, its planned
+  import and export carry on past now as a dashed line, half-hour by half-hour, for as far as there are prices.
 - **Taller charts on the Overview's power cards.** The gap between a card's title and its gauges is closed up, and the
   small chart has the room. The cards are the same size.
 - **Solar yield keeps its latest half-hour after a restart.** When EMT started just before or on a half-hour, that

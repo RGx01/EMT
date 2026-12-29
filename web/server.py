@@ -1926,7 +1926,8 @@ def api_overview_plan():
     """What is planned for the rest of today, for the Overview's cards: `plan`, None with none — Predbat's import, export
     and battery (predbat_plan), and the `car`'s charging (car_plan), which is put on the import too where Predbat's has
     not got it. `battery`: the card its charge is for — the home's one battery with a charge sensor; Predbat's is for
-    all of them together, so with two it is on neither. `ev`: the car's card, likewise. Apart from /api/overview/days:
+    all of them together, so with two it is on neither. `power`: the import and export by the half-hour, for the Agile
+    cards, as far as Predbat plans. `ev`: the car's card, likewise. Apart from /api/overview/days:
     that one does not wait for Home Assistant."""
     import car_plan as _car
     import overview_days as _od
@@ -1955,10 +1956,14 @@ def api_overview_plan():
         plan = _pp.plan(got["plan"], now, t0, t1) or {}
         # An empty plan is a plan where something would have told EMT of a charge; elsewhere there is none to draw
         import engine as _eng
+        alone = bool(windows) and not _car.predbat_has_it(got["plan"], windows, now)       # the car, not in Predbat's
+        power = _pp.power(got["plan"], now, (lambda a, b: _car.between(windows, a, b)) if alone else None)
+        if power:
+            plan["power"] = power
         asked = _eng._kraken_client is not None and _eng.tariff_kind_at(now.isoformat()) == "intelligent"
         if windows or got["cars"] or asked:
             car = _car.points(windows, now, t0, t1)
-            if plan.get("imp") and not _car.predbat_has_it(got["plan"], windows, now):
+            if plan.get("imp") and alone:
                 plan["imp"] = _car.added(plan["imp"], car)
             plan["car"] = car
         return jsonify(dict({k: v[0] if len(v) == 1 else None for k, v in cards.items()}, plan=plan or None))

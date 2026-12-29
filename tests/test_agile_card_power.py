@@ -79,23 +79,54 @@ class ThePower(unittest.TestCase):
         self.assertEqual(self._run("_agilePowerScale([[0, 12.8]])"), {"max": 15, "step": 5})
 
 
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class ThePlan(unittest.TestCase):
+    """29 Dec 2026, the user: "show power at a greater frequency (same as the power cards)? possibly even the plan?" """
+
+    _run = ThePower._run
+
+    def _js(self, expr):
+        return self._run("(function(){ " + "\n".join(_fn(n) for n in ("_agileNow", "_agilePlanSeries")) + expr + " })()")
+
+    def test_now_moves_on_from_the_prices(self):
+        """The line stopped at the last price fetch, up to 10 minutes back, whatever readings had come since."""
+        got = self._js("var _agile = {now: '2026-11-19T12:00:00', at: Date.now() - 240000}; return _agileNow() - %s;" % NOW)
+        self.assertTrue(240000 <= got < 250000, got)
+
+    def test_the_plan_runs_from_now_to_the_charts_end(self):
+        p = {"plan": {"power": {"imp": [["2026-11-19T11:30:00", 9], ["2026-11-19T12:10:00", 1.5], ["2026-11-19T12:30:00", 2],
+                                        ["2026-11-19T13:00:00", 3]], "exp": []}}}
+        t = 1795089600000                                    # 19 Nov 2026 12:00Z
+        go = "return _agilePlanSeries(%s, '%s', %d, %d);"
+        self.assertEqual(self._js(go % (json.dumps(p), "import", t + 900000, t + 3600000)),
+                         [[t + 900000, t + 1800000, 1.5], [t + 1800000, t + 3600000, 2]])
+        self.assertEqual(self._js(go % (json.dumps(p), "export", t, t + 3600000)), [])
+        self.assertEqual(self._js(go % ("null", "import", t, t + 3600000)), [])
+
+    def test_the_scale_has_the_plan_shown_or_not(self):
+        d = _fn("_agileDraw")
+        self.assertIn("_agilePowerScale(pw.concat(q.plan.map(", d)
+        self.assertLess(d.index("_agilePowerScale("), d.index("_tdHidePlan"))
+
+
 class TheCard(unittest.TestCase):
 
     def test_drawn_on_the_right_from_the_history_cards_readings(self):
         d = _fn("_agileDraw")
-        self.assertIn("var pw = _agilePowerSeries(typeof _phData !== 'undefined' ? _phData : [], ch, t0, now, AGILE_PW_BUCKET);", d)
-        self.assertIn("PAD_R = pw.length ? AGILE_PAD_R : 0", d)            # no readings, no axis
+        parts = _fn("_agileParts")
+        self.assertIn("_agilePowerSeries(typeof _phData !== 'undefined' ? _phData : [], ch, sp[0], now, AGILE_PW_BUCKET)", parts)
+        self.assertIn("padR: pw.length || plan.length ? AGILE_PAD_R : 0", parts)       # no readings, no plan: no axis
         self.assertIn("ctx.fillText((+kv.toFixed(1)) + ' kW', PAD_L + CW + 4, y2(kv));", d)
 
     def test_the_hover_gives_the_half_hours_power_on_the_same_width(self):
         i = PAGE.index("cv.addEventListener('mousemove', function(e){\n    if (!_agile) return;")
         h = PAGE[i:PAGE.index("cv.addEventListener('mouseleave'", i)]
-        self.assertIn("(r.width - AGILE_PAD_L - padR)", h)
+        self.assertIn("(r.width - AGILE_PAD_L - q.padR)", h)
         self.assertIn("(ch === 'export' ? 'Exporting ' : 'Importing ') + kw.toFixed(2) + ' kW avg'", h)
 
     def test_redrawn_when_the_readings_land_and_named_in_the_legend(self):
         i = PAGE.index("async function _phLoad()")
-        self.assertIn("_agileDraw(ch);           // the power on the Agile cards' y2", PAGE[i:i + 800])
+        self.assertIn("_agileRedraw();", PAGE[i:i + 800])
         self.assertIn("{{ 'Export' if ch == 'export' else 'Import' }} power (kW, right)", PAGE)
 
 
