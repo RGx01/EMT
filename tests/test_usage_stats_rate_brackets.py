@@ -55,7 +55,7 @@ class TheToolbar(unittest.TestCase):
         self.assertIn("var devs = barMeters.filter(function(m) { return m.is_sub && have[m.id]; });", f)
 
     def test_the_state_is_kept(self):
-        save, load = _fn("barSaveState"), _fn("barLoadState")
+        save, load = _fn("barStateNow"), _fn("barLoadState")
         for k in ("show:     barShow,", "brSeries: barBrSeries,", "brPct:    barBrPct,"):
             self.assertIn(k, save)
         self.assertIn("if (['devices','brackets','flow','running','tariffs','compare'].indexOf(st.show) !== -1) barShow = st.show;", load)

@@ -177,7 +177,7 @@ class ThePage(unittest.TestCase):
         self.assertIn("return barFmtDate(a.from) + ' \\u2013 ' + barFmtDate(end) + ' \\u00b7 ' + len;", _fn("barTariffWhen"))
 
     def test_the_choice_is_kept(self):
-        self.assertIn("tariffs:  !!(document.getElementById('bar-tariff-cb') || {}).checked,", _fn("barSaveState"))
+        self.assertIn("tariffs:  !!(document.getElementById('bar-tariff-cb') || {}).checked,", _fn("barStateNow"))
         self.assertIn("if (tc) tc.checked = st.tariffs === true;", _fn("barLoadState"))
 
 

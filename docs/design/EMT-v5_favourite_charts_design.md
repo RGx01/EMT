@@ -1,0 +1,44 @@
+# Favourite charts
+
+*29 Dec 2026. Built.*
+
+The user: a favourite "allows user to return to the chart with all its settings to be quickly accessed from the charts
+menu (as a sub item)"; and later, "wouldn't it be simpler for it to work in the same way as bar colours work? i.e. store
+the favourites and their configuration in the db, potentially exportable/importable via JSON, potentially order-able in
+a UI".
+
+## 1. What it is
+
+- **Usage Stats alone.** Billing and Heatmaps have few settings, so they are fixed lines in the menu, with Usage Stats,
+  above the favourites.
+- **One list for everyone on this EMT**, in the store's meta (`favourite_charts`), so it is in the backups. A list each
+  was considered; the user: "I don't think it needs to be customisable by user on the same HA instance".
+- **One change at a time.** The page sends a save, a removal or an order, not the list: with one list and two browsers
+  open, a whole list sent back would undo the other's change.
+- **Its own file.** The eras and colours file replaces what is there; a favourites file adds to it.
+
+## 2. What a favourite holds
+
+- **The settings its view reads** (`barFavState`), and no others. Opening a favourite does not change what another view
+  was set to, and changing something the view does not show is not a change to it.
+- **Not the EV Split switch**, which is for every chart, nor the chart's height.
+- **Not the date on screen.** It has `when`: today, yesterday, tomorrow, this billing period or month, or always the one
+  shown. Moving to another day is not a change.
+- **All years** means those there are when it is opened, so a new year joins. The latest year alone follows on too.
+- **Tomorrow** is there only with a plan. The page asks for the plan first, and says so if it opens on today instead.
+
+## 3. The star
+
+- **☆** adds: a name made from the settings, to edit, and what it opens on. **★** edits or removes, in the same box: one
+  click does not remove what others use.
+- **Update** and **Save as new** once a favourite's settings differ from what is kept. The user's first idea was + and −;
+  a + to save a change reads as adding another.
+- Going to another view leaves the favourite.
+- **Something it names has gone** (a device, a tariff, an era): it opens as near as it can and says what is missing.
+  Nothing is removed for it.
+
+## 4. The menu
+
+Open on Charts, folded elsewhere with an arrow to open it. Each line is a link, `/charts?fav=<id>`, that works from
+anywhere, such as a Home Assistant dashboard. With Charts already open it changes in place. The address loses its `fav`
+once used, so a reload keeps what has been changed since.

@@ -113,7 +113,7 @@ class TheToolbar(unittest.TestCase):
             self.assertIn(">%s</button>" % label, seg)
 
     def test_the_period_left_is_remembered(self):
-        self.assertIn("lastPeriod: barLastPeriod,", _fn("barSaveState"))
+        self.assertIn("lastPeriod: barLastPeriod,", _fn("barStateNow"))
         load = _fn("barLoadState")
         self.assertIn("if (['daily','monthly','yearly','hh'].indexOf(st.lastPeriod) !== -1) barLastPeriod = st.lastPeriod;", load)
         self.assertIn("if (barPeriod !== 'span') barLastPeriod = barPeriod;", load)

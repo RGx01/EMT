@@ -250,7 +250,7 @@ class TheSavedState(unittest.TestCase):
     def test_it_is_saved_and_an_old_net_view_turns_it_on(self):
         # the box as ticked, not barShowNet(): that is off in Rate brackets and Solar yield, and saved from
         # there it turned the line off for the Devices view (the solar yield design, 29 Nov 2026)
-        self.assertIn("net:      !!(document.getElementById('bar-net-cb') || {}).checked,", _fn("barSaveState"))
+        self.assertIn("net:      !!(document.getElementById('bar-net-cb') || {}).checked,", _fn("barStateNow"))
         self.assertIn("nc.checked = st.net === true || (st.net === undefined && st.view === 'net');",
                       _fn("barLoadState"))
 
