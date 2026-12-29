@@ -2244,13 +2244,13 @@ function barFavOpen(id) {
   if (_activeChart === 'bar') barInit();
   else showChart('bar', document.querySelector('.chart-tab[data-chart="bar"]'));
 }
-// Tomorrow is there only with a plan for it (barHHMax), which the page has to ask for first
+// Tomorrow is there only with a plan or a forecast for it (barHHMax), which the page has to ask for first
 function barFavTomorrowTry() {
   if (!barFavTomorrow) return;
   if (barHHMax() === barTomorrowStr()) { barFavTomorrow = false; barHHDate = barTomorrowStr(); barSaveState(); }
-  else if (barPlan.date === barTodayStr() || !barPlanView()) {
+  else if (barSolar() ? barSolarFcNext.date === barTodayStr() : barPlan.date === barTodayStr() || !barPlanView()) {
     barFavTomorrow = false;
-    barFavSay('Nothing is planned for tomorrow yet, so this favourite opened on today.');
+    barFavSay((barSolar() ? 'There is no forecast for tomorrow' : 'Nothing is planned for tomorrow') + ' yet, so this favourite opened on today.');
   }
 }
 function barFavSay(text) { EMT.notify({id: 'fav-missing', level: 'info', html: _eraEsc(text), dismissible: true}); }
@@ -2391,6 +2391,7 @@ function favWhenChoices(s) {
   var k = barFavDated(s), cal = s.calendar;
   if (k === 'hh') {
     var c = [['today', 'Today'], ['yesterday', 'Yesterday']];
+    if (s.show === 'solar') c.push(['tomorrow', 'Tomorrow, once it has a forecast']);
     if (s.show === 'devices' && s.metric !== 'co2') c.push(['tomorrow', 'Tomorrow, once it has a plan']);
     return s.hhDate ? c.concat([['fixed', 'Always ' + barFmtDate(s.hhDate)]]) : c;
   }
@@ -4444,6 +4445,8 @@ function barSolarDatasets(aggList) {
 // The day's half-hours from Home Assistant, where it has a forecast for them: read when the Solar yield HH view is
 // shown, again after five minutes, and never kept by EMT. A failed read leaves the chart as it is.
 var barSolarFc = {date: null, slots: {}, names: [], at: 0, busy: null};
+// Whether tomorrow has any, told with every day's answer: {date: the day it was told, kwh}
+var barSolarFcNext = {date: null, kwh: 0};
 function barSolarFcWanted() { var cb = document.getElementById('bar-solar-fc'); return !cb || cb.checked; }
 function barSolarFcHeld() {
   return barPeriod === 'hh' && barSolarFc.date === barHHDate && Object.keys(barSolarFc.slots).length > 0;
@@ -4466,9 +4469,11 @@ function barSolarFcLoad() {
       if (barSolarFc.busy !== day) return;               // another day was asked for since
       var was = barSolarFc, same = was.date === day;
       var slots = d.error ? (same ? was.slots : {}) : (d.slots || {});
+      var had = barHHMax();
+      if (!d.error) barSolarFcNext = {date: barTodayStr(), kwh: d.tomorrow_kwh || 0};
       barSolarFc = {date: day, slots: slots, names: d.names || (same ? was.names : []), at: Date.now(), busy: null};
       if (barSolar() && barPeriod === 'hh' && barHHDate === day &&
-          JSON.stringify(slots) !== JSON.stringify(same ? was.slots : {})) barRender();
+          (barFavTomorrow || had !== barHHMax() || JSON.stringify(slots) !== JSON.stringify(same ? was.slots : {}))) barRender();
     });
 }
 
@@ -4490,9 +4495,13 @@ function barPlanHas(next) {
 }
 function barPlanNext() { return !!barPlan.date && barHHDate > barPlan.date; }        // tomorrow is on screen
 function barPlanHeld() { return barPlanView() && barPlanHas(barHHDate !== barTodayStr()); }
-// The last day the HH view goes to: tomorrow while there is a plan for it and Plan is on, else today
+// The last day the HH view goes to: tomorrow while there is a plan for it and Plan is on, or on Solar yield a forecast and
+// Forecast is on (29 Dec 2026, the user: "with solar yield there is no tomorrow chart when theres a forecast"); else today
 function barHHMax() {
-  return barPeriod === 'hh' && barShow === 'devices' && barMetric !== 'co2' && barPlanWanted() && barPlanHas(true) ? barTomorrowStr() : barTodayStr();
+  if (barPeriod !== 'hh') return barTodayStr();
+  var next = barSolar() ? barSolarFcWanted() && barSolarFcNext.date === barTodayStr() && barSolarFcNext.kwh > 0
+    : barShow === 'devices' && barMetric !== 'co2' && barPlanWanted() && barPlanHas(true);
+  return next ? barTomorrowStr() : barTodayStr();
 }
 function barPlanOn() { return barPlanHeld() && barPlanWanted(); }
 function barPlanLoad() {
@@ -5028,7 +5037,7 @@ function barRender() {
   if (barPeriod === 'hh') {
     if (_calSeg) _calSeg.style.display = 'none';
     barFavTomorrowTry();
-    if (barHHDate > barHHMax()) { barHHDate = barTodayStr(); barSaveState(); }     // tomorrow is the plan's alone
+    if (barHHDate > barHHMax()) { barHHDate = barTodayStr(); barSaveState(); }     // tomorrow is the plan's or the forecast's alone
     if (barHHDataDate !== barHHDate) { barLoadHH(); return; }
     if (barSolar()) barSolarFcLoad();
     if (barPlanView()) barPlanLoad();
@@ -8111,10 +8120,10 @@ function barBuildSubBar() {
 
     bar.appendChild(prev); bar.appendChild(lbl); bar.appendChild(next); bar.appendChild(calWrap);
     bar.appendChild(todayBtn);
-    if (barHHMax() > today) {                                   // there while Plan is on and has tomorrow
+    if (barHHMax() > today) {                                   // there while Plan, or Forecast, is on and has tomorrow
       var tomBtn = document.createElement('button');
       tomBtn.className = 'bar-nav-btn'; tomBtn.id = 'bar-hh-tomorrow'; tomBtn.textContent = 'Tomorrow';
-      tomBtn.title = 'What is planned for tomorrow';
+      tomBtn.title = barSolar() ? 'What is forecast for tomorrow' : 'What is planned for tomorrow';
       tomBtn.disabled = (barHHDate > today);
       tomBtn.onclick = function() { barHHSelect(barTomorrowStr()); };
       bar.appendChild(tomBtn);

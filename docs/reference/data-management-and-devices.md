@@ -330,7 +330,7 @@ are never in it: they live in their own files, which it does not read. A size es
 - **The forecast** (the solar yield design §6, 28 Dec 2026): `solar_forecast.read` asks Home Assistant when a page
   does (`/api/solar/forecast`; kept five minutes, never stored): `energy/solar_forecast` for those chosen on the
   Energy dashboard, else Solcast's own sensors. `solar_forecast.chosen` adds up one integration's, or those ticked in
-  Settings (`/api/solar/forecast/sources`; `store_meta` `solar_forecast_sources`). Shown on the HH Solar yield view
+  Settings (`/api/solar/forecast/sources`; `store_meta` `solar_forecast_sources`). Shown on the HH Solar yield view, tomorrow included,
   and on the Overview's first Solar card with today's half-hours of yield (else, without them, under the battery
   card's PV dial); nothing that prices, settles or splits reads it.
 - **When:** `engine.solar_yield_task`, once per process — after startup's writes settle

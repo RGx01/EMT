@@ -179,7 +179,7 @@ class ThePage(unittest.TestCase):
     def _run(self, expr, plan=None, metric="kwh", block=30):
         js = ("var barHHDate='2026-06-01';var barMetric='%s',barBlockMinutes=%d,barPeriod='hh',barPlan={date:'2026-06-01',d:%s};" % (metric, block, json.dumps(plan or self.PLAN)) +
               "var barMeters=[{id:'electricity_main',is_sub:false},{id:'b',is_sub:true}];"
-              "function barStandingVal(){return 0;} function barIncStanding(){return false;} function barCreditVal(){return 0;}" +
+              "function barStandingVal(){return 0;} function barIncStanding(){return false;} function barCreditVal(){return 0;} function barSolar(){return false;}" +
               "\n".join(_fn(n) for n in ("barNetRaw", "barNetVal", "barNetSeries", "barPlanRow", "barPlanOf", "barPlanShare", "barPlanRun", "barPlanRunOn",
                                          "barPlanNext", "barPlanHas", "barHHMax", "barLoadState")) +
               "var at=Date.parse('2026-06-01T22:10:00Z');"
@@ -248,7 +248,7 @@ class ThePage(unittest.TestCase):
         self.assertEqual(self._run(today, self.NEXT), [False, True])
         self.assertEqual(self._run(today, dict(self.PLAN, next="2026-06-02T00:00:00")), [True, False])
         self.assertEqual(self._run(today.replace("2026-06-01", "2026-06-02"), self.NEXT), [False, False])    # a day old
-        self.assertIn("barPlanWanted() && barPlanHas(true) ? barTomorrowStr() : barTodayStr()", _fn("barHHMax"))
+        self.assertIn("barPlanWanted() && barPlanHas(true);", _fn("barHHMax"))
 
     def test_a_refresh_leaves_tomorrow_on_screen(self):
         """29 Dec 2026, the user on 2026.12.17-b14: "when the tomorrow HH chart updates it flips back to today". Each refresh

@@ -229,6 +229,29 @@ class OnThePages(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         return json.loads(r.stdout)
 
+    def test_tomorrow_is_there_with_a_forecast_for_it(self):
+        """29 Dec 2026, the user on 2026.12.17-b16: "with solar yield there is no tomorrow chart when theres a forecast"."""
+        js = "".join(_fn(CHARTS, n) for n in ("barHHMax", "barSolarFcLoad", "barTomorrowStr", "barAddDay"))
+        got = self.run_js("""
+          var barPeriod='hh', barShow='solar', barHHDate='2026-06-01', on=true, drawn=0, barFavTomorrow=false, asked=[], answer;
+          var barSolarFc={date:null,slots:{},names:[],at:0,busy:null}, barSolarFcNext={date:null,kwh:0};
+          function barTodayStr(){return '2026-06-01';} function barSolar(){return true;} function barSolarFcWanted(){return on;}
+          function barRender(){drawn++;} function apiUrl(u){return u;}
+          function fetch(u){asked.push(u); return Promise.resolve({json:function(){return answer;}});}
+          %s
+          async function ask(a){answer=a; barSolarFc.at=0; barSolarFc.busy=null; barSolarFcLoad(); await new Promise(function(r){setTimeout(r,5);}); return [barHHMax(),drawn];}
+          (async function(){
+            var out=[barHHMax()];
+            out.push(await ask({slots:{},tomorrow_kwh:4.2}));             // today's line has nothing new: drawn for the button
+            out.push(await ask({slots:{},tomorrow_kwh:4.2}));
+            out.push(await ask({error:'x'}));                            // a failed read forgets nothing
+            on=false; out.push(barHHMax()); on=true;
+            out.push(await ask({slots:{},tomorrow_kwh:null}));
+            console.log(JSON.stringify(out));
+          })();
+        """ % js)
+        self.assertEqual(got, ["2026-06-01", ["2026-06-02", 1], ["2026-06-02", 1], ["2026-06-02", 1], "2026-06-01", ["2026-06-01", 2]])
+
     def test_the_line_has_the_slots_own_figures_and_gaps(self):
         js = "".join(_fn(CHARTS, n) for n in ("barSolarFcWanted", "barSolarFcHeld", "barSolarFcOn", "barSolarFcOf",
                                               "barSolarDatasets", "barLineStyle"))

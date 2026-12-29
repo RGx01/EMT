@@ -115,6 +115,8 @@ need a setting in EMT? users could have multiple integrations?"
 - **Never kept.** Read for a page when it asks, held five minutes for all of them. An earlier day shows what the
   integration still has for it, which may have been revised since. Comparing the forecast with the yield over months
   would need each day's kept as it stood; not built.
+- **Tomorrow** (29 Dec 2026, the user: "with solar yield there is no tomorrow chart when theres a forecast"): the HH
+  view goes to tomorrow while there is a forecast for it and the Forecast box is on, as Devices does for the plan.
 - **Shown** as a dashed line on the HH Solar yield view (a box, on by default), its hover and table; and on the
   Overview: made today, still forecast today, tomorrow. The forecast is the whole home's, so it is not split between
   inverters. No PV power sensor, no dial and so no card for it.
