@@ -1509,6 +1509,7 @@ def _effective_power_sensor(main_meta):
 @app.route("/api/power")
 def api_power():
     """Returns live power (kW) from configured power sensor or derived from reads."""
+    import predbat_plan as _predbat_plan
     try:
         from energy_engine_io import load_json as _lj
         from datetime import datetime
@@ -1773,6 +1774,7 @@ def api_power():
             "rate":             current_rate,
             "soc_sensors":      _build_soc_response(soc_sensors, _ha_client),
             "generation_mix":   current_mix,
+            "plan_stamp":       _predbat_plan.stamp(_ha_client),     # new when Predbat publishes
         })
     except Exception as e:
         return _error_reply(e)
@@ -1921,27 +1923,42 @@ def api_overview_days():
 
 @app.route("/api/overview/plan", methods=["GET"])
 def api_overview_plan():
-    """Predbat's plan for the rest of today (predbat_plan), for the Live Power card and the battery's: `plan`, None with
-    none. `battery`: the card its charge is for — the home's one battery with a charge sensor; Predbat's is for all of
-    them together, so with two it is on neither. Apart from /api/overview/days: that one does not wait for Home
-    Assistant."""
+    """What is planned for the rest of today, for the Overview's cards: `plan`, None with none — Predbat's import, export
+    and battery (predbat_plan), and the `car`'s charging (car_plan), which is put on the import too where Predbat's has
+    not got it. `battery`: the card its charge is for — the home's one battery with a charge sensor; Predbat's is for
+    all of them together, so with two it is on neither. `ev`: the car's card, likewise. Apart from /api/overview/days:
+    that one does not wait for Home Assistant."""
+    import car_plan as _car
     import overview_days as _od
     import predbat_plan as _pp
-    from datetime import datetime as _dt, timezone as _tz
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
     from zoneinfo import ZoneInfo as _ZI
     try:
-        attrs = _run_on_engine_loop(_pp.read(_ha_client), timeout=20.0) if _ha_client is not None else {}
+        got = (_run_on_engine_loop(_pp.read(_ha_client), timeout=20.0) if _ha_client is not None
+               else {"plan": {}, "cars": []})
         now = _dt.now(_tz.utc)
         local = now.astimezone(_ZI(_config_timezone()))
+        now = now.replace(tzinfo=None)
         _, t0, t1 = (d.astimezone(_tz.utc).replace(tzinfo=None) for d in _od.day_bounds(local))
-        day, batteries = local.date().isoformat(), []
+        day, cards = local.date().isoformat(), {"battery": [], "ev": []}
         for mid, d in (load_config().get("meters") or {}).items():
             m = (d or {}).get("meta") or {}
-            if (m.get("sub_meter") and m.get("soc_sensor") and _is_meter_type(m, mid, "battery")
-                    and not (m.get("retired_at") and m["retired_at"] <= day)):
-                batteries.append(mid)
-        return jsonify({"plan": _pp.plan(attrs, now.replace(tzinfo=None), t0, t1),
-                        "battery": batteries[0] if len(batteries) == 1 else None})
+            if not m.get("sub_meter") or (m.get("retired_at") and m["retired_at"] <= day):
+                continue
+            if _is_meter_type(m, mid, "ev"):
+                cards["ev"].append(mid)
+            elif m.get("soc_sensor") and _is_meter_type(m, mid, "battery"):
+                cards["battery"].append(mid)
+        hist = store_access.store().get_dispatch_history((now - _td(days=1)).isoformat(), (now + _td(days=2)).isoformat())
+        windows = (_car.from_sessions(_build_upcoming_dispatches(hist, {}, {}, now.isoformat()))
+                   or _car.from_bottlecapdave(got["cars"]))
+        plan = _pp.plan(got["plan"], now, t0, t1) or {}
+        car = _car.points(windows, now, t0, t1)
+        if car:
+            if plan.get("imp") and not _car.predbat_has_it(got["plan"], windows, now):
+                plan["imp"] = _car.added(plan["imp"], car)
+            plan["car"] = car
+        return jsonify(dict({k: v[0] if len(v) == 1 else None for k, v in cards.items()}, plan=plan or None))
     except Exception as e:
         return _error_reply(e)
 

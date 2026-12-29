@@ -1603,15 +1603,17 @@ function _tdSeries(d, kind, meterId, view){
                           today: dev.temp.today || [], yesterday: dev.temp.yesterday || []};
   return ser;
 }
-// ── Predbat's plan, right of the now line (docs/design/EMT-v5_predbat_plan_design.md, 29 Dec 2026, the user) ──
-// The charge on the battery's card, import and export on Live Power, dashed to midnight. The figures stay what was
+// ── What is planned, right of the now line (docs/design/EMT-v5_predbat_plan_design.md, 29 Dec 2026, the user) ──
+// Predbat's plan on the battery's card and Live Power, the car's charging on its own, dashed to midnight. The figures stay what was
 // measured; what the plan adds is beside them. The scale allows for the plan shown or not, so "Plan" moves nothing.
-var _tdPlan = null, _tdHidePlan = {{ (overview_hide_plan|default(false))|tojson }};
+var _tdPlan = null, _tdPlanStamp = null, _tdHidePlan = {{ (overview_hide_plan|default(false))|tojson }};
 // The plan's points for a card's line, or null. Pure.
 function _tdPlanPts(p, kind, meterId, name){
-  var ofMeter = name === 'imp' || name === 'exp';
-  if (!p || !p.plan || (kind === 'main' ? !ofMeter : ofMeter || p.battery !== meterId)) return null;
-  var pts = p.plan[name];
+  if (!p || !p.plan) return null;
+  var key = kind === 'main' ? {imp: 'imp', exp: 'exp'}[name]
+    : meterId === p.battery ? {soc: 'soc', 'in': 'in', out: 'out'}[name]
+    : meterId === p.ev ? {'in': 'car'}[name] : null;
+  var pts = key && p.plan[key];
   return pts && pts.length > 1 ? pts : null;
 }
 // A card's series with the plan: carried on from the line's own value now, by what the plan adds (energy) or, for the
@@ -1783,7 +1785,7 @@ function _tdRender(el){
   var ser = _tdSeries(_tdData, kind, mid, view);
   if (!ser) { el.style.display = 'none'; return; }
   // a battery with no power sensor counts only what the grid put in; the plan's is everything
-  var gridOnly = kind !== 'main' && view === 'energy' && _tdData.devices[mid].source !== 'power';
+  var gridOnly = !!_tdPlan && mid === _tdPlan.battery && view === 'energy' && _tdData.devices[mid].source !== 'power';
   var bare = ser;
   ser = _tdWithPlan(ser, gridOnly ? null : _tdPlan, kind, mid, _tdData.now_min);
   var hasPlan = ser !== bare;
@@ -1791,7 +1793,7 @@ function _tdRender(el){
   el.style.display = '';
   if (!el.querySelector('canvas')) {
     el.innerHTML = '<div class="td-head"><span class="td-legend"></span>' +
-      '<span class="td-switch"><button type="button" data-plan title="Predbat\'s plan for the rest of today">Plan</button>' +
+      '<span class="td-switch"><button type="button" data-plan title="What is planned for the rest of today">Plan</button>' +
       (hasSoc ? '<button type="button" data-v="soc">SoC</button><button type="button" data-v="energy">kWh</button>' : '') +
       '</span>' +
       '</div><div class="td-plot"><canvas></canvas><div class="td-tip"></div></div>';
@@ -1823,7 +1825,7 @@ function _tdRender(el){
     sp.querySelector('b').textContent = _tdFmt(t, ser.unit, TD_NEG[l.name]);
     if (l.plan && !ser.hidePlan && ser.unit !== '%') {
       sp.querySelector('em').textContent = ' → ≈' + _tdFmt(l.plan[l.plan.length - 1][1], ser.unit, TD_NEG[l.name]);
-      sp.title += '. After the arrow: by midnight, on Predbat\'s plan';
+      sp.title += '. After the arrow: by midnight, as planned';
     }
     sp.querySelector('span').textContent = _tdFmt(y, ser.unit, TD_NEG[l.name]);
     legend.appendChild(sp);
@@ -2652,6 +2654,9 @@ function updatePower() {
 
       // Battery SoC cards
       updateSocCards(d.soc_sensors || {});
+      // Predbat has published: its plan now, not at the next minute (29 Dec 2026, the user)
+      if (_tdPlanStamp !== null && d.plan_stamp !== _tdPlanStamp) _tdPlanLoad();
+      _tdPlanStamp = d.plan_stamp;
       _expandSync();
       // Generation mix donut
       if (d.generation_mix && d.generation_mix.length) {

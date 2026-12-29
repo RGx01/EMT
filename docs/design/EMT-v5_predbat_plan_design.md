@@ -17,7 +17,8 @@ attribute of {ISO time with offset: value} on a 5-minute grid, from the plan's o
 A value equal to those either side is left out, so a level stretch has its two ends alone and is drawn straight between
 them. Predbat's licence is for personal use: nothing here is taken from its code.
 
-Not known: whether a car's planned charging is in the import. No car was planned when it was read.
+A car's planned charging was not in the user's Predbat's import (29 Dec 2026), though Predbat can be set up to plan for a
+car: §4.
 
 ## 2. Settled
 
@@ -34,7 +35,10 @@ Not known: whether a car's planned charging is in the import. No car was planned
   but the direction of its sign is not documented. The battery's losses make it a few per cent low. Not drawn on a
   battery with no power sensor, whose line is its grid charging alone.
 - **One battery.** Predbat's charge is for all the batteries together, so with two or more it is on none of them.
-- **Nothing to set up.** Found by its usual entity names, looked for every half-hour; **Plan** on a card hides it on both
+- **As new as Predbat's own** (the user, on b8: "the plan needs to update at the same pace as predbat"). Home Assistant
+  pushes each change; the live power's 5-second look carries a stamp, and a new one fetches the plan. With the Octopus
+  Mini as the source that look is every minute.
+- **Nothing to set up.** Found by its usual entity names; **Plan** on a card hides it on both
   (`overview_hide_plan`). A Predbat given another prefix is not found.
 - **A stopped Predbat** leaves its last plan in Home Assistant: one over 30 minutes old is not drawn.
 
@@ -42,3 +46,19 @@ Not known: whether a car's planned charging is in the import. No car was planned
 
 Hatched or outlined bars for the half-hours to come. To decide: import and export alone, or cost as well; whose prices;
 and what the day's totals, table and PDF show. Not built.
+
+## 4. The car (29 Dec 2026)
+
+The user, on b8: "the EVSE card needs a plan if bottlecapdave is installed. I noticed the main meter does not include the
+car charge plan".
+
+- **EMT's own record of Octopus's plan first** (`_build_upcoming_dispatches`, asked for every 5 minutes): it has each
+  half-hour's kWh, and needs no other integration. BottlecapDave's dispatching sensor is for a home where EMT has none.
+  Its documentation gives a planned charge's times and no energy, so without one it is the charger's power for all of
+  them, which can be more than the car takes.
+- **On the import as well**, unless Predbat has it: the car is in Predbat's plan where, over the car's windows, its house
+  load rises by 80% of the car's energy, or its import less what the battery takes does. Judged by the figures, as
+  Predbat's settings for a car are many. A home using most of a car's power at the time could be taken for one with the
+  car in it, and the car is then left out.
+- **No Predbat, no plan on the import**: the car alone would read as the whole home's.
+- **One car.** Octopus's plan does not say whose it is, so with two it is on the import alone.
