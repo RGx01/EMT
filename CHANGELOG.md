@@ -5,6 +5,12 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2026.12.17] — 2026-12-30
+
+- **A v4 backup that began on version 2.0 can be restored.** Some were refused with "This backup holds data this version
+  of EMT does not know how to import (column meters.supplier)". The column is an empty one an early v4 update left
+  behind, and EMT now ignores it. If your backup was refused for this, restore it again.
+
 ## [2026.12.16] — 2026-12-28
 
 - **Usage Stats' HH view keeps up with each new half-hour.** Left open on today's half-hours, the chart could move

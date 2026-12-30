@@ -81,6 +81,9 @@ DROP_COLUMNS = {
         # where a block had none (5c)
         "imp_kwh_ev", "imp_cost_ev", "imp_rate_ev", "imp_ev_band", "imp_home_band",
     }),
+    # never v5's, and never written by v4 (#436): v4's rebuild of a 2.0 database's `meters`, from 2.1.6 to an early
+    # 2.7.0, made the column by mistake. The supplier is `config_periods.supplier`, which is carried.
+    "meters": frozenset({"supplier"}),
 }
 
 # Spec §5.5: in-flight state the new app forms for itself, and `reads`, which nothing
