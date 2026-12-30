@@ -386,5 +386,11 @@ def host_info(data_dir: str, supervisor: dict = None) -> dict:
 
 
 def last_errors(log_text: str, n: int = 40) -> list:
-    """The log's last `n` ERROR or WARNING lines, for the summary."""
-    return [l for l in (log_text or "").splitlines() if re.search(r"\b(ERROR|WARNING|CRITICAL)\b", l)][-n:]
+    """The log's last `n` ERROR or WARNING lines, for the summary. The web server's "Task queue depth"
+    warnings are counted in a first line instead: a page left open filled 39 of the 40 with them
+    (30 Dec 2026). They stay in the log."""
+    found = [l for l in (log_text or "").splitlines() if re.search(r"\b(ERROR|WARNING|CRITICAL)\b", l)]
+    kept = [l for l in found if not re.search(r"\bwaitress\.queue\s+Task queue depth\b", l)]
+    queued = len(found) - len(kept)
+    note = ["(%d web server queue warning%s left out: see the log)" % (queued, "" if queued == 1 else "s")]
+    return (note if queued else []) + kept[-n:]

@@ -38,6 +38,9 @@ internal name for everything before the first public release and never appears i
   it. **Favourite charts** in the ⚙︎ menu has the order, and a file to share them. They are in EMT's backups.
 - **A wider menu.** Drag the menu's right edge to change its width, so that long favourite names fit; double-click the edge
   to go back. Each browser keeps its own width. A long list now scrolls, and the menu on a phone is a little wider.
+- **The Overview spreads out its refreshes.** Its cards all asked for their figures at the same moment each minute, which
+  filled the log with "Task queue depth" warnings. Each is still refreshed as often, a few seconds apart. A support
+  file's list of recent errors now counts those warnings instead of listing them, so that they cannot hide an error.
 - **Power on the Agile cards, up to date.** The power line could stop up to 10 minutes before now. It now moves on every
   half a minute, with the price now, and shows each minute rather than five-minute averages. With Predbat, its planned
   import and export carry on past now as a dashed line, half-hour by half-hour, for as far as there are prices.
