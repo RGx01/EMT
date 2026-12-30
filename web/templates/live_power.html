@@ -1911,9 +1911,9 @@ function _tdLoad(){
     .catch(function(){});
 }
 setTimeout(_tdLoad, 400);
-setInterval(_tdLoad, 60000);
+EMT.every(_tdLoad, 60000, 17000);
 setTimeout(_tdPlanLoad, 600);
-setInterval(_tdPlanLoad, 60000);
+EMT.every(_tdPlanLoad, 60000, 22000);
 document.addEventListener('visibilitychange', function(){ if (!document.hidden) { _tdLoad(); _tdPlanLoad(); } });
 var _tdResizeDue = false;
 window.addEventListener('resize', function(){
@@ -2564,10 +2564,10 @@ if (window.ResizeObserver) _AGILE_CHS.forEach(function(ch){
 });
 document.addEventListener('DOMContentLoaded', loadAgilePrices);
 // the prices move at the poll's rate refresh; "now" moves with the readings (_agileRedraw)
-setInterval(loadAgilePrices, 600000);
+EMT.every(loadAgilePrices, 600000, 34000);
 // Auto-refresh so a revised IOG plan (or a newly-completed charge) shows without a
 // page reload — dispatches poll ~5-minutely, so a 60s card refresh is ample.
-setInterval(loadChargeSessions, 60000);
+EMT.every(loadChargeSessions, 60000, 27000);
 </script>
 <script>
 // ── Server-provided gauge config ──
@@ -3002,7 +3002,7 @@ function _pvFcLoad() {
     .then(function(d) { if (!d.error) { _pvFc = d; _pvFcRender(); _expandSync(); } })
     .catch(function() {}).then(function() { _pvFcBusy = false; });
 }
-setInterval(_pvFcLoad, 60000);        // as _tdLoad: at 5 minutes a finished half-hour's bar came late (29 Dec 2026, the user)
+EMT.every(_pvFcLoad, 60000, 47000);        // as _tdLoad: at 5 minutes a finished half-hour's bar came late (29 Dec 2026, the user)
 document.addEventListener('visibilitychange', function() { if (!document.hidden) _pvFcLoad(); });
 // A canvas keeps the colours it was drawn in: on a change of theme the forecast line, the cards' now lines and the
 // Agile charts' text stayed the old theme's until their next read (29 Dec 2026, the user). The power history and the
@@ -3574,7 +3574,7 @@ function checkBillingChanged() {
     return true;
   });
 }
-setInterval(checkBillingChanged, 60000);
+EMT.every(checkBillingChanged, 60000, 52000);
 
 // The settlement pill (_settle_pill.html) is redrawn with the cards, and when the tab comes back.
 function _billRedrawPill() { try { if (window._loadSettleNote) window._loadSettleNote(); } catch (e) {} }
@@ -4564,7 +4564,7 @@ window.addEventListener('resize', function() {
 // Power history — defer 900ms
 {% if has_power_sensor or has_postcode %}
 setTimeout(function() { _phLoad(); }, 900);
-setInterval(_phLoad, 30000);
+EMT.every(_phLoad, 30000, 2000);
 {% endif %}
 
 {% if has_postcode and not has_power_sensor and not has_sub_devices %}

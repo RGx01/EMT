@@ -589,6 +589,12 @@
         EMT.drawNow(chart.ctx, x, ca.top, ca.bottom);
       }};
     };
+    // Every `ms`, starting `after` ms late. The page's timers all start as it loads, so the ones a minute apart
+    // fell due together: ten requests for the web server's four threads, and a queue warning for each that
+    // waited (30 Dec 2026). Each has its own `after`, clear of the 5-second power poll's.
+    EMT.every = function (fn, ms, after) {
+      setTimeout(function () { setInterval(fn, ms); }, after);
+    };
     // Each half-hour (checked every 20 s): `fn` runs once the clock crosses into a new one
     EMT.onHalfHour = function (fn) {
       var hh = Math.floor(Date.now() / 18e5);
@@ -901,7 +907,7 @@ window.EMT = window.EMT || {};
       .catch(function () {});
   }
   check();
-  setInterval(check, 60000);
+  EMT.every(check, 60000, 57000);
 })();
 
 /* ── Upgrade settle sweep advisory ───────────────────────────────────────────
@@ -942,7 +948,7 @@ window.EMT = window.EMT || {};
       .catch(function () {});
   }
   check();
-  setInterval(check, 30000);
+  EMT.every(check, 30000, 7000);
 })();
 
 /* ── The one asker working through a backlog (engine step 3c; the user, 24 Oct 2026) ─────
@@ -974,7 +980,7 @@ window.EMT = window.EMT || {};
       .catch(function () {});
   }
   check();
-  setInterval(check, 30000);
+  EMT.every(check, 30000, 12000);
 })();
 
 /* ── Octopus changed past agreements, and EMT kept its last copy (G1 design §2) ──────────────────
@@ -1025,7 +1031,7 @@ window.EMT = window.EMT || {};
       .catch(function () {});
   }
   check();
-  setInterval(check, 600000);
+  EMT.every(check, 600000, 39000);
 })();
 
 /* ── A battery sensor that counts solar (battery sensor design §3) ──────────────────────────────
@@ -1084,7 +1090,7 @@ window.EMT = window.EMT || {};
       .catch(function () {});
   }
   check();
-  setInterval(check, 600000);
+  EMT.every(check, 600000, 44000);
 })();
 
 // Sync global theme toggle icon on load

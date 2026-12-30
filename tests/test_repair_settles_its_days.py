@@ -209,7 +209,7 @@ class TheBanner(_Base):
     def _words(self):
         src = open(os.path.join(os.path.dirname(engine.__file__), "web", "templates", "base.html"), encoding="utf-8").read()
         i = src.index("var ID = 'reprice-sweep'")
-        return src[i:src.index("setInterval(check, 30000)", i)]
+        return src[i:src.index("EMT.every(check, 30000", i)]
 
     def test_it_does_not_warn_against_a_restart(self):
         self.assertNotIn("avoid restarting", self._words())
