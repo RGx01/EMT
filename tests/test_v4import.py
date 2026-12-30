@@ -785,6 +785,28 @@ class NothingPassesSilently(_Dir):
                 self.assertIsNotNone(rules.key_rule(t, k))
 
 
+class ALeftoverSupplierColumn(_Dir):
+    """#436: v4 2.1.6 to an early 2.7.0 rebuilt a 2.0 database's `meters` with a `supplier` column it never wrote. The
+    import refused the backup as holding a column it did not know."""
+
+    SQL = ("ALTER TABLE meters ADD COLUMN supplier TEXT",
+           "UPDATE config_periods SET supplier = 'octopus'",
+           "INSERT INTO meters (config_period_id, meter_id, device_label) VALUES (1, 'electricity_main', 'House')")
+
+    def test_is_imported_without_it(self):
+        conn, report = self.imported(extra_sql=self.SQL)
+        self.assertNotIn("supplier", {r[1] for r in conn.execute("PRAGMA table_info(meters)")})
+        self.assertEqual(report["tables"]["meters"], {"in": 1, "out": 1})
+        self.assertEqual(conn.execute("SELECT device_label FROM meters").fetchone()[0], "House")
+        self.assertEqual(conn.execute("SELECT supplier FROM config_periods").fetchone()[0], "octopus")
+        self.assertTrue(all(g["ok"] for g in report["gates"].values()), report["gates"])
+
+    def test_GUARD_another_unknown_meters_column_is_still_refused(self):
+        with self.assertRaises(v4import.ImportFailed) as cm:
+            v4import.import_v4(self.src(extra_sql=("ALTER TABLE meters ADD COLUMN mystery TEXT",)), self.target)
+        self.assertIn("column meters.mystery", str(cm.exception))
+
+
 class TheGatesBite(_Dir):
     """Spec §9: a carry that does not reconcile does not commit. Each case breaks the
     target after the carry, where a faulty rule would."""

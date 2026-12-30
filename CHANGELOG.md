@@ -62,6 +62,12 @@ internal name for everything before the first public release and never appears i
 - **The Overview's charts follow a change of theme at once.** The Agile charts' text and the small charts' "now" lines
   kept the old theme's colours for up to a minute.
 
+## [2026.12.17] — 2026-12-30
+
+- **A v4 backup that began on version 2.0 can be restored.** Some were refused with "This backup holds data this version
+  of EMT does not know how to import (column meters.supplier)". The column is an empty one an early v4 update left
+  behind, and EMT now ignores it. If your backup was refused for this, restore it again.
+
 ## [2026.12.16] — 2026-12-28
 
 - **Usage Stats' HH view keeps up with each new half-hour.** Left open on today's half-hours, the chart could move
