@@ -4,7 +4,8 @@
 version** (§1.1) — into the new EMT app. This is the artefact the rest of v5 depends on: the new schema, the charting rebuild and the
 legacy-column removal all assume history arrives correctly once, from here.*
 
-**Status:** v42 — revised 12 Dec 2026: a water heater's `meters.tank_temp_sensor`, v5-only, carried as it is; a
+**Status:** v43 — revised 30 Dec 2026: `meters.supplier`, an empty column v4 left in some databases begun on 2.0, is on
+the drop list (§5.2, #436); it was refused as unknown. v42, 12 Dec 2026: a water heater's `meters.tank_temp_sensor`, v5-only, carried as it is; a
 v4 database has none, so a v4 import is unchanged. v41, 10 Dec 2026: v5's own `account_credits`, `account_statements` and `octoplus_events`
 tables (the account credits design), which a v4 database never has, are dropped by the import like `solar_yield`; the daily fetch
 reads them from the supplier again. v40, 2 Dec 2026: v5's own `solar_arrays` and `solar_sensors` tables (the solar arrays
@@ -677,6 +678,13 @@ legacy-column removal): ~~`imp_kwh_grid`,~~ `imp_kwh_remainder`, `imp_cost_remai
 > for every main block, that the segments reproduce `imp_kwh_ev` and `imp_cost_ev` and that no
 > block has EV segments where the columns had none. Measured on five real databases: 0 kWh and 0 £
 > mismatches, worst £ divergence 1.5 × 10⁻⁶, 0 phantom. **All 11 columns are now dropped.**
+
+> **`meters.supplier` ADDED to the drop list, 30 Dec 2026 (v43, #436).** Not a v5 change: v4 made it by mistake and never
+> wrote it. v4 2.1.6 to an early 2.7.0 build, opening a 2.0 database that had skipped 2.1.0–2.1.5, rebuilt `meters` with a
+> `supplier` column; the supplier it kept is `config_periods.supplier`, carried. A 4.5.26 backup holding it was refused as
+> unknown. Checked by running v4's own `block_store.py` through 83 upgrade paths, from versions before mid June 2026
+> to 4.5.26: it is the only column or table they leave that had no rule (12 of the 83, all from 2.0). The engine's own keys
+> were not exercised.
 
 > **`imp_provisional` REMOVED from the drop list, 5 Oct 2026.** `imp_provisional` came OFF the drop list on 5 Oct 2026: it is not a duplicate of `is_provisional`. It marks a SUB-METER block written without its post-boundary read (v4 2.10.0); `is_provisional` marks a MAIN block not yet DCC-settled (3.0.0). `_amend_provisional_sub_meter_blocks` finds and corrects the former. They looked alike because both are 0 on every row measured — data is not proof.
 >
