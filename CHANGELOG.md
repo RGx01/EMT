@@ -17,6 +17,9 @@ internal name for everything before the first public release and never appears i
 - **Today's solar yield on the Overview.** The Solar card has a small chart of what your panels made in each half-hour
   today, with the forecast as a dashed line where you have one, and can now be expanded. With no Solar card, the
   forecast is under the battery card's PV gauge, without the chart.
+- **Four strings fit on the Solar card.** With four strings on one inverter, the Overview squeezed their dials into one
+  row and the names ran into each other. They are now two rows of two at full size, and a name too long for its dial is
+  cut short: point at it for the whole of it.
 - **What is planned, on the Overview.** The small charts carry on past the "now" line, dashed, to midnight. If you run
   Predbat, the battery card (its charge, or its energy in kWh) and Live Power's import and export follow its plan, and
   change as soon as Predbat does. On Intelligent, the car's card shows the charging Octopus has planned, with or without

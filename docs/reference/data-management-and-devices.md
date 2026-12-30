@@ -355,6 +355,6 @@ are never in it: they live in their own files, which it does not read. A size es
   battery (`solar_yield.battery_links`: its own choice; unset, the home's one battery when there is exactly one
   inverter and one battery, worked out on read, never stored), the total is that battery card's PV dial. An
   inverter with no battery has a Solar card of its own with one dial; one with two or more string power sensors
-  has a Solar card with a dial per string (`pv_dials`), linked or not. An inverter with no power sensor shows
+  has a Solar card with a dial per string (`pv_dials`; four in two rows of two, more in threes), linked or not. An inverter with no power sensor shows
   nothing.
 

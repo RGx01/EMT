@@ -252,6 +252,17 @@ body.ov-drag-active, body.ov-drag-active * { cursor: grabbing !important; }
 .ov-power-row .battery-pct { font-size: 14px; }
 /* a device's level and gauges on one row: the battery upright, the inverter and PV gauges one size */
 .dev-gauges { display: flex; align-items: flex-end; justify-content: center; gap: 10px; width: 100%; }
+/* an inverter's strings, a dial each: a name too long for its dial is cut short; four are two rows of two, more are
+   threes (30 Dec 2026, the user: four strings is the most a home's inverter has) */
+.dev-gauges.strings .dev-gauge-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.dev-gauges.strings.rows2 { display: grid; grid-template-columns: repeat(2, minmax(0, 112px)); }
+.dev-gauges.strings.rows3 { display: grid; grid-template-columns: repeat(3, minmax(0, 112px)); }
+.expand-modal .dev-gauges.strings { display: flex; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .expand-modal .dev-gauges.strings { gap: 12px 16px; }
+  .expand-modal .dev-gauges.strings .dev-gauge { flex: 0 1 calc(50% - 8px); }
+  .expand-modal .dev-gauges.strings .pv-gauge-wrap { width: 100%; }
+}
 .dev-gauge { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: 0 1 112px; min-width: 0; }
 .dev-gauge-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em;
   white-space: nowrap; }
@@ -2866,8 +2877,8 @@ function buildSocCard(meterId, info) {
   // Small PV / solar dial — an inverter's total, on its battery's card or a Solar card of its own; an inverter
   // with two or more string power sensors has a Solar card with a dial per string (the solar arrays design,
   // inverters, 2 Dec 2026).
-  var pvDial = function(id, label) {
-    return '<div class="dev-gauge" id="pv-gauge-' + id + '">' +
+  var pvDial = function(id, label, title) {
+    return '<div class="dev-gauge" id="pv-gauge-' + id + '"' + (title ? ' title="' + title + '"' : '') + '>' +
         '<div class="dev-gauge-label">☀️ ' + label + '</div>' +
         '<div class="pv-gauge-wrap"><svg viewBox="0 0 90 54" xmlns="http://www.w3.org/2000/svg">' +
           '<path d="M 9 48 A 36 36 0 0 1 81 48" class="gauge-arc-bg" fill="none" stroke="#2a2d3a" stroke-width="8" stroke-linecap="round"/>' +
@@ -2876,11 +2887,14 @@ function buildSocCard(meterId, info) {
         '</svg></div>' +
       '</div>';
   };
-  var pvGauge = '';
+  var pvGauge = '', strings = '';
   if (isSolar && info.pv_dials) {
     pvGauge = info.pv_dials.map(function(d, i) {
-      return pvDial(meterId + '__' + i, String(d.label).replace(/&/g, '&amp;').replace(/</g, '&lt;'));
+      var name = String(d.label).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+      return pvDial(meterId + '__' + i, name, name);
     }).join('');
+    var n = info.pv_dials.length;
+    strings = ' strings' + (n === 4 ? ' rows2' : n > 4 ? ' rows3' : '');
   } else if ((isBatt || isSolar) && info.pv_entity) {
     pvGauge = pvDial(meterId, 'PV');
   }
@@ -2937,7 +2951,7 @@ function buildSocCard(meterId, info) {
   // the car on IOG-SMB: today's noon-to-noon 6 hours beside its gauge (22 Nov 2026, the user: beside, not below)
   var capSection = isEV ? '<div class="ev-cap" id="ev-cap-' + meterId + '" style="display:none;"></div>' : '';
   if (battSection || _invHtml || pvGauge || tempGauge || capSection)
-    gaugeSection = '<div class="dev-gauges">' + battSection + _invHtml + pvGauge + tempGauge + capSection + '</div>';
+    gaugeSection = '<div class="dev-gauges' + strings + '">' + battSection + _invHtml + pvGauge + tempGauge + capSection + '</div>';
 
   return '<div class="soc-card expandable-card" id="soc-card-' + meterId + '" data-ov-card="device-' + meterId + '" data-type="' + type + '" data-v2x="' + v2x + '">' +
     ('<button class="expand-btn" title="Expand"' + (isSolar ? ' style="display:none;"' : '') + ' onclick="_expandPower(this)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">' +
