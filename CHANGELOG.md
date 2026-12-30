@@ -49,6 +49,8 @@ internal name for everything before the first public release and never appears i
 - **Solar yield keeps its latest half-hour after a restart.** When EMT started just before or on a half-hour, that
   half-hour's yield could be missing from Usage Stats and the Overview until the next one ended. It now comes within a
   few minutes.
+- **Solar yield arrives sooner.** A half-hour's yield took about three minutes to show on the Overview and in Usage
+  Stats. It now takes about one, and if Home Assistant isn't ready EMT asks again each minute.
 - **Usage Stats' table draws cleanly in Safari.** With the page zoomed out, moving along the bars could leave yellow
   lines in the table at the last half-hour you pointed at, until the mouse crossed them. Rows also showed through a
   thin gap between the table's header and its Totals as it scrolled, in any browser. Only the drawing was wrong, not

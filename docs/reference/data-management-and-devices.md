@@ -335,7 +335,7 @@ are never in it: they live in their own files, which it does not read. A size es
   and on the Overview's first Solar card with today's half-hours of yield (else, without them, under the battery
   card's PV dial); nothing that prices, settles or splits reads it.
 - **When:** `engine.solar_yield_task`, once per process — after startup's writes settle
-  (`_hold_sweep_after_startup`), then each array's live sensor 2½ minutes after each half-hour, a sensor added
+  (`_hold_sweep_after_startup`), then each array's live sensor 30 seconds after each half-hour and each minute until that half-hour is held (for five minutes at most), a sensor added
   within a minute, and a history sensor once a day; skipped while the tick is paused. A delete of blocks
   leaves the table.
 - **Readers:** `usage_view.day_stats` / `slot_stats` add `solar_kwh`, `solar_est_kwh` (the Site's) and `solar`
