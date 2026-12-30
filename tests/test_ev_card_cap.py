@@ -120,7 +120,7 @@ class ThePage(unittest.TestCase):
         body = PAGE[i:PAGE.index("\n}\n", i)]
         self.assertIn("var capSection = isEV ? '<div class=\"ev-cap\" id=\"ev-cap-' + meterId + '\" style=\"display:none;\"></div>' : '';",
                       body)
-        self.assertIn("'<div class=\"dev-gauges\">' + battSection + _invHtml + pvGauge + tempGauge + capSection + '</div>'", body)
+        self.assertIn("'<div class=\"dev-gauges' + strings + '\">' + battSection + _invHtml + pvGauge + tempGauge + capSection + '</div>'", body)
         i = PAGE.index("function _tdRenderAll(")
         self.assertIn("_evCapRender(el, _tdData && _tdData.ev_cap)", PAGE[i:PAGE.index("\n}\n", i)])
 

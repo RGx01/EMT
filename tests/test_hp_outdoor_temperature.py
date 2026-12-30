@@ -187,7 +187,7 @@ class ThePage(unittest.TestCase):
         body = PAGE[i:PAGE.index("\n}\n", i)]
         # a water heater's tank the same way (12 Dec 2026)
         self.assertIn("if ((isHeatPump || isWaterHeater) && info.temp_entity) {", body)
-        self.assertIn("'<div class=\"dev-gauges\">' + battSection + _invHtml + pvGauge + tempGauge + capSection + '</div>'", body)
+        self.assertIn("'<div class=\"dev-gauges' + strings + '\">' + battSection + _invHtml + pvGauge + tempGauge + capSection + '</div>'", body)
         self.assertIn("setTempGauge(mid, info.temp_c);", PAGE)
 
 
