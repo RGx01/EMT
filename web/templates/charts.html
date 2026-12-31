@@ -2121,6 +2121,7 @@ try { barFavId = localStorage.getItem(EMT.lsKey('emt_bar_fav')); } catch (e) {}
 var barFavTomorrow = false;            // a favourite opening on tomorrow, waiting to know there is a plan for it
 var barFavCheck = null;                // the favourite just opened, until what it names is known to be here or not
 var _barFavSoon = null, _favEdit = null;
+var _favUndo = null;                   // {was, now}: the last Update's favourite, before and after (favUndoFor)
 
 function barFavStr(v) {                // the same settings, the same text, whatever order they were written in
   return JSON.stringify(v, function(k, o) {
@@ -2307,6 +2308,7 @@ function barFavSync() {
   }
   if (now && barFavId && (!at || at.fav.id !== barFavId)) barFavSetId(at ? at.fav.id : null);
   else if (at && !barFavId) barFavSetId(at.fav.id);
+  var undo = now ? favUndoFor(at && at.fav) : null;
   if (at && at.add) at = null;           // the star is an empty one, to add this day's
   var html = '';
   if (now) {
@@ -2318,6 +2320,8 @@ function barFavSync() {
         (at ? 'Edit or remove the favourite ' + name : 'Add this chart to the favourites') + '" title="' +
         (at ? 'A favourite: ' + name + '. Click to edit or remove it' : 'Add this chart to the favourites, listed under Charts in the menu') + '">' +
         (at ? '\u2605' : '\u2606') + '</button>';
+    if (undo) html = '<button type="button" class="btn btn-secondary btn-sm" onclick="favUndo()" title="Put \u2018' + _eraEsc(undo.name) +
+      '\u2019 back as it was before Update">\u21ba Undo</button>' + html;
   }
   if (el._html !== html) { el._html = html; el.innerHTML = html; }      // a redraw leaves a focused button alone
   barFavNavSync();
@@ -2448,7 +2452,18 @@ function favUpdate() {
   if (k !== barFavDated(f.state) || (k && !!now.calendar !== !!f.state.calendar) || (k && !favWhenChoices(now).some(function(c) { return c[0] === when; }) && when !== 'fixed'))
     when = k === 'hh' ? 'today' : k ? 'latest' : 'fixed';
   if (k && when === 'fixed') now = Object.assign(now, k === 'hh' ? {hhDate: f.state.hhDate} : {bKey: f.state.bKey});
-  favPost({op: 'save', favourite: {id: f.id, name: f.name, when: when, state: now}}, null);
+  favPost({op: 'save', favourite: {id: f.id, name: f.name, when: when, state: now}}, null,
+    function() { _favUndo = {was: f, now: barFavById(f.id)}; });
+}
+// Update pressed by accident (31 Dec 2026, the user): the favourite as it was, until the reader goes to another chart, or it
+// is changed by anything else (its form, the ⚙︎ panel, another browser), which an undo would lose. `fav`: the one on screen
+function favUndoFor(fav) {
+  if (_favUndo && (!fav || !_favUndo.now || fav.id !== _favUndo.was.id || barFavStr(fav) !== barFavStr(_favUndo.now))) _favUndo = null;
+  return _favUndo && _favUndo.was;
+}
+// The settings on screen stay, so Update and Save as new are offered again
+function favUndo() {
+  if (_favUndo) favPost({op: 'save', favourite: _favUndo.was}, null, function() { _favUndo = null; });
 }
 // One change sent, and the list as it then stands taken back; an error said in `errId`, or above the charts
 function favPost(body, errId, done) {

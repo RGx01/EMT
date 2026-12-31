@@ -197,6 +197,50 @@ class WhatAFavouriteHolds(unittest.TestCase):
         self.assertEqual(got, [["t", False, False], ["t", False, True], ["t", False, False],
                                ["t", False, False], ["m", False, False], ["m", False, False], ["t", False, False], ["x", False, False]])
 
+    def _undo(self, js):
+        """The page's own Update, Undo and star, over a server that keeps what it is sent."""
+        return self._run("\n".join(_one(n) for n in ("barFavDated", "barFavSync", "favUpdate", "favUndoFor", "favUndo") if "function %s(" % n in PAGE) + """
+          var _favUndo = null, barFavCheck = null, cur = st({period: 'monthly'}), el = {innerHTML: ''}, document = {getElementById: function() { return el; }};
+          function barFavNow() { return barFavState(cur, Y); } function barFavDay() { return {when: null, bKey: cur.bKey}; }
+          function barFavSetId(id) { barFavId = id; } function barFavNavSync() {} function _eraEsc(s) { return s; }
+          function favPost(body, err, done) {
+            var f = JSON.parse(JSON.stringify(body.favourite));
+            barFavs = barFavs.map(function(h) { return h.id === f.id ? f : h; }); if (done) done({}); barFavSync();
+          }
+          function shown() { return ['Undo', 'Update', 'Save as new'].filter(function(b) { return el.innerHTML.indexOf(b + '</button>') >= 0; }).join(','); }
+          var first = {id: 'a', name: 'A', when: 'fixed', state: barFavNow()}, other = {id: 'b', name: 'B', when: 'fixed', state: barFavState(st({show: 'flow'}), Y)};
+          barFavs = [first, other]; barFavId = 'a'; barFavSync();
+          var out = [shown()];
+          cur = st({period: 'monthly', net: true}); barFavSync(); out.push(shown());
+          favUpdate(); out.push(shown());
+          """ + js)
+
+    def test_an_update_can_be_undone(self):
+        """31 Dec 2026, the user: Update "needs an undo if user accidentally presses it before moving onto another chart"."""
+        got = self._undo("""
+          out.push(barFavById('a').state.net); favUndo();
+          out.push(shown(), barFavStr(barFavById('a')) === barFavStr(first), cur.net); return out;""")
+        self.assertEqual(got, ["", "Update,Save as new", "Undo", True, "Update,Save as new", True, True])
+
+    def test_undo_stays_while_the_chart_is_changed_again(self):
+        got = self._undo("cur = st({period: 'monthly', net: true, run: true}); barFavSync(); out.push(shown()); favUndo(); return out.concat([shown(), barFavById('a').state.net]);")
+        self.assertEqual(got[3:], ["Undo,Update,Save as new", "Update,Save as new", False])
+
+    def test_undo_goes_with_the_chart(self):
+        got = self._undo("""
+          cur = st({show: 'flow'}); barFavSync(); out.push(barFavId, shown());
+          cur = st({period: 'monthly', net: true}); barFavSync(); out.push(barFavId, shown()); return out;""")
+        self.assertEqual(got[2:], ["Undo", "b", "", "a", ""])
+
+    def test_undo_never_loses_a_later_change(self):
+        """Renamed, or changed in another browser, or removed."""
+        got = self._undo("""
+          var kept = barFavs, u = _favUndo;
+          barFavs = [Object.assign({}, kept[0], {name: 'New name'}), other]; barFavSync(); out.push(shown());
+          barFavs = kept; _favUndo = u; barFavSync(); out.push(shown());
+          barFavs = [other]; barFavSync(); out.push(shown(), _favUndo); return out;""")
+        self.assertEqual(got[2:], ["Undo", "", "Undo", "", None])
+
 
 if __name__ == "__main__":
     unittest.main()
