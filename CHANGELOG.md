@@ -68,6 +68,8 @@ internal name for everything before the first public release and never appears i
   ad blockers took the buttons for adverts and hid them.
 - **The logo no longer flickers as you move between pages.** It was asked for again on every page, Settings and Help
   included. Your browser now keeps it until EMT is updated, and the menu below it no longer moves while it loads.
+- **Tariffs and Eras by the year.** Usage Stats' **Year** bars could show your tariffs and eras only on a **Span**. They
+  now do on a **Period** too, for billing and calendar years, with the "now" line.
 - **Tidier fields in Settings.** A number no longer runs into its up and down arrows, and the notes about the postcode,
   the timezone and the supplier line up with their fields. On Carbon, the boxes start in line.
 

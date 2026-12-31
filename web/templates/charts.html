@@ -2881,10 +2881,10 @@ function barLoadTariffs() {
   }).catch(function() { barTariffs = []; if (barCmp() && barInited) barRender(); });
 }
 
-// Where a bar is one stretch of time: Monthly by Date, Daily, HH (not Yearly, nor Monthly by Month)
+// Where a bar is one stretch of time: Yearly, Monthly by Date, Daily, HH (not Monthly by Month)
 function barTariffsAvailable() {
   var view = (barPeriod === 'monthly' && barMonthOrder === 'date') || barPeriod === 'daily' || barPeriod === 'hh' ||
-             (barPeriod === 'span' && !barSpanMonthFirst());
+             barPeriod === 'yearly' || (barPeriod === 'span' && !barSpanMonthFirst());
   return view && !!barTariffs && barTariffs.length > 0;
 }
 
@@ -3211,7 +3211,7 @@ function barLoadEras() {
 }
 function barErasAvailable() {
   var view = (barPeriod === 'monthly' && barMonthOrder === 'date') || barPeriod === 'daily' ||
-             (barPeriod === 'span' && !barSpanMonthFirst());
+             barPeriod === 'yearly' || (barPeriod === 'span' && !barSpanMonthFirst());
   return view && !!barEras && barEras.length > 0;
 }
 function barShowEras() {
@@ -4854,6 +4854,17 @@ function barBillingKey(r) {
   return { bKey: startYear + '-' + String(startMonth).padStart(2,'0') + '-' + String(startDay).padStart(2,'0') };
 }
 
+// A billing year's dates: the periods that start in it, so from its January period's start to the next
+// year's. Where the data has no January period (the first year, the last), on its own billing day.
+function barBillingYearRange(keys, year) {
+  function start(y, day) {
+    var first = keys.filter(function(k) { return k.slice(0, 7) === y + '-01'; })[0];
+    return first || y + '-01-' + day;
+  }
+  var own = keys.filter(function(k) { return k.slice(0, 4) === String(year); });
+  return { from: start(year, own[0].slice(8, 10)), to: start(+year + 1, own[own.length - 1].slice(8, 10)) };
+}
+
 // The period's bars trimmed to the zoom (22 Nov 2026, the user: "HA has a nice way to zoom the X axis from the bottom
 // and top ends"): everything reads these — the chart and its overlays, the tooltips, the table — so all follow it.
 function barGetDataForPeriod() {
@@ -4982,11 +4993,13 @@ function barGetDataForPeriodAll() {
       var activeYrs = barGetYears().filter(function(y){ return barActiveYears.has(y); });
       return {
         labels:  activeYrs.map(String),
-        aggList: activeYrs.map(function(y){ return barAggRows(function(r){ return r.year===y; }); })
+        aggList: activeYrs.map(function(y){ return barAggRows(function(r){ return r.year===y; }); }),
+        bucketRanges: activeYrs.map(function(y){ return { from: y + '-01-01', to: (y + 1) + '-01-01' }; })
       };
     } else {
       var activeYrs = barGetYears().filter(function(y){ return barActiveYears.has(y); });
-      var bYears = [...new Set(barData.map(function(r){ return barBillingKey(r).bKey.slice(0,4); }))].sort();
+      var bKeys = [...new Set(barData.map(function(r){ return barBillingKey(r).bKey; }))].sort();
+      var bYears = [...new Set(bKeys.map(function(k){ return k.slice(0,4); }))];
       // Keep only billing years the year filter has active (a billing period belongs
       // to the year it starts in) — so the toggles work in billing mode too.
       bYears = bYears.filter(function(by){ return activeYrs.indexOf(+by) !== -1; });
@@ -4994,7 +5007,8 @@ function barGetDataForPeriodAll() {
         labels:  bYears.map(String),
         aggList: bYears.map(function(by){
           return barAggRows(function(r){ return barBillingKey(r).bKey.slice(0,4)===by; });
-        })
+        }),
+        bucketRanges: bYears.map(function(by){ return barBillingYearRange(bKeys, by); })
       };
     }
   }
