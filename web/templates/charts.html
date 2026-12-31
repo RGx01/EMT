@@ -1497,7 +1497,7 @@ function barPdfSettings() {
   function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
   var out = [];
   function add(label, value) { if (value) out.push('<span><b>' + label + '</b>' + esc(value) + '</span>'); }
-  add('Period', seg('bar-period-seg'));
+  if (barPeriod !== 'span' || barRunning()) add('Period', seg('bar-period-seg'));     // the span is named below
   add('Periods', seg('bar-cal-seg'));
   add('Metric', seg('bar-metric-seg'));
   add('Show', seg('bar-show-seg'));
@@ -1518,6 +1518,9 @@ function barPdfSettings() {
     add('A line for', barCmpBy === 'years' ? 'each year' : 'each chapter');
     if (cm) add('Span', cm.win.label + ', ' + barFmtDate(cm.win.from) + ' – ' + barFmtDate(barTrfLastDay(cm.win.to)));
     if (cm) add('Split at', cm.changes.filter(function(c) { return c.ticked; }).map(function(c) { return c.name + ' ' + barFmtDate(c.date); }).join(', '));
+  } else if (barPeriod === 'span' && !barRunning()) {   // Span reads no years either: they are the other views' (31 Dec 2026)
+    var sp = document.querySelector('#bar-sub-bar select');
+    if (sp && sp.selectedIndex >= 0) add('Span', sp.options[sp.selectedIndex].text.trim());
   } else add(lbl ? 'Range' : 'Years', lbl ? lbl.textContent.trim()
       : Array.from(barActiveYears).sort().join(', '));
   var _sby = document.getElementById('bar-solar-by');
