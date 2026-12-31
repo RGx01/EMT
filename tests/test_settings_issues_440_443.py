@@ -98,6 +98,10 @@ class TheFields(unittest.TestCase):
         the bare class, which left the boxes too narrow for a number, a gap and the arrows."""
         self.assertIn("input.setting-field { width: 100px; }", _read("settings.html"))
 
+    def test_the_carbon_boxes_start_in_line(self):
+        """31 Dec 2026, the user: each box sat as far left as its unit was long."""
+        self.assertRegex(_read("settings.html"), r"\.setting-input \{[^}]*flex-shrink:0; width:188px; \}")
+
     def test_a_fields_note_goes_under_it(self):
         self.assertRegex(_read("base.html"), r"\.form-group > small \{ display: block;")
 

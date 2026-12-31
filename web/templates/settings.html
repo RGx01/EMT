@@ -31,7 +31,9 @@
   .setting-cite { font-size:11px; color:var(--muted); line-height:1.6; }
   .setting-cite a { color:var(--accent); text-decoration:none; }
   .setting-cite a:hover { text-decoration:underline; }
-  .setting-input { display:flex; align-items:center; gap:8px; flex-shrink:0; }
+  /* One width for every row (the box, a gap and the longest unit), so the boxes start in line */
+  .setting-input { display:flex; align-items:center; gap:8px; flex-shrink:0; width:188px; }
+  .setting-input.stack { flex-direction:column; align-items:flex-start; }
   input.setting-field { width: 100px; }   /* over base.html's input[type=number]: room for the arrows (issue 441) */
   .setting-field {
     padding: 6px 10px;
@@ -154,7 +156,7 @@
         <div class="setting-name">Distance unit</div>
         <div class="setting-cite">Used for car equivalences and EV efficiency. Choose miles or kilometres.</div>
       </div>
-      <div class="setting-input">
+      <div class="setting-input stack">
         <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
           <input type="radio" name="distance_unit" value="miles" id="dist_miles"> Miles
         </label>
@@ -269,7 +271,7 @@
           <strong>Grid average (recommended)</strong> — your export displaced generation at the current grid average intensity. Conservative and standard. Marginal intensity is not publicly available in real time.
         </div>
       </div>
-      <div class="setting-input" style="flex-direction:column; align-items:flex-start; gap:10px;">
+      <div class="setting-input stack" style="width:auto; gap:10px;">
         <label style="display:flex; align-items:center; gap:8px; font-size:13px; cursor:pointer;">
           <input type="radio" name="co2_export_method" value="grid_average" id="method_grid_avg"> Grid average (recommended)
         </label>

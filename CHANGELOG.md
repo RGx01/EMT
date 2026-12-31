@@ -69,7 +69,7 @@ internal name for everything before the first public release and never appears i
 - **The logo no longer flickers as you move between pages.** It was asked for again on every page, Settings and Help
   included. Your browser now keeps it until EMT is updated, and the menu below it no longer moves while it loads.
 - **Tidier fields in Settings.** A number no longer runs into its up and down arrows, and the notes about the postcode,
-  the timezone and the supplier line up with their fields.
+  the timezone and the supplier line up with their fields. On Carbon, the boxes start in line.
 
 ## [2026.12.17] — 2026-12-30
 
