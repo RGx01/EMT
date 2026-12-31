@@ -83,7 +83,8 @@ class UsageStatsSettings(unittest.TestCase):
         f = _fn(CHARTS, "barPdfSettings")
         for label in ("'Period'", "'Periods'", "'Metric'", "'Show'", "'Series'", "'Order'", "'With'", "'Sort'"):
             self.assertIn("add(" + label, f)
-        self.assertIn("add(lbl ? 'Range' : 'Years'", f)
+        self.assertIn("add('Range', lbl.textContent.trim())", f)
+        self.assertIn("add('Years', Array.from(barActiveYears)", f)
         self.assertIn("function shown(el) { return !!el && el.getClientRects().length > 0; }", f)
 
     @unittest.skipUnless(shutil.which("node"), "node not available")
@@ -91,7 +92,8 @@ class UsageStatsSettings(unittest.TestCase):
         """31 Dec 2026, the user: a PDF of Solar yield over "Added Solar", three Decembers drawn, said "Years 2025" — the
         years last ticked in a Period view, which Span does not read. Fails on the parent."""
         js = _fn(CHARTS, "barPdfSettings") + """
-          var barActiveYears = new Set([2025]), barPeriod, running;
+          var barActiveYears = new Set([2025]), barPeriod, running, trf;
+          function barTrf() { return trf; }
           function barCmp() { return false; }
           function barRunning() { return running; }
           function barCreditChoice() { return 'all'; }
@@ -101,10 +103,12 @@ class UsageStatsSettings(unittest.TestCase):
             getElementById: function (id) {
               return shownSeg[id] ? {getClientRects: function () { return [1]; },
                                      querySelector: function () { return {textContent: shownSeg[id]}; }} : null; },
-            querySelector: function (q) { return q === '#bar-sub-bar select' ? picker : null; }};
-          function line(p, r) { barPeriod = p; running = r; shownSeg['bar-period-seg'] = p === 'span' ? 'Span' : 'Period';
+            querySelector: function (q) { return q === '#bar-sub-bar select' ? picker
+                                               : q === '#bar-sub-bar .bar-year-btn' && !trf ? {} : null; }};
+          function line(p, r, t) { barPeriod = p; running = r; trf = !!t; shownSeg['bar-period-seg'] = p === 'span' ? 'Span' : 'Period';
             return barPdfSettings().replace(/<b>/g, '').replace(/<\\/b>/g, ': ').replace(/<[^>]+>/g, '|'); }
-          console.log(JSON.stringify([line('span', false), line('period', false), line('span', true)]));
+          console.log(JSON.stringify([line('span', false), line('period', false), line('span', true),
+                                      line('period', false, true)]));
         """
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "t.js")
@@ -112,12 +116,14 @@ class UsageStatsSettings(unittest.TestCase):
                 f.write(js)
             r = subprocess.run(["node", p], capture_output=True, text=True, timeout=30)
         self.assertEqual(r.returncode, 0, r.stderr)
-        span, period, running = json.loads(r.stdout)
+        span, period, running, tariffs = json.loads(r.stdout)
         self.assertIn("|Span: Added Solar \u00b7 14 Jul 2024 \u2192 now|", span)
         self.assertNotIn("Years", span)
         self.assertIn("|Period: Period|", period)
         self.assertIn("|Years: 2025|", period)
         self.assertIn("|Years: 2025|", running)          # Running total has years whatever Period says
+        self.assertIn("|Range: Everything held|", tariffs)      # Tariffs on Period: no years to tick
+        self.assertNotIn("Years", tariffs)
 
     def test_the_legend_and_the_brackets_line(self):
         f = _fn(CHARTS, "_doPdfExport")
