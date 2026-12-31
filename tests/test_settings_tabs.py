@@ -100,7 +100,7 @@ class TheAddDeviceTab(unittest.TestCase):
         for t in ("battery", "ev", "heat_pump"):
             self.assertIn("addDevice('" + t + "')", panel)
         self.assertIn('id="add-device-form"', panel)
-        self.assertIn('id="ad-confirm-btn"', panel)
+        self.assertIn('id="newdev-confirm-btn"', panel)
 
     def test_a_device_just_added_opens_on_its_tab(self):
         body = _fn("confirmAddDevice")
