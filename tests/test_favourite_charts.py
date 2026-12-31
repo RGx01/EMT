@@ -5,6 +5,9 @@ Favourite charts (29 Dec 2026, the user: "return to the chart with all its setti
 `favourites.py` keeps the list; the page decides what of a view a favourite holds (`barFavState`), what it opens with
 (`barFavOpenState`) and whether the chart on screen is one (`barFavOnScreen`), run here in node.
 
+Folders and the padlock, 31 Dec 2026, the user: "could the users favourites be organised into folders? could we put a
+padlock like on the overview card so users can drag favourites into different order or into a new folder?".
+
 Discriminating: every test fails on the parent tree, where none of it existed.
 """
 import json
@@ -27,7 +30,7 @@ def _fav(name="Devices", when="today", **state):
     return {"name": name, "when": when, "state": dict({"show": "devices", "period": "hh"}, **state)}
 
 
-class TheList(unittest.TestCase):
+class _AList(unittest.TestCase):
 
     def setUp(self):
         import favourites
@@ -39,6 +42,9 @@ class TheList(unittest.TestCase):
     def _names(self):
         return [f["name"] for f in self.f.load(self.st)]
 
+
+class TheList(_AList):
+
     def test_added_at_the_end_and_changed_in_place(self):
         a, b = self._save("A"), self._save("B")
         out = self.f.change(self.st, {"op": "save", "favourite": dict(_fav("A2", metric="cost"), id=a)})
@@ -47,10 +53,13 @@ class TheList(unittest.TestCase):
         self.assertEqual(self.f.load(self.st)[0]["state"]["metric"], "cost")
         self.assertNotEqual(a, b)
 
-    def test_an_order_from_a_page_that_had_not_seen_one_loses_nothing(self):
+    def test_a_move_from_a_page_that_had_not_seen_one_loses_nothing(self):
         a, b = self._save("A"), self._save("B")
         self._save("C")                                   # added in another browser since
-        self.f.change(self.st, {"op": "order", "ids": [b, a, "ffffffffffff"]})
+        self.f.change(self.st, {"op": "move", "id": b, "folder": None, "before": a})
+        self.assertEqual(self._names(), ["B", "A", "C"])
+        self.f.change(self.st, {"op": "move", "id": "ffffffffffff", "folder": None, "before": a})      # removed there
+        self.f.change(self.st, {"op": "move", "id": b, "folder": "ffffffffffff", "before": None})
         self.assertEqual(self._names(), ["B", "A", "C"])
         self.f.change(self.st, {"op": "delete", "id": a})
         self.assertEqual(self._names(), ["B", "C"])
@@ -58,7 +67,7 @@ class TheList(unittest.TestCase):
     def test_a_file_adds_what_is_not_here(self):
         self._save("A")
         self._save("B", when="fixed", hhDate="2026-06-01")
-        file = json.loads(json.dumps(self.f.to_file(self.f.load(self.st))))
+        file = json.loads(json.dumps(self.f.to_file(self.f.menu(self.st))))
         self.assertNotIn("id", file["favourites"][0])
         self.assertEqual(self.f.change(self.st, {"op": "import", "file": file})["added"], 0)
         other = BlockStore(":memory:")
@@ -84,7 +93,104 @@ class TheList(unittest.TestCase):
         self.assertEqual(self.f.load(self.st)[0]["when"], "fixed")
 
 
+class Folders(_AList):
+
+    def _do(self, op, **k):
+        return self.f.change(self.st, dict({"op": op}, **k))
+
+    def _menu(self, st=None):
+        return [(x["name"], [f["name"] for f in x["favourites"]]) if "favourites" in x else x["name"] for x in self.f.menu(st or self.st)]
+
+    def _some(self):
+        a, b, c = self._save("A"), self._save("B"), self._save("C")
+        return a, b, c, self._do("folder", name=" Solar ")["id"]
+
+    def test_into_a_folder_out_of_it_and_the_folder_itself(self):
+        a, b, c, s = self._some()
+        self.assertEqual(self._menu(), ["A", "B", "C", ("Solar", [])])                 # an empty one is kept
+        self._do("move", id=a, folder=s, before=None)
+        self._do("move", id=c, folder=s, before=a)
+        out = self._do("move", id=s, folder=None, before=b)
+        self.assertEqual(self._menu(), [("Solar", ["C", "A"]), "B"])
+        self.assertEqual(out["menu"], [{"id": s, "name": "Solar", "ids": [c, a]}, b])
+        self.assertEqual(self._names(), ["C", "A", "B"])                               # an EMT without folders keeps the order
+        self._do("move", id=c, folder=None, before=None)
+        self.assertEqual(self._menu(), [("Solar", ["A"]), "B", "C"])
+
+    def test_a_folder_goes_in_no_folder(self):
+        a, b, c, s = self._some()
+        t = self._do("folder", name="Costs")["id"]
+        self._do("move", id=s, folder=t, before=None)
+        self._do("move", id=s, folder=s, before=None)
+        self.assertEqual(self._menu(), ["A", "B", "C", ("Solar", []), ("Costs", [])])
+
+    def test_removing_a_folder_leaves_its_favourites_in_its_place(self):
+        a, b, c, s = self._some()
+        self._do("save", favourite=dict(_fav("B"), id=b), folder=s)
+        self._do("move", id=s, folder=None, before=c)
+        self._do("delete", id=s)                                                       # a favourite's removal is not a folder's
+        self.assertEqual(self._menu(), ["A", ("Solar", ["B"]), "C"])
+        self._do("unfolder", id=s)
+        self.assertEqual(self._menu(), ["A", "B", "C"])
+
+    def test_the_box_puts_one_in_a_folder_and_update_leaves_it_there(self):
+        a, b, c, s = self._some()
+        new = self._do("save", favourite=_fav("D"), folder={"name": "Costs"})["id"]
+        self._do("save", favourite=dict(_fav("A"), id=a), folder={"name": "solar"})    # one there already, by its name
+        self._do("save", favourite=dict(_fav("D", metric="cost"), id=new))             # Update: no word of a folder
+        self.assertEqual(self._menu(), ["B", "C", ("Solar", ["A"]), ("Costs", ["D"])])
+        self._do("save", favourite=dict(_fav("A"), id=a), folder=None)
+        self.assertEqual(self._menu(), ["B", "C", ("Solar", []), ("Costs", ["D"]), "A"])
+
+    def test_names_and_what_is_refused(self):
+        a, b, c, s = self._some()
+        t = self._do("folder", name="Costs")["id"]
+        self._do("folder", id=s, name="SOLAR")
+        before = self._menu()
+        self.assertIn(("SOLAR", []), before)
+        for bad in ({"op": "folder", "name": " "}, {"op": "folder", "name": "costs"}, {"op": "folder", "id": s, "name": "Costs"},
+                    {"op": "folder", "id": "ffffffffffff", "name": "X"}, {"op": "save", "favourite": _fav("E"), "folder": "ffffffffffff"},
+                    {"op": "save", "favourite": _fav("E"), "folder": {"name": ""}}, {"op": "save", "favourite": _fav("E"), "folder": []}):
+            with self.assertRaises(self.f.FavouriteError, msg=str(bad)):
+                self.f.change(self.st, bad)
+        self.assertEqual(self._menu(), before)
+        self.assertNotEqual(s, t)
+        for i in range(self.f.MAX_FOLDERS - 2):
+            self._do("folder", name="F%d" % i)
+        with self.assertRaises(self.f.FavouriteError):
+            self._do("folder", name="One more")
+
+    def test_a_file_carries_them(self):
+        a, b, c, s = self._some()
+        self._do("save", favourite=dict(_fav("A", n=1), id=a), folder=s)
+        self._do("save", favourite=dict(_fav("B", n=2), id=b), folder=s)
+        self._do("save", favourite=dict(_fav("C", n=3), id=c))
+        file = json.loads(json.dumps(self.f.to_file(self.f.menu(self.st))))
+        other = BlockStore(":memory:")
+        self.f.change(other, {"op": "save", "favourite": _fav("Mine", n=2), "folder": {"name": "solar"}})
+        self.assertEqual(self.f.change(other, {"op": "import", "file": file})["added"], 2)       # B is Mine already
+        self.assertEqual(self._menu(other), [("solar", ["Mine", "A"]), "C"])
+
+    def test_the_two_records_cannot_disagree(self):
+        """An older EMT, gone back to and left again, knows the favourites alone."""
+        a, b, c, s = self._some()
+        self._do("move", id=a, folder=s, before=None)
+        favs = [f for f in self.f.load(self.st) if f["id"] != a] + [dict(_fav("New"), id="aaaaaaaaaaaa")]
+        self.st.set_meta(self.f.META_KEY, favs)
+        self.assertEqual(self._menu(), ["B", "C", ("Solar", []), "New"])
+        for junk in (None, "x", [3, {"id": "x"}, {"id": s, "name": "S", "ids": [b, b, 4]}, b]):
+            self.assertEqual(sorted(f["name"] for f in self.f.flat(self.f.arrange(favs, junk))), ["B", "C", "New"])
+
+
 class ThePage(unittest.TestCase):
+
+    def test_the_padlock_is_on_charts_and_a_line_is_no_link_while_it_is_open(self):
+        self.assertIn('id="nav-favs-head"', BASE)
+        self.assertNotIn("nav-favs-lock", BASE)
+        self.assertIn("head.appendChild(b)", PAGE)
+        draw = _one("barFavNavRender")
+        self.assertIn("favArranging ? '<div class=\"nav-item\"", draw)
+        self.assertIn("favWire(nav); else navFoldersSet();", draw)
 
     def test_the_menu_and_its_links(self):
         self.assertIn("url_for('charts_page', fav=f.id)", BASE)
@@ -214,6 +320,29 @@ class WhatAFavouriteHolds(unittest.TestCase):
           cur = st({period: 'monthly', net: true}); barFavSync(); out.push(shown());
           favUpdate(); out.push(shown());
           """ + js)
+
+    def test_where_a_drag_can_go(self):
+        """Over a stand-in for the menu, 20 px a line: A, the folder F (its line, then B and C), an empty folder E, D."""
+        got = self._run("\n".join(_one(n) for n in ("favItems", "favSlots", "favSlotNow")) + """
+          function item(id, top, h, more) {
+            return Object.assign({id: id, children: [], hasAttribute: function() { return true; }, querySelector: function() { return null; },
+              getBoundingClientRect: function() { return {top: top, bottom: top + h}; }}, more);
+          }
+          function list(name, its) { var l = {name: name, children: its}; its.forEach(function(c) { c.parentNode = l; }); return l; }
+          function folder(id, top, its) {
+            var head = item('head', top, 20), within = list(id, its), h = 20 + 20 * Math.max(1, its.length);
+            return item(id, top, h, {querySelector: function(q) { return q === '.fav-in' ? within : head; }});
+          }
+          var A = item('A', 0, 20), B = item('B', 40, 20), C = item('C', 60, 20), F = folder('F', 20, [B, C]), E = folder('E', 80, []), D = item('D', 120, 20);
+          var root = list('menu', [A, F, E, D]);
+          function at(el, y) { var s = favSlots(root, el).filter(function(s) { return y < s.y; })[0]; return s.list.name + '<' + (s.before ? s.before.id : ''); }
+          return [[5, 25, 35, 55, 72, 85, 95, 125, 500].map(function(y) { return at(A, y); }), [5, 35, 70, 95, 125, 500].map(function(y) { return at(E, y); }),
+                  [A, B, C, E, D].map(function(el) { var s = favSlots(root, el), n = favSlotNow(s, el); return n.list.name + '<' + (n.before ? n.before.id : ''); }),
+                  favSlots(root, D).length];""")
+        self.assertEqual(got[0], ["menu<F", "menu<F", "F<B", "F<C", "F<", "menu<E", "E<", "menu<D", "menu<"])
+        self.assertEqual(got[1], ["menu<A", "menu<F", "menu<D", "menu<D", "menu<D", "menu<"])      # a folder, among the menu's own
+        self.assertEqual(got[2], ["menu<F", "F<C", "F<", "menu<D", "menu<"])                       # where each is now
+        self.assertEqual(got[3], 8)
 
     def test_an_update_can_be_undone(self):
         """31 Dec 2026, the user: Update "needs an undo if user accidentally presses it before moving onto another chart"."""

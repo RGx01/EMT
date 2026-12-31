@@ -13,7 +13,7 @@ a UI".
   above the favourites.
 - **One list for everyone on this EMT**, in the store's meta (`favourite_charts`), so it is in the backups. A list each
   was considered; the user: "I don't think it needs to be customisable by user on the same HA instance".
-- **One change at a time.** The page sends a save, a removal or an order, not the list: with one list and two browsers
+- **One change at a time.** The page sends a save, a removal or a move, not the list: with one list and two browsers
   open, a whole list sent back would undo the other's change.
 - **Its own file.** The eras and colours file replaces what is there; a favourites file adds to it.
 
@@ -43,7 +43,25 @@ a UI".
 - **Something it names has gone** (a device, a tariff, an era): it opens as near as it can and says what is missing.
   Nothing is removed for it.
 
-## 4. The menu
+## 4. Folders and the padlock
+
+31 Dec 2026, the user: "could the users favourites be organised into folders? could we put a padlock like on the overview
+card so users can drag favourites into different order or into a new folder?". Offered: folders arranged in the ⚙︎ panel
+alone; the padlock in the menu as well (chosen); headings that do not fold.
+
+- **One level.** A folder goes in no folder. Folders and loose favourites share one order.
+- **A record of its own** (`favourite_folders`): the menu's outline, ids in order, a folder as `{id, name, ids}`. The list of
+  favourites is as it was, in the same order, so an EMT from before folders still reads it. `favourites.arrange` puts the two
+  together: a favourite the outline does not name goes at the end, a name with no favourite is dropped.
+- **A move, not an order.** The page sends what moved, to which folder and before what, as each change is one change (§1).
+- **The padlock is on Charts alone**, where the page can redraw the menu. While it is open a line is not a link, so a drag
+  that misses does not change the chart. Every folder is open then, to be dropped into.
+- **A drag moves nothing until it ends.** A line shows the place: the list does not shift under the pointer, and the grip keeps
+  the pointer on a phone. Escape stops it. The arrow keys go through the same places (`favSlots`).
+- **Removing a folder** leaves its favourites in its place. Two folders never share a name, so a file can name the folder.
+- **Which are closed** is each browser's own; one closed takes the accent colour when the favourite on screen is in it.
+
+## 5. The menu
 
 Open on Charts, folded elsewhere with an arrow to open it. Each line is a link, `/charts?fav=<id>`, that works from
 anywhere, such as a Home Assistant dashboard. With Charts already open it changes in place. The address loses its `fav`

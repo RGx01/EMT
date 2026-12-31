@@ -455,7 +455,13 @@
   .bar-fav-star { background:none; border:0; cursor:pointer; font-size:19px; line-height:1; padding:2px 5px; color:var(--muted); }
   .bar-fav-star.on { color:#f5b301; }
   .fav-grip { cursor:grab; touch-action:none; background:none; border:0; color:var(--muted); font-size:16px; padding:2px 6px; }
-  .era-row.dragging { opacity:.55; }
+  /* Dragging a favourite or a folder: it stays where it is, faint, and a line shows where it will go */
+  .fav-dragging { opacity:.45; }
+  .fav-drop-before { box-shadow:0 -2px 0 var(--accent); }
+  .fav-drop-end::after { content:''; display:block; height:2px; margin-top:-2px; background:var(--accent); }
+  body.fav-drag-active, body.fav-drag-active * { cursor:grabbing !important; }
+  .fav-arrange .fav-in:not(:has(> [data-item]))::before { content:'Drag a favourite here'; display:block; padding:6px 8px; font-size:11px; color:var(--muted); font-style:italic; }
+  #favs-list .fav-in { margin-left:26px; border-left:1px solid var(--border); padding-left:8px; }
 </style>
 {% endblock %}
 
@@ -527,10 +533,11 @@
       <button class="btn btn-secondary btn-sm" onclick="favsClose()" aria-label="Close">✕</button>
     </div>
     <div class="eras-sub">Usage Stats charts kept with their settings, listed under Charts in the menu for everyone who uses this
-      EMT. Add one with the ☆ on Usage Stats. Drag ⠿ to change the order.</div>
-    <div id="favs-list"></div>
+      EMT. Add one with the ☆ on Usage Stats. Drag ⠿ to change the order, or into a folder.</div>
+    <div id="favs-list" class="fav-arrange"></div>
     <div class="era-error" id="favs-error"></div>
     <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-secondary btn-sm" onclick="folderOpen(null)">+ New folder</button>
       <button class="btn btn-secondary btn-sm" onclick="favsDownload()" id="favs-download">⬇ Download</button>
       <button class="btn btn-secondary btn-sm" onclick="document.getElementById('favs-file').click()">⬆ Add from a file</button>
       <input type="file" id="favs-file" accept=".json,application/json" style="display:none" onchange="favsImport(this)">
@@ -544,12 +551,29 @@
     <form class="era-form" id="fav-form" onsubmit="favSubmit(event)">
       <label class="wide">Name<input name="name" maxlength="60" required autocomplete="off"></label>
       <label class="wide" id="fav-when-wrap">Opens on<select name="when"></select></label>
+      <label class="wide">Folder<select name="folder" onchange="favFolderPick()"></select></label>
+      <label class="wide" id="fav-folder-new">New folder's name<input name="folderName" maxlength="60" autocomplete="off"></label>
       <div class="era-error" id="fav-error"></div>
       <div class="wide" style="display:flex;gap:8px;">
         <button type="submit" class="btn btn-primary btn-sm">Save</button>
         <button type="button" class="btn btn-secondary btn-sm" id="fav-new" onclick="favSaveNew()" title="Keep this as another favourite">Save as new</button>
         <button type="button" class="btn btn-secondary btn-sm" onclick="favClose()">Cancel</button>
         <button type="button" class="btn btn-secondary btn-sm" id="fav-remove" style="margin-left:auto;" onclick="favRemove()">Remove</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="eras-backdrop" id="folder-backdrop" onclick="if(event.target===this)folderClose()">
+  <div class="eras-panel" role="dialog" aria-modal="true" aria-labelledby="folder-title" style="max-width:420px;">
+    <div class="eras-head"><h3 id="folder-title"></h3>
+      <button class="btn btn-secondary btn-sm" onclick="folderClose()" aria-label="Close">✕</button></div>
+    <form class="era-form" id="folder-form" onsubmit="folderSubmit(event)">
+      <label class="wide">Name<input name="name" maxlength="60" required autocomplete="off"></label>
+      <div class="era-error" id="folder-error"></div>
+      <div class="wide" style="display:flex;gap:8px;">
+        <button type="submit" class="btn btn-primary btn-sm">Save</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="folderClose()">Cancel</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="folder-remove" style="margin-left:auto;" onclick="folderRemove()" title="The folder goes; its favourites stay in the menu">Remove folder</button>
       </div>
     </form>
   </div>
@@ -2115,7 +2139,13 @@ function barLoadState(availableYears) {
 // A Usage Stats view kept under a name, one list for everyone on this EMT (favourites.py), listed under Charts in the
 // menu. A favourite holds only what its view reads (barFavState), so it changes nothing another view is set to; the day
 // or month on screen is not part of it (`when`: what it opens on), so moving to another is not a change.
-var barFavs = {{ (favourite_charts or [])|tojson }};
+var barFavs = [], barFavMenu = [];     // the favourites in the menu's order; the menu: an id, or a folder {id, name, ids}
+{{ (favourite_menu or [])|tojson }}.forEach(function(x) {
+  var its = x.favourites || [x], ids = its.map(function(f) { return f.id; });
+  barFavs = barFavs.concat(its);
+  barFavMenu.push(x.favourites ? {id: x.id, name: x.name, ids: ids} : x.id);
+});
+var favArranging = false;              // the padlock: open, the menu's lines are dragged into place and do not open
 var barFavId = null;                   // the favourite opened; null once the reader goes to another view
 try { barFavId = localStorage.getItem(EMT.lsKey('emt_bar_fav')); } catch (e) {}
 var barFavTomorrow = false;            // a favourite opening on tomorrow, waiting to know there is a plan for it
@@ -2335,19 +2365,155 @@ function barFavNavSync() {
     a.classList.toggle('active', is);
     if (is) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-}
-function barFavNavRender() {
-  var nav = document.getElementById('nav-charts');
-  if (!nav) return;
-  nav.querySelectorAll('a[data-sub^="fav:"]').forEach(function(a) { a.remove(); });
-  barFavs.forEach(function(f) {
-    var a = document.createElement('a');
-    a.href = apiUrl('/charts?fav=' + f.id); a.title = f.name; a.setAttribute('data-sub', 'fav:' + f.id);
-    a.innerHTML = '<span class="nav-star">\u2605</span><span>' + _eraEsc(f.name) + '</span>';
-    nav.appendChild(a);
+  document.querySelectorAll('#nav-favs [data-folder]').forEach(function(b) {          // closed, it says the one on screen is in it
+    b.classList.toggle('has-active', !!b.nextElementSibling.querySelector('a.active'));
   });
+}
+// The same lines as base.html draws; while the padlock is open, lines to drag instead
+function barFavNavRender() {
+  var nav = document.getElementById('nav-favs');
+  if (!nav) return;
+  var grip = favGrip, by = {};
+  barFavs.forEach(function(f) { by[f.id] = f; });
+  function line(id) {
+    var f = by[id], name = _eraEsc(f.name);
+    return favArranging ? '<div class="nav-item" data-item="' + id + '" title="' + name + '">' + grip(f.name) + '<span>' + name + '</span></div>'
+      : '<a href="' + apiUrl('/charts?fav=' + id) + '" data-sub="fav:' + id + '" title="' + name + '"><span class="nav-star">\u2605</span><span>' + name + '</span></a>';
+  }
+  nav.classList.toggle('fav-arrange', favArranging);
+  nav.innerHTML = barFavMenu.map(function(x) {
+    if (!x.ids) return line(x);
+    var name = _eraEsc(x.name), its = '<div class="fav-in">' + x.ids.map(line).join('') + '</div>';
+    return favArranging
+      ? '<div class="nav-folder" data-item="' + x.id + '"><div class="nav-item fav-head" title="' + name + '">' + grip(x.name) + '<span>' + name + '</span>' +
+        '<button type="button" class="nav-edit" onclick="folderOpen(\'' + x.id + '\')" aria-label="Rename or remove the folder ' + name + '">\u270e</button></div>' + its + '</div>'
+      : '<div class="nav-folder"><button type="button" data-folder="' + x.id + '" title="' + name + '" onclick="navFolder(this)"><span class="nav-tri">\u25b6</span><span>' + name + '</span></button>' + its + '</div>';
+  }).join('');
+  if (favArranging) favWire(nav); else navFoldersSet();
+  document.getElementById('nav-favs-head').hidden = !barFavMenu.length;
+  document.getElementById('nav-favs-new').hidden = !favArranging;
   barFavSync(); barFavNavSync();
 }
+// The padlock beside Favourites, and + New folder under them, on Charts alone (31 Dec 2026, the user: "a padlock like on the
+// overview card")
+function favLock() {
+  favArranging = !favArranging;
+  favLockDraw();
+  barFavNavRender();
+}
+function favLockDraw() {
+  var b = document.getElementById('nav-favs-lock');
+  b.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 ' +
+    (favArranging ? '4.9-.7' : '5 0v2') + '"/></svg>';
+  b.classList.toggle('on', favArranging);
+  b.title = favArranging ? 'Lock the favourites' : 'Unlock to drag the favourites into order and into folders';
+  b.setAttribute('aria-label', b.title);
+}
+(function() {
+  var head = document.getElementById('nav-favs-head'), b = document.createElement('button'), n = document.createElement('button');
+  if (!head) return;
+  b.type = n.type = 'button';
+  b.id = 'nav-favs-lock'; b.onclick = favLock; head.appendChild(b);
+  n.id = 'nav-favs-new'; n.className = 'nav-favs-new'; n.hidden = true; n.textContent = '+ New folder'; n.onclick = function() { folderOpen(null); };
+  document.getElementById('nav-charts').appendChild(n);
+  favLockDraw();
+})();
+
+// ── Dragging favourites and folders, in the menu and in the ⚙︎ panel: any list of [data-item], a folder one with a .fav-in ──
+function favGrip(name) {
+  return '<button type="button" class="fav-grip" aria-label="Move ' + _eraEsc(name) + ': the up and down arrow keys">\u283f</button>';
+}
+function favItems(list) { return [].filter.call(list.children, function(c) { return c.hasAttribute('data-item'); }); }
+// Where `el` can go, top to bottom: {list, before (null, the end), y: the pointer is above this}. A folder goes among the
+// menu's own lines alone. The place it is in is one of them
+function favSlots(root, el) {
+  var out = [], folder = !!el.querySelector('.fav-in');
+  function mid(n) { var b = n.getBoundingClientRect(); return (b.top + b.bottom) / 2; }
+  favItems(root).forEach(function(c) {
+    if (c === el) return;
+    var within = c.querySelector('.fav-in');
+    out.push({list: root, before: c, y: mid(within && !folder ? c.querySelector('.fav-head') : c)});
+    if (!within || folder) return;
+    favItems(within).forEach(function(f) { if (f !== el) out.push({list: within, before: f, y: mid(f)}); });
+    out.push({list: within, before: null, y: c.getBoundingClientRect().bottom});
+  });
+  return out.concat([{list: root, before: null, y: Infinity}]);
+}
+function favSlotNow(slots, el) {
+  var all = favItems(el.parentNode), next = all[all.indexOf(el) + 1] || null;
+  return slots.filter(function(s) { return s.list === el.parentNode && s.before === next; })[0];
+}
+function favMove(root, el, slot) {
+  var folder = slot.list === root ? null : slot.list.closest('[data-item]').getAttribute('data-item');
+  return favPost({op: 'move', id: el.getAttribute('data-item'), folder: folder, before: slot.before && slot.before.getAttribute('data-item')},
+    root.id === 'favs-list' ? 'favs-error' : null);
+}
+function favWire(root) {
+  root.querySelectorAll('.fav-grip').forEach(function(g) {
+    var el = g.closest('[data-item]');
+    g.addEventListener('pointerdown', function(e) { if (!e.button) favDragStart(e, root, el, g); });
+    g.addEventListener('keydown', function(e) {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      var slots = favSlots(root, el), to = slots[slots.indexOf(favSlotNow(slots, el)) + (e.key === 'ArrowUp' ? -1 : 1)];
+      if (to) favMove(root, el, to).then(function() { var b = root.querySelector('[data-item="' + el.getAttribute('data-item') + '"] .fav-grip'); if (b) b.focus(); });
+    });
+  });
+}
+var _favDrag = null;
+function favDragStart(e, root, el, grip) {
+  if (_favDrag) return;
+  e.preventDefault();
+  var y = e.clientY, y0 = y, scroller = root.closest('nav, .eras-backdrop'), slot = null, mark = null;
+  try { grip.setPointerCapture(e.pointerId); } catch (x) {}
+  el.classList.add('fav-dragging');
+  document.body.classList.add('fav-drag-active');
+  function show() {
+    var slots = favSlots(root, el), to = slots.filter(function(s) { return y < s.y; })[0];
+    slot = to === favSlotNow(slots, el) ? null : to;
+    if (mark) mark.classList.remove('fav-drop-before', 'fav-drop-end');
+    mark = slot && (slot.before || slot.list);
+    if (mark) mark.classList.add(slot.before ? 'fav-drop-before' : 'fav-drop-end');
+  }
+  function move(ev) { y = ev.clientY; if (slot || Math.abs(y - y0) > 3) show(); }
+  function up() { _favDrag.end(true); }
+  function cancel() { _favDrag.end(false); }
+  var timer = setInterval(function() {            // held near an edge, a long list scrolls
+    var b = scroller.getBoundingClientRect(), by = y < b.top + 28 ? -7 : y > b.bottom - 28 ? 7 : 0, was = scroller.scrollTop;
+    if (!by || Math.abs(y - y0) <= 3) return;
+    scroller.scrollTop += by;
+    if (scroller.scrollTop !== was) show();
+  }, 30);
+  _favDrag = {end: function(keep) {
+    clearInterval(timer);
+    grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', cancel);
+    el.classList.remove('fav-dragging');
+    document.body.classList.remove('fav-drag-active');
+    if (mark) mark.classList.remove('fav-drop-before', 'fav-drop-end');
+    _favDrag = null;
+    if (keep && slot) favMove(root, el, slot);
+  }};
+  grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', cancel);
+}
+
+// A folder's box: its name, and its removal, which leaves its favourites in the menu
+var _folderEdit = null;
+function folderOpen(id) {
+  var f = favFolders().filter(function(x) { return x.id === id; })[0], form = document.getElementById('folder-form');
+  _folderEdit = f ? id : null;
+  document.getElementById('folder-title').textContent = f ? 'Edit folder' : 'New folder';
+  document.getElementById('folder-remove').style.display = f ? '' : 'none';
+  document.getElementById('folder-error').textContent = '';
+  form.name.value = f ? f.name : '';
+  document.getElementById('folder-backdrop').classList.add('open');
+  form.name.focus();
+}
+function folderClose() { document.getElementById('folder-backdrop').classList.remove('open'); }
+function folderSubmit(ev) {
+  ev.preventDefault();
+  favPost({op: 'folder', id: _folderEdit, name: ev.target.name.value}, 'folder-error', folderClose);
+}
+function folderRemove() { favPost({op: 'unfolder', id: _folderEdit}, 'folder-error', folderClose); }
 document.addEventListener('click', function(e) {       // the list's lines, in place while Charts is open
   var a = e.target.closest && e.target.closest('#nav-charts a');
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
@@ -2425,15 +2591,27 @@ function favOpen(id) {
   document.getElementById('fav-when-wrap').style.display = ch.length ? '' : 'none';
   form.name.value = f ? f.name : barFavName(now, null, when);
   document.getElementById('fav-new').style.display = f ? '' : 'none';
+  var its = id && favFolders().filter(function(x) { return x.ids.indexOf(id) >= 0; })[0];
+  form.folder.innerHTML = [['', 'None']].concat(favFolders().map(function(x) { return [x.id, x.name]; }), [['new', 'New folder\u2026']])
+    .map(function(c) { return '<option value="' + c[0] + '"' + (its && c[0] === its.id ? ' selected' : '') + '>' + _eraEsc(c[1]) + '</option>'; }).join('');
+  form.folderName.value = '';
+  favFolderPick();
   form.when.innerHTML = ch.map(function(c) { return '<option value="' + c[0] + '"' + (c[0] === when ? ' selected' : '') + '>' + _eraEsc(c[1]) + '</option>'; }).join('');
   document.getElementById('fav-backdrop').classList.add('open');
   form.name.focus(); form.name.select();
+}
+function favFolders() { return barFavMenu.filter(function(x) { return x.ids; }); }
+function favFolderPick() {
+  var form = document.getElementById('fav-form'), is = form.folder.value === 'new';
+  document.getElementById('fav-folder-new').style.display = is ? '' : 'none';
+  form.folderName.required = is;
 }
 function favClose() { document.getElementById('fav-backdrop').classList.remove('open'); }
 function favSubmit(ev) {
   ev.preventDefault();
   var form = ev.target, when = form.when.options.length ? form.when.value : 'fixed';
-  favPost({op: 'save', favourite: {id: _favEdit.id, name: form.name.value, when: when, state: when === 'fixed' ? _favEdit.state : barFavBare(_favEdit.state)}}, 'fav-error',
+  var to = form.folder.value;
+  favPost({op: 'save', folder: to === 'new' ? {name: form.folderName.value} : to || null, favourite: {id: _favEdit.id, name: form.name.value, when: when, state: when === 'fixed' ? _favEdit.state : barFavBare(_favEdit.state)}}, 'fav-error',
     function(d) { if (!_favEdit.id) barFavSetId(d.id); favClose(); });
 }
 // The favourite in the box kept as another: the same chart for another day, say. Its name, unless changed, is made afresh
@@ -2441,7 +2619,7 @@ function favSaveNew() {
   var form = document.getElementById('fav-form'), f = barFavById(_favEdit.id), when = form.when.options.length ? form.when.value : 'fixed';
   if (f && form.name.value.trim() === f.name) form.name.value = barFavName(barFavBare(_favEdit.state), null, when);
   _favEdit.id = null;
-  favSubmit({preventDefault: function() {}, target: form});
+  if (form.reportValidity()) favSubmit({preventDefault: function() {}, target: form});
 }
 function favRemove() { favPost({op: 'delete', id: _favEdit.id}, 'fav-error', favClose); }
 // The favourite opened, with the settings on screen: its name kept, and its date where it still has one
@@ -2470,7 +2648,7 @@ function favPost(body, errId, done) {
   return fetch(apiUrl('/api/favourite-charts'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
     .then(function(r) { return r.json(); }).then(function(d) {
       if (!d.ok) throw new Error(d.error || 'Not saved');
-      barFavs = d.favourites;
+      barFavs = d.favourites; barFavMenu = d.menu;
       if (done) done(d);
       barFavNavRender(); favsRender();
       return d;
@@ -2486,55 +2664,26 @@ function favsOpen() {
   document.getElementById('favs-backdrop').classList.add('open');
   favsRender();
   fetch(apiUrl('/api/favourite-charts')).then(function(r) { return r.json(); }).then(function(d) {
-    if (d.favourites) { barFavs = d.favourites; barFavNavRender(); favsRender(); }
+    if (d.favourites) { barFavs = d.favourites; barFavMenu = d.menu; barFavNavRender(); favsRender(); }
   }).catch(function() {});
 }
 function favsClose() { document.getElementById('favs-backdrop').classList.remove('open'); }
 function favsRender() {
   var el = document.getElementById('favs-list');
   document.getElementById('favs-download').disabled = !barFavs.length;
-  if (!barFavs.length) { el.innerHTML = '<div class="eras-sub">None yet.</div>'; return; }
-  el.innerHTML = barFavs.map(function(f) {
-    var on = favWhenChoices(f.state).filter(function(c) { return c[0] === f.when; })[0];
-    return '<div class="era-row" data-id="' + f.id + '"><button type="button" class="fav-grip" aria-label="Move ' + _eraEsc(f.name) + ': the up and down arrow keys">\u283f</button>' +
+  if (!barFavMenu.length) { el.innerHTML = '<div class="eras-sub">None yet.</div>'; return; }
+  function row(id) {
+    var f = barFavById(id), on = favWhenChoices(f.state).filter(function(c) { return c[0] === f.when; })[0];
+    return '<div class="era-row" data-item="' + id + '">' + favGrip(f.name) +
       '<div class="era-main"><div class="era-label">' + _eraEsc(f.name) + '</div>' + (on ? '<div class="era-meta">Opens on: ' + _eraEsc(on[1]) + '</div>' : '') + '</div>' +
-      '<div class="era-actions"><button type="button" class="btn btn-secondary btn-sm" onclick="favOpen(\'' + f.id + '\')">Edit</button></div></div>';
+      '<div class="era-actions"><button type="button" class="btn btn-secondary btn-sm" onclick="favOpen(\'' + id + '\')">Edit</button></div></div>';
+  }
+  el.innerHTML = barFavMenu.map(function(x) {
+    return x.ids ? '<div data-item="' + x.id + '"><div class="era-row fav-head">' + favGrip(x.name) + '<div class="era-main"><div class="era-label"><span style="margin-right:7px;">\ud83d\udcc1</span>' + _eraEsc(x.name) + '</div></div>' +
+      '<div class="era-actions"><button type="button" class="btn btn-secondary btn-sm" onclick="folderOpen(\'' + x.id + '\')">Edit</button></div></div>' +
+      '<div class="fav-in">' + x.ids.map(row).join('') + '</div></div>' : row(x);
   }).join('');
-  el.querySelectorAll('.fav-grip').forEach(function(g) {
-    g.addEventListener('pointerdown', favsDrag);
-    g.addEventListener('keydown', function(e) {
-      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-      e.preventDefault();
-      var row = g.parentNode, id = row.getAttribute('data-id'), to = e.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
-      if (!to) return;
-      row.parentNode.insertBefore(row, e.key === 'ArrowUp' ? to : to.nextSibling);
-      favsOrder().then(function() { var b = el.querySelector('[data-id="' + id + '"] .fav-grip'); if (b) b.focus(); });
-    });
-  });
-}
-function favsOrder() {
-  return favPost({op: 'order', ids: [].map.call(document.querySelectorAll('#favs-list .era-row'), function(r) { return r.getAttribute('data-id'); })}, 'favs-error');
-}
-function favsDrag(e) {
-  var grip = e.currentTarget, row = grip.parentNode, list = row.parentNode, moved = false;
-  e.preventDefault();
-  row.classList.add('dragging');
-  function move(ev) {
-    var over = [].filter.call(list.children, function(r) { var b = r.getBoundingClientRect(); return r !== row && ev.clientY > b.top && ev.clientY < b.bottom; })[0];
-    if (!over) return;
-    var b = over.getBoundingClientRect(), after = ev.clientY > (b.top + b.bottom) / 2;
-    if ((after ? over.nextSibling : over) === row || (after ? over : over.previousSibling) === row) return;
-    list.insertBefore(row, after ? over.nextSibling : over);
-    moved = true;
-  }
-  function up() {
-    ['pointermove', 'pointerup', 'pointercancel'].forEach(function(n, i) { document.removeEventListener(n, i ? up : move); });
-    row.classList.remove('dragging');
-    if (moved) favsOrder();
-  }
-  document.addEventListener('pointermove', move);
-  document.addEventListener('pointerup', up);
-  document.addEventListener('pointercancel', up);
+  favWire(el);
 }
 function favsDownload() {
   fetch(apiUrl('/api/favourite-charts?file=1')).then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }).then(function(b) {
@@ -2559,7 +2708,9 @@ function favsImport(input) {
 }
 document.addEventListener('keydown', function(e) {
   if (e.key !== 'Escape') return;
-  if (document.getElementById('fav-backdrop').classList.contains('open')) favClose(); else favsClose();
+  if (_favDrag) _favDrag.end(false);
+  else if (document.getElementById('folder-backdrop').classList.contains('open')) folderClose();
+  else if (document.getElementById('fav-backdrop').classList.contains('open')) favClose(); else favsClose();
 });
 
 

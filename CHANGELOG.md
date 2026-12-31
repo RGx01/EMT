@@ -39,6 +39,9 @@ internal name for everything before the first public release and never appears i
   opens on today, or this billing period, unless you choose another. Change a setting on one and **Update** keeps it, or
   **Save as new** makes another; **Undo** takes back an **Update**. The same chart can be kept for today and for tomorrow. Click **★** to rename or remove
   it. **Favourite charts** in the ⚙︎ menu has the order, and a file to share them. They are in EMT's backups.
+- **Folders for favourites.** On Charts, unlock the padlock beside **Favourites** in the menu to drag favourites into order
+  and into folders. **+ New folder** makes one; removing a folder leaves its favourites in the menu. The box behind the star has the
+  folder too. Everyone who uses this EMT has the same folders, and each browser remembers which are closed.
 - **A wider menu.** Drag the menu's right edge to change its width, so that long favourite names fit; double-click the edge
   to go back. Each browser keeps its own width. A long list now scrolls, and the menu on a phone is a little wider.
 - **The Overview spreads out its refreshes.** Its cards all asked for their figures at the same moment each minute, which
