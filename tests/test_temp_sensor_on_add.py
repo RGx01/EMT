@@ -31,15 +31,15 @@ def _fn(name):
 class TheAddForm(unittest.TestCase):
 
     def test_it_asks_beside_the_power_sensor(self):
-        form = PAGE[PAGE.index('<div id="ad-hp-fields">'):PAGE.index("<!-- Common fields -->")]
-        self.assertIn('id="ad-temp-sensor"', form)
+        form = PAGE[PAGE.index('<div id="newdev-hp-fields">'):PAGE.index("<!-- Common fields -->")]
+        self.assertIn('id="newdev-temp-sensor"', form)
         self.assertIn('data-field="temp"', form)
-        self.assertIn('<span id="ad-temp-label">Outdoor</span> Temperature Sensor', form)
+        self.assertIn('<span id="newdev-temp-label">Outdoor</span> Temperature Sensor', form)
 
     def test_named_for_the_type_and_cleared_each_time(self):
         add = _fn("addDevice")
-        self.assertIn("document.getElementById('ad-temp-label').textContent       = type === 'water_heater' ? 'Tank' : 'Outdoor';", add)
-        self.assertIn("'ad-temp-sensor'", add)
+        self.assertIn("document.getElementById('newdev-temp-label').textContent       = type === 'water_heater' ? 'Tank' : 'Outdoor';", add)
+        self.assertIn("'newdev-temp-sensor'", add)
 
     def test_saved_as_the_card_saves_it(self):
         self.assertIn("if (tmp) meta[type === 'water_heater' ? 'tank_temp_sensor' : 'outdoor_temp_sensor'] = tmp;",

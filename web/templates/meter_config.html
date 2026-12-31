@@ -61,11 +61,12 @@
   <div class="card">
     <div style="font-size:13px;font-weight:600;margin-bottom:4px;">Add a device</div>
     <div style="font-size:12px;color:var(--muted);margin-bottom:14px;">A device is metered inside the house: EMT splits the house's grid import between its devices and prices each share.</div>
-    <div class="ad-types">
-      <button class="ad-type" data-type="battery" onclick="addDevice('battery')">🔋<span>House Battery</span></button>
-      <button class="ad-type" data-type="ev" onclick="addDevice('ev')">🚗<span>EV Charger</span></button>
-      <button class="ad-type" data-type="heat_pump" onclick="addDevice('heat_pump')">♨️<span>Heat Pump</span></button>
-      <button class="ad-type" data-type="water_heater" onclick="addDevice('water_heater')">🚿<span>Water Heater</span></button>
+    {# Never a class or id starting "ad-": ad blockers hide those (EasyList hides .ad-type; issue 442) #}
+    <div class="newdev-types">
+      <button class="newdev-type" data-type="battery" onclick="addDevice('battery')">🔋<span>House Battery</span></button>
+      <button class="newdev-type" data-type="ev" onclick="addDevice('ev')">🚗<span>EV Charger</span></button>
+      <button class="newdev-type" data-type="heat_pump" onclick="addDevice('heat_pump')">♨️<span>Heat Pump</span></button>
+      <button class="newdev-type" data-type="water_heater" onclick="addDevice('water_heater')">🚿<span>Water Heater</span></button>
     </div>
   </div>
   <div id="add-device-form" style="display:none;">
@@ -78,28 +79,28 @@
       <!-- Device name -->
       <div class="form-group" style="margin-bottom:20px;">
         <label style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;">Device Name</label>
-        <input type="text" id="ad-device-name" style="margin-top:6px;" placeholder="e.g. House Battery">
+        <input type="text" id="newdev-device-name" style="margin-top:6px;" placeholder="e.g. House Battery">
       </div>
 
       <!-- Battery fields -->
-      <div id="ad-battery-fields">
+      <div id="newdev-battery-fields">
         <div class="form-group" style="margin-bottom:20px;">
           <label style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;">State of Charge Sensor <span style="font-weight:400;">(optional)</span></label>
           <div style="margin-top:6px;position:relative;">
-            <input type="text" id="ad-soc-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="ad-entity" data-field="soc">
-            <div id="ad-soc-sensor_drop" class="entity-drop"></div>
+            <input type="text" id="newdev-soc-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="newdev-entity" data-field="soc">
+            <div id="newdev-soc-sensor_drop" class="entity-drop"></div>
           </div>
           <small style="color:var(--muted);">Battery SoC in % (0–100). Enables the SoC dial on Live Power.</small>
         </div>
         <div class="form-group" style="margin-bottom:20px;">
           <label style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;">Inverter Power Sensor <span style="font-weight:400;">(optional)</span></label>
           <div style="margin-top:6px;position:relative;">
-            <input type="text" id="ad-inverter-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="ad-entity" data-field="inverter">
-            <div id="ad-inverter-sensor_drop" class="entity-drop"></div>
+            <input type="text" id="newdev-inverter-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="newdev-entity" data-field="inverter">
+            <div id="newdev-inverter-sensor_drop" class="entity-drop"></div>
           </div>
           <div class="checkbox-row" style="margin-top:8px;">
-            <input type="checkbox" id="ad-invert">
-            <label for="ad-invert">Invert sensor value — <span style="font-weight:400;color:var(--muted);">tick if positive = charging, negative = discharging</span></label>
+            <input type="checkbox" id="newdev-invert">
+            <label for="newdev-invert">Invert sensor value — <span style="font-weight:400;color:var(--muted);">tick if positive = charging, negative = discharging</span></label>
           </div>
           <small style="color:var(--muted);">Live inverter power in W or kW. Enables the inverter gauge on Live Power.</small>
         </div>
@@ -107,38 +108,38 @@
       </div>
 
       <!-- EV fields -->
-      <div id="ad-ev-fields">
+      <div id="newdev-ev-fields">
         <div class="form-group" style="margin-bottom:20px;">
           <label style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;">Charger Power Sensor <span style="font-weight:400;">(optional)</span></label>
           <div style="margin-top:6px;position:relative;">
-            <input type="text" id="ad-ev-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="ad-entity" data-field="ev">
-            <div id="ad-ev-sensor_drop" class="entity-drop"></div>
+            <input type="text" id="newdev-ev-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="newdev-entity" data-field="ev">
+            <div id="newdev-ev-sensor_drop" class="entity-drop"></div>
           </div>
           <div class="checkbox-row" style="margin-top:8px;">
-            <input type="checkbox" id="ad-v2x">
-            <label for="ad-v2x">V2X / Vehicle-to-Grid capable — <span style="font-weight:400;color:var(--muted);">shows bidirectional gauge on Live Power (use import-only sensor regardless)</span></label>
+            <input type="checkbox" id="newdev-v2x">
+            <label for="newdev-v2x">V2X / Vehicle-to-Grid capable — <span style="font-weight:400;color:var(--muted);">shows bidirectional gauge on Live Power (use import-only sensor regardless)</span></label>
           </div>
 
         </div>
       </div>
 
       <!-- Heat pump and water heater fields: a power sensor -->
-      <div id="ad-hp-fields">
+      <div id="newdev-hp-fields">
         <div class="form-group" style="margin-bottom:20px;">
-          <label style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;"><span id="ad-hp-label">Heat Pump</span> Power Sensor <span style="font-weight:400;">(optional)</span></label>
+          <label style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;"><span id="newdev-hp-label">Heat Pump</span> Power Sensor <span style="font-weight:400;">(optional)</span></label>
           <div style="margin-top:6px;position:relative;">
-            <input type="text" id="ad-hp-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="ad-entity" data-field="hp">
-            <div id="ad-hp-sensor_drop" class="entity-drop"></div>
+            <input type="text" id="newdev-hp-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="newdev-entity" data-field="hp">
+            <div id="newdev-hp-sensor_drop" class="entity-drop"></div>
           </div>
         </div>
         <!-- a heat pump's outdoor temperature or a water heater's tank, here as on its card (12 Dec 2026, the user) -->
         <div class="form-group" style="margin-bottom:20px;">
-          <label style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;"><span id="ad-temp-label">Outdoor</span> Temperature Sensor <span style="font-weight:400;">(optional)</span></label>
+          <label style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;"><span id="newdev-temp-label">Outdoor</span> Temperature Sensor <span style="font-weight:400;">(optional)</span></label>
           <div style="margin-top:6px;position:relative;">
-            <input type="text" id="ad-temp-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="ad-entity" data-field="temp">
-            <div id="ad-temp-sensor_drop" class="entity-drop"></div>
+            <input type="text" id="newdev-temp-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="newdev-entity" data-field="temp">
+            <div id="newdev-temp-sensor_drop" class="entity-drop"></div>
           </div>
-          <small id="ad-temp-hint" style="color:var(--muted);"></small>
+          <small id="newdev-temp-hint" style="color:var(--muted);"></small>
         </div>
       </div>
 
@@ -146,15 +147,15 @@
       <div class="form-group" style="margin-bottom:20px;">
         <label style="font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em;">Read Sensor — Cumulative kWh</label>
         <div style="margin-top:6px;position:relative;">
-          <input type="text" id="ad-read-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="ad-entity" data-field="read">
-          <div id="ad-read-sensor_drop" class="entity-drop"></div>
+          <input type="text" id="newdev-read-sensor" placeholder="Search or type entity ID..." autocomplete="off" class="newdev-entity" data-field="read">
+          <div id="newdev-read-sensor_drop" class="entity-drop"></div>
         </div>
-        <small id="ad-read-hint" style="color:var(--muted);">Cumulative import kWh from your device integration or CT clamp via PowerCalc.</small>
+        <small id="newdev-read-hint" style="color:var(--muted);">Cumulative import kWh from your device integration or CT clamp via PowerCalc.</small>
       </div>
 
       <div style="display:flex;gap:12px;justify-content:flex-end;">
         <button class="btn btn-secondary" onclick="closeAddDevice()">Cancel</button>
-        <button class="btn btn-primary" id="ad-confirm-btn" onclick="confirmAddDevice()">Add Device</button>
+        <button class="btn btn-primary" id="newdev-confirm-btn" onclick="confirmAddDevice()">Add Device</button>
       </div>
     </div>
   </div>
@@ -457,16 +458,16 @@
 .cfg-tab-note { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; }
 .cfg-tab-flag { color: #e0a020; }
 .cfg-off { display: none !important; }
-.ad-types { display: flex; gap: 10px; flex-wrap: wrap; }
-.ad-type {
+.newdev-types { display: flex; gap: 10px; flex-wrap: wrap; }
+.newdev-type {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   min-width: 130px; padding: 16px 12px;
   border: 1px solid var(--border); border-radius: var(--radius);
   background: var(--bg); color: var(--text); font-size: 24px; font-family: var(--sans); cursor: pointer;
 }
-.ad-type span { font-size: 13px; }
-.ad-type:hover { border-color: var(--accent); }
-.ad-type.active { border-color: var(--accent); background: rgba(0,212,170,0.08); }
+.newdev-type span { font-size: 13px; }
+.newdev-type:hover { border-color: var(--accent); }
+.newdev-type.active { border-color: var(--accent); background: rgba(0,212,170,0.08); }
 .info-box {
   background: rgba(0,212,170,0.06);
   border: 1px solid rgba(0,212,170,0.25);
@@ -1043,8 +1044,8 @@ function buildMainCards(meterId, meter) {
       '<input type="hidden" class="js-meter-id" data-meter="' + meterId + '" value="' + esc(meterId) + '">' +
       '<div class="form-group"><label>Site Name</label>' +
         '<input type="text" class="js-meta" data-meter="' + meterId + '" data-key="site" value="' + esc(meta.site||'') + '"></div>' +
-      '<div class="form-group"><div style="font-size:12px;color:var(--muted);padding:6px 10px;background:var(--bg);border:1px solid var(--border);border-radius:4px;">' +
-        '⚡ Supplier is recorded per billing period — set it on the <a href="billing-history" style="color:var(--accent);">Billing History</a> page.' +
+      '<div class="form-group"><label>Supplier</label><div style="font-size:13px;color:var(--muted);padding:8px 12px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);">' +
+        '⚡ Recorded per billing period — set it on the <a href="billing-history" style="color:var(--accent);">Billing History</a> page.' +
         '</div></div>' +
       '<div class="form-group"><label>First day of your billing period</label>' +
         '<input type="number" min="1" max="28" class="js-meta js-meta-int" data-meter="' + meterId + '" data-key="billing_day" value="' + (meta.billing_day||1) + '"></div>' +
@@ -1054,8 +1055,8 @@ function buildMainCards(meterId, meter) {
           : '<select class="js-meta js-meta-int" data-meter="' + meterId + '" data-key="block_minutes"><option value="5"' + (meta.block_minutes===5?' selected':'') + '>5 min</option><option value="15"' + (meta.block_minutes===15?' selected':'') + '>15 min</option><option value="30"' + ((meta.block_minutes||30)===30?' selected':'') + '>30 min</option></select>') +
       '</div>' +
       '<div class="form-group"><label>Timezone</label>' +
-        buildTzSelectForMeter(meterId, meta.timezone||'UTC') + '</div>' +
-      '<div style="font-size:11px;color:var(--muted);margin-top:-8px;margin-bottom:8px;">Used to assign blocks to the correct local day. UK: Europe/London</div>' +
+        buildTzSelectForMeter(meterId, meta.timezone||'UTC') +
+        '<small style="color:var(--muted);">Used to assign blocks to the correct local day. UK: Europe/London</small></div>' +
 
       '<div class="form-group" style="grid-column:1/-1;"><label>Postcode Prefix <span style="color:var(--muted);font-weight:400;">(optional — enables Carbon Intensity forecast)</span></label>' +
         '<input type="text" class="js-meta" data-meter="' + meterId + '" data-key="postcode_prefix" value="' + esc(meta.postcode_prefix||'') + '" placeholder="e.g. DE, SW1, M" style="max-width:200px;">' +
@@ -2433,7 +2434,7 @@ function executeDelete() {
 function addDevice(type) {
   _addDeviceType = type;
   showTab('add');
-  document.querySelectorAll('.ad-type').forEach(function(b) { b.classList.toggle('active', b.dataset.type === type); });
+  document.querySelectorAll('.newdev-type').forEach(function(b) { b.classList.toggle('active', b.dataset.type === type); });
 
   var titles    = { battery: '🔋 Add House Battery', ev: '🚗 Add EV Charger', heat_pump: '♨️ Add Heat Pump',
                     water_heater: '🚿 Add Water Heater' };
@@ -2447,45 +2448,45 @@ function addDevice(type) {
 
   document.getElementById('add-device-title').textContent    = titles[type];
   document.getElementById('add-device-subtitle').textContent = subtitles[type];
-  document.getElementById('ad-device-name').value            = defaults[type];
-  document.getElementById('ad-confirm-btn').textContent      = 'Add ' + defaults[type];
+  document.getElementById('newdev-device-name').value            = defaults[type];
+  document.getElementById('newdev-confirm-btn').textContent      = 'Add ' + defaults[type];
 
   // Clear all sensor fields
-  ['ad-soc-sensor','ad-inverter-sensor','ad-ev-sensor','ad-hp-sensor','ad-temp-sensor','ad-read-sensor'].forEach(function(id) {
+  ['newdev-soc-sensor','newdev-inverter-sensor','newdev-ev-sensor','newdev-hp-sensor','newdev-temp-sensor','newdev-read-sensor'].forEach(function(id) {
     document.getElementById(id).value = '';
   });
-  document.getElementById('ad-invert').checked = false;
-  document.getElementById('ad-v2x').checked    = false;
-  // ad-ev-inverter-possible and ad-hp-inverter-possible removed in 2.9.0
+  document.getElementById('newdev-invert').checked = false;
+  document.getElementById('newdev-v2x').checked    = false;
+  // newdev-ev-inverter-possible and newdev-hp-inverter-possible removed in 2.9.0
 
   // (device rate removed in 3.1.0 — devices always follow the main meter's rate)
 
   // Show/hide type-specific fields
-  document.getElementById('ad-battery-fields').style.display = type === 'battery'   ? '' : 'none';
-  document.getElementById('ad-read-hint').innerHTML = type === 'battery' ? BATTERY_SENSOR_HINT
+  document.getElementById('newdev-battery-fields').style.display = type === 'battery'   ? '' : 'none';
+  document.getElementById('newdev-read-hint').innerHTML = type === 'battery' ? BATTERY_SENSOR_HINT
     : 'Cumulative import kWh from your device integration or CT clamp via PowerCalc.';
-  document.getElementById('ad-ev-fields').style.display      = type === 'ev'        ? '' : 'none';
-  document.getElementById('ad-hp-fields').style.display      = type === 'heat_pump' || type === 'water_heater' ? '' : 'none';
-  document.getElementById('ad-hp-label').textContent         = type === 'water_heater' ? 'Water Heater' : 'Heat Pump';
-  document.getElementById('ad-temp-label').textContent       = type === 'water_heater' ? 'Tank' : 'Outdoor';
-  document.getElementById('ad-temp-hint').textContent        = type === 'water_heater'
+  document.getElementById('newdev-ev-fields').style.display      = type === 'ev'        ? '' : 'none';
+  document.getElementById('newdev-hp-fields').style.display      = type === 'heat_pump' || type === 'water_heater' ? '' : 'none';
+  document.getElementById('newdev-hp-label').textContent         = type === 'water_heater' ? 'Water Heater' : 'Heat Pump';
+  document.getElementById('newdev-temp-label').textContent       = type === 'water_heater' ? 'Tank' : 'Outdoor';
+  document.getElementById('newdev-temp-hint').textContent        = type === 'water_heater'
     ? 'The water\'s temperature in the tank: a gauge on its Overview card, and on its chart.'
     : 'The outside temperature your heat pump works against: a gauge on its Overview card, and on its chart.';
 
   setupAdEntityDropdowns();
   document.getElementById('add-device-form').style.display = 'block';
-  setTimeout(function() { document.getElementById('ad-device-name').focus(); }, 100);
+  setTimeout(function() { document.getElementById('newdev-device-name').focus(); }, 100);
 }
 
 function closeAddDevice() {
   document.getElementById('add-device-form').style.display = 'none';
-  document.querySelectorAll('.ad-type').forEach(function(b) { b.classList.remove('active'); });
+  document.querySelectorAll('.newdev-type').forEach(function(b) { b.classList.remove('active'); });
   _addDeviceType = null;
 }
 
 function confirmAddDevice() {
   var type    = _addDeviceType;
-  var devName = document.getElementById('ad-device-name').value.trim();
+  var devName = document.getElementById('newdev-device-name').value.trim();
   if (!devName) { alert('Please enter a device name.'); return; }
 
   // Name uniqueness check
@@ -2510,20 +2511,20 @@ function confirmAddDevice() {
   };
 
   if (type === 'battery') {
-    var soc = document.getElementById('ad-soc-sensor').value.trim();
-    var inv = document.getElementById('ad-inverter-sensor').value.trim();
+    var soc = document.getElementById('newdev-soc-sensor').value.trim();
+    var inv = document.getElementById('newdev-inverter-sensor').value.trim();
     if (soc) meta.soc_sensor = soc;
     if (inv) meta.inverter_power_sensor = inv;
-    if (document.getElementById('ad-invert').checked) meta.inverter_power_invert = true;
+    if (document.getElementById('newdev-invert').checked) meta.inverter_power_invert = true;
   } else if (type === 'ev') {
-    var evp = document.getElementById('ad-ev-sensor').value.trim();
+    var evp = document.getElementById('newdev-ev-sensor').value.trim();
     if (evp) meta.device_power_sensor = evp;
-    if (document.getElementById('ad-v2x').checked) meta.v2x_capable = true;
+    if (document.getElementById('newdev-v2x').checked) meta.v2x_capable = true;
     // inverter_possible removed
   } else if (type === 'heat_pump' || type === 'water_heater') {
-    var hpp = document.getElementById('ad-hp-sensor').value.trim();
+    var hpp = document.getElementById('newdev-hp-sensor').value.trim();
     if (hpp) meta.device_power_sensor = hpp;
-    var tmp = document.getElementById('ad-temp-sensor').value.trim();
+    var tmp = document.getElementById('newdev-temp-sensor').value.trim();
     if (tmp) meta[type === 'water_heater' ? 'tank_temp_sensor' : 'outdoor_temp_sensor'] = tmp;
 
   }
@@ -2532,7 +2533,7 @@ function confirmAddDevice() {
     meta:     meta,
     channels: {
       import: {
-        read:  document.getElementById('ad-read-sensor').value.trim(),
+        read:  document.getElementById('newdev-read-sensor').value.trim(),
         rate:  '',
         rates: [], reads: []
       }
@@ -2547,7 +2548,7 @@ function confirmAddDevice() {
 }
 
 function setupAdEntityDropdowns() {
-  document.querySelectorAll('.ad-entity').forEach(function(input) {
+  document.querySelectorAll('.newdev-entity').forEach(function(input) {
     if (input._adHandler) input.removeEventListener('input', input._adHandler);
     input._adHandler = function() {
       var drop = document.getElementById(input.id + '_drop');

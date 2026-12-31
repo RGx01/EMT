@@ -393,6 +393,8 @@
 
     /* ── Form elements ── */
     .form-group { margin-bottom: 14px; }
+    /* A field's note goes under it, also under a narrow field (issue 440) */
+    .form-group > small { display: block; margin-top: 4px; }
 
     label {
       display: block;
@@ -426,6 +428,9 @@
       outline: none;
       border-color: var(--accent);
     }
+
+    /* The number clear of its arrows (issue 441) */
+    input[type=number]::-webkit-inner-spin-button { margin-left: 8px; }
 
     select option { background: var(--surface); }
 
@@ -625,7 +630,7 @@
     <div class="nav-grip" id="nav-grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Menu width"
          aria-valuemin="180" aria-valuemax="480" title="Drag to change the menu's width · double-click to reset"></div>
     <div class="sidebar-brand">
-      <img class="logo" src="{{ url_for('serve_logo') }}" alt="Energy Meter Tracker" title="Toggle light/dark mode" style="cursor:pointer;" onclick="globalToggleTheme()" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
+      <img class="logo" src="{{ url_for('serve_logo', v=app_version) }}" width="1563" height="625" decoding="sync" alt="Energy Meter Tracker" title="Toggle light/dark mode" style="cursor:pointer;" onclick="globalToggleTheme()" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
       <span style="display:none;font-family:var(--mono);font-size:12px;font-weight:600;color:var(--accent);letter-spacing:0.08em;text-transform:uppercase;">Energy Meter<br>Tracker</span>
       <p>Home Assistant Add-on</p>
     </div>

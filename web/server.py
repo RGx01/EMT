@@ -1021,7 +1021,13 @@ def serve_logo():
     import os
     p = "/app/logo.png"
     if os.path.exists(p):
-        return send_file(p, mimetype="image/png")
+        if request.args.get("v") != APP_VERSION:
+            return send_file(p, mimetype="image/png")
+        # Kept by the browser: asked for again on every page, it flickered (issue 443). Its address
+        # carries the version, so an update brings a new one.
+        resp = send_file(p, mimetype="image/png", max_age=60 * 60 * 24 * 365)
+        resp.cache_control.immutable = True
+        return resp
     return "", 404
 
 

@@ -64,6 +64,12 @@ internal name for everything before the first public release and never appears i
   date pickers, are now dark, and Settings' **Archive** and **Clear history** buttons are easier to read.
 - **The Overview's charts follow a change of theme at once.** The Agile charts' text and the small charts' "now" lines
   kept the old theme's colours for up to a minute.
+- **Add device works with an ad blocker on.** Settings → **+ Add device** could show no devices to choose from, because
+  ad blockers took the buttons for adverts and hid them.
+- **The logo no longer flickers as you move between pages.** It was asked for again on every page, Settings and Help
+  included. Your browser now keeps it until EMT is updated, and the menu below it no longer moves while it loads.
+- **Tidier fields in Settings.** A number no longer runs into its up and down arrows, and the notes about the postcode,
+  the timezone and the supplier line up with their fields.
 
 ## [2026.12.17] — 2026-12-30
 
