@@ -9,6 +9,9 @@ internal name for everything before the first public release and never appears i
 
 - **Your own icon for an era.** A home era of the kind **Other** can have an emoji as its icon: click one of a few, or
   type any other. It marks the era on Usage Stats' charts, in **Span** and on Compare, where it was a dot.
+- **Tariffs and eras line up with the bars.** On Usage Stats, tariff changes, price changes and eras were spread over the
+  gaps between the bars too, so that they drifted from the bar they belong to, most of all on **Year**, where one from
+  last month could sit to the right of "now". They are now placed across the bar itself, as "now" is.
 
 ## [2027.1.0] — 2027-01-01
 

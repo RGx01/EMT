@@ -130,7 +130,7 @@ class ThePage(unittest.TestCase):
         self.assertIn("if (drawn.some(function(d) { return d.y0 === sg.y0 && Math.abs(d.x - x) < 2; })) return;", plug)
 
     def test_the_hover_shows_the_tick_period_under_the_pointer(self):
-        self.assertIn("barTariffShow(hit.a, e.native, barTariffDateAt(chart, ranges, e.x));", _fn("barTariffPlugin"))
+        self.assertIn("barTariffShow(hit.a, e.native, barTariffDateAt(chart, whole, e.x));", _fn("barTariffPlugin"))
         at = _fn("barTariffPricesAt")
         self.assertIn("var from = starts.filter(function(d) { return d <= iso; }).pop() || a.from;", at)
         self.assertIn("var next = starts.filter(function(d) { return d > iso; })[0] || a.to;", at)

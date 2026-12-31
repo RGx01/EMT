@@ -3108,44 +3108,58 @@ function barTariffRoom(max, min, lanes) {
   return [max + (lanes && lanes.imp ? span * 0.12 : 0), min - (lanes && lanes.exp ? span * 0.12 : 0)];
 }
 
-// A date's x on the bars: across its own bar's slot by its day in the period; in a gap between
-// bars (a year toggled off, a month with no data), at the next bar's left edge
-function barTariffX(chart, ranges, iso) {
-  var xs = chart.scales.x, n = ranges.length;
-  var w = n > 1 ? xs.getPixelForValue(1) - xs.getPixelForValue(0) : xs.right - xs.left;
-  function left(i) { return xs.getPixelForValue(i) - w / 2; }
-  if (!iso) return left(n - 1) + w;
-  for (var i = 0; i < n; i++) {
-    if (iso < ranges[i].from) return left(i);
-    if (iso < ranges[i].to) {
-      var f = (barDayNo(iso) - barDayNo(ranges[i].from)) / (barDayNo(ranges[i].to) - barDayNo(ranges[i].from));
-      return left(i) + f * w;
-    }
+// The x `f` (0–1) of the way across bar `i` of `n`, as drawn: a bar is narrower than its slot on the axis, and 25% of
+// a month's slot fell on the bar's left edge (8 Dec 2026, the user). The slot where no bar is drawn there. The now
+// line, the tariffs and the eras all come here, so that they agree (31 Dec 2026, the user: on Year the tariffs and
+// eras were placed across the slot, and December's landed to the right of now).
+function barAcross(chart, n, i, f) {
+  var xs = chart.scales.x, sets = (chart.data && chart.data.datasets) || [];
+  for (var k = 0; k < sets.length; k++) {
+    var meta = chart.getDatasetMeta(k), el = meta && meta.type === 'bar' && !meta.hidden && meta.data[i];
+    if (el && el.width > 0 && isFinite(el.x)) return el.x - el.width / 2 + f * el.width;
   }
-  return left(n - 1) + w;
+  var w = n > 1 ? xs.getPixelForValue(1) - xs.getPixelForValue(0) : xs.right - xs.left;
+  return xs.getPixelForValue(i) - w / 2 + f * w;
 }
 
-// The bands' segments, each {a, x0, x1, y0, y1}
-function barTariffSegments(chart, ranges, lanes) {
-  var ca = chart.chartArea, out = [];
+// A date's x on the bars: across its own bar by its day in the period; in a gap between
+// bars (a year toggled off, a month with no data), at the next bar's left edge
+function barTariffX(chart, ranges, iso) {
+  var n = ranges.length;
+  for (var i = 0; iso && i < n; i++) {
+    if (iso < ranges[i].from) return barAcross(chart, n, i, 0);
+    if (iso < ranges[i].to) {
+      return barAcross(chart, n, i, (barDayNo(iso) - barDayNo(ranges[i].from)) / (barDayNo(ranges[i].to) - barDayNo(ranges[i].from)));
+    }
+  }
+  return barAcross(chart, n, n - 1, 1);
+}
+
+// The bands' segments, each {a, x0, x1, y0, y1}. `whole`: the bars' whole periods where Span clips their dates
+// (`nowRanges`), which is what a bar's width stands for; else `ranges` themselves.
+function barTariffSegments(chart, ranges, lanes, whole) {
+  var ca = chart.chartArea, out = [], lo = ranges[0].from, hi = ranges[ranges.length - 1].to;
+  whole = whole || ranges;
   // 8 px in from the chart's edge: room for the minor ticks above import's band and below export's
   var ys = { imp: ca.top + 8, exp: ca.bottom - BAR_TARIFF_LANE - 8 };
   barTariffs.forEach(function(a) {
     var lane = a.direction === 'export' ? 'exp' : 'imp';
     if (!lanes[lane]) return;
-    var x0 = barTariffX(chart, ranges, a.from), x1 = barTariffX(chart, ranges, a.to);
+    if (a.from >= hi || (a.to && a.to <= lo)) return;
+    var x0 = barTariffX(chart, whole, a.from), x1 = barTariffX(chart, whole, a.to);
     if (x1 - x0 < 0.5) return;                       // wholly outside the bars' dates
     out.push({ a: a, x0: x0, x1: x1, y0: ys[lane], y1: ys[lane] + BAR_TARIFF_LANE });
   });
   return out;
 }
 
-function barTariffPlugin(ranges, lanes) {
+function barTariffPlugin(ranges, lanes, whole) {
+  whole = whole || ranges;
   return {
     id: 'emtTariffs',
     afterDatasetsDraw: function(chart) {
       var c = chart.ctx, th = barGetTheme(), dark = barIsDark();
-      var segs = barTariffSegments(chart, ranges, lanes);
+      var segs = barTariffSegments(chart, ranges, lanes, whole);
       chart._emtTariffSegs = segs;
       var fills = dark ? ['rgba(255,255,255,0.13)', 'rgba(255,255,255,0.22)']
                        : ['rgba(0,0,0,0.08)', 'rgba(0,0,0,0.15)'];
@@ -3163,9 +3177,9 @@ function barTariffPlugin(ranges, lanes) {
           c.fillStyle = th.tooltipTitle;
           c.fillText(label, sg.x0 + 4, (sg.y0 + sg.y1) / 2);
         }
-        ticks.push({ x: sg.x0, y0: sg.y0, y1: sg.y1 });
-        if (!sg.a.to) return;
-        ticks.push({ x: sg.x1, y0: sg.y0, y1: sg.y1 });
+        // where it starts and ends within the bars: one running before them, or on after, changed nothing at their edge
+        if (sg.a.from >= whole[0].from) ticks.push({ x: sg.x0, y0: sg.y0, y1: sg.y1 });
+        if (sg.a.to && sg.a.to < whole[whole.length - 1].to) ticks.push({ x: sg.x1, y0: sg.y0, y1: sg.y1 });
       });
       // the transitions: a short tick at each change, once where two agreements meet
       c.strokeStyle = th.tooltipTitle; c.lineWidth = 1.5;
@@ -3183,7 +3197,7 @@ function barTariffPlugin(ranges, lanes) {
       c.globalAlpha = 0.55; c.lineWidth = 1;
       segs.forEach(function(sg) {
         barTariffPriceStarts(sg.a).forEach(function(iso) {
-          var x = barTariffX(chart, ranges, iso);
+          var x = barTariffX(chart, whole, iso);
           if (x <= sg.x0 + 1 || x >= sg.x1 - 1) return;
           if (drawn.some(function(d) { return d.y0 === sg.y0 && Math.abs(d.x - x) < 2; })) return;
           drawn.push({ x: x, y0: sg.y0 });
@@ -3203,7 +3217,7 @@ function barTariffPlugin(ranges, lanes) {
       var hit = segs.find(function(sg) { return e.x >= sg.x0 && e.x < sg.x1 && e.y >= sg.y0 - 3 && e.y <= sg.y1 + 3; });
       if (!hit) { barTariffHide(); return; }
       if (chart.tooltip) chart.tooltip.setActiveElements([], { x: e.x, y: e.y });
-      barTariffShow(hit.a, e.native, barTariffDateAt(chart, ranges, e.x));
+      barTariffShow(hit.a, e.native, barTariffDateAt(chart, whole, e.x));
       return false;                    // the band's own hover, not the bars' under it
     }
   };
@@ -3216,12 +3230,11 @@ function barTariffPriceStarts(a) {
   return Object.keys(seen).sort();
 }
 
-// The date under x on the bars, the inverse of barTariffX: across a bar's slot by its dates
+// The date under x on the bars, the inverse of barTariffX: across a bar by its dates; between two bars, the nearer edge's
 function barTariffDateAt(chart, ranges, x) {
-  var xs = chart.scales.x, n = ranges.length;
-  var w = n > 1 ? xs.getPixelForValue(1) - xs.getPixelForValue(0) : xs.right - xs.left;
-  var i = Math.max(0, Math.min(n - 1, Math.floor((x - (xs.getPixelForValue(0) - w / 2)) / w)));
-  var f = Math.max(0, Math.min(0.999, (x - (xs.getPixelForValue(i) - w / 2)) / w));
+  var n = ranges.length, i = 0;
+  while (i < n - 1 && x >= (barAcross(chart, n, i, 1) + barAcross(chart, n, i + 1, 0)) / 2) i++;
+  var x0 = barAcross(chart, n, i, 0), f = Math.max(0, Math.min(0.999, (x - x0) / (barAcross(chart, n, i, 1) - x0)));
   var a = barDayNo(ranges[i].from), b = barDayNo(ranges[i].to);
   return new Date((a + Math.floor(f * (b - a))) * 864e5).toISOString().slice(0, 10);
 }
@@ -3404,14 +3417,14 @@ function barShowEras() {
 }
 // The markers in view, each {e, x, end, cy}: the chips stepped down where two would touch
 // `xOf` (chart, iso) where the axis is days, not bars (the Tariffs view); else barTariffX.
-function barEraMarks(chart, ranges, lanes, xOf) {
+function barEraMarks(chart, ranges, lanes, xOf, whole) {
   var ca = chart.chartArea, lo = ranges[0].from, hi = ranges[ranges.length - 1].to, out = [];
   var X = xOf || barTariffX;
   var top = ca.top + 2 + (lanes && lanes.imp ? 8 + BAR_TARIFF_LANE + 4 : 0);
   (barEras || []).slice().sort(function(a, b) { return a.start < b.start ? -1 : 1; }).forEach(function(e) {
     var inS = e.start >= lo && e.start < hi, inE = e.end && e.end >= lo && e.end < hi;
     if (!inS && !inE) return;
-    var m = { e: e, x: inS ? X(chart, ranges, e.start) : null, end: inE ? X(chart, ranges, e.end) : null };
+    var m = { e: e, x: inS ? X(chart, whole || ranges, e.start) : null, end: inE ? X(chart, whole || ranges, e.end) : null };
     if (m.x != null) {
       var row = 0;
       while (out.some(function(o) { return o.x != null && o.row === row && Math.abs(o.x - m.x) < BAR_ERA_CHIP + 2; })) row++;
@@ -3427,16 +3440,7 @@ function barEraMarks(chart, ranges, lanes, xOf) {
 function barNowX(chart, pd) {
   var xs = chart.scales.x, rows = pd.aggList || [], n = (pd.labels || []).length;
   if (!n || !xs) return null;
-  var w = n > 1 ? xs.getPixelForValue(1) - xs.getPixelForValue(0) : xs.right - xs.left;
-  // across the bar as drawn, not its whole slot: a bar is narrower than its slot, and 25% of a month's slot
-  // fell on the bar's left edge (8 Dec 2026, the user). The slot where no bar is drawn there.
-  function at(i, f) {
-    for (var k = 0; k < chart.data.datasets.length; k++) {
-      var meta = chart.getDatasetMeta(k), el = meta && meta.type === 'bar' && !meta.hidden && meta.data[i];
-      if (el && el.width > 0 && isFinite(el.x)) return el.x - el.width / 2 + f * el.width;
-    }
-    return xs.getPixelForValue(i) - w / 2 + f * w;
-  }
+  function at(i, f) { return barAcross(chart, n, i, f); }
   if (pd.isHH) {
     var t = Date.now(), bm = (barBlockMinutes || 30) * 6e4;
     for (var i = 0; i < rows.length; i++) {
@@ -3454,12 +3458,12 @@ function barNowX(chart, pd) {
   return null;
 }
 
-function barErasPlugin(ranges, lanes, xOf) {
+function barErasPlugin(ranges, lanes, xOf, whole) {
   return {
     id: 'emtEras',
     afterDatasetsDraw: function(chart) {
       var c = chart.ctx, ca = chart.chartArea, th = barGetTheme(), dark = barIsDark();
-      var marks = barEraMarks(chart, ranges, lanes, xOf);
+      var marks = barEraMarks(chart, ranges, lanes, xOf, whole);
       chart._emtEraMarks = marks;
       c.save();
       c.strokeStyle = th.tooltipTitle; c.lineWidth = 1;
@@ -5360,8 +5364,8 @@ function barRender() {
     type: 'bar',
     data: { labels: pd.labels, datasets: datasets },
     // the eras first: a chip's hover wins over the tariff band's under it
-    plugins: (showEras ? [barErasPlugin(pd.bucketRanges, tariffLanes)] : [])
-               .concat(tariffLanes ? [barTariffPlugin(pd.bucketRanges, tariffLanes)] : [])
+    plugins: (showEras ? [barErasPlugin(pd.bucketRanges, tariffLanes, null, pd.nowRanges)] : [])
+               .concat(tariffLanes ? [barTariffPlugin(pd.bucketRanges, tariffLanes, pd.nowRanges)] : [])
                .concat([EMT.nowPlugin(function(ch) { return barNowX(ch, pd); })])
                .concat(pd.groups ? [barGroupSepPlugin(pd.groups, _majors)] : []),
     options: {
