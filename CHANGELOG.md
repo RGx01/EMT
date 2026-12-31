@@ -5,13 +5,22 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
-## [Unreleased]
+## [2027.1.0] — 2027-01-01
 
+- **Favourite charts.** **☆** on Usage Stats keeps the chart, with its settings, under a name of your choice. Favourites
+  are listed under **Charts** in the menu, below Billing, Heatmaps and Usage Stats, for everyone who uses this EMT. One
+  opens on today, or this billing period, unless you choose another. Change a setting on one and **Update** keeps it, or
+  **Save as new** makes another; **Undo** takes back an **Update**. The same chart can be kept for today and for tomorrow. Click **★** to rename or remove
+  it. **Favourite charts** in the ⚙︎ menu has the order, and a file to share them. They are in EMT's backups.
+- **Folders for favourites.** On Charts, unlock the padlock beside **Favourites** in the menu to drag favourites into order
+  and into folders. **+ New folder** makes one; removing a folder leaves its favourites in the menu. The box behind the star has the
+  folder too. Everyone who uses this EMT has the same folders, and each browser remembers which are closed.
 - **Your solar forecast in EMT.** With a solar forecast in Home Assistant (Solcast, Forecast.Solar and others), Usage
   Stats' **Solar yield** draws it as a dashed line over the half-hours in **HH**, with a **Tomorrow** button beside
-  **Today** and a **Forecast** box to turn it off, and the Overview's Solar card shows what was made today, what is still forecast, and tomorrow. EMT uses the one
-  chosen on Home Assistant's Energy dashboard; Solcast works without that, from its own sensors. If you have more than
-  one, choose in Settings → Site → **Solar**. It is for show only: no cost or bill uses it.
+  **Today** and a **Forecast** box to turn it off, and the Overview's Solar card shows what was made today, what is
+  still forecast, and tomorrow. EMT uses the one chosen on Home Assistant's Energy dashboard; Solcast works without
+  that, from its own sensors. If you have more than one, choose in Settings → Site → **Solar**. It is for show only:
+  no cost or bill uses it.
 - **Planned export on Solar yield.** With Predbat, ticking **Export** on **HH** also shows the export it has planned, as
   hatched bars, for the rest of today and for tomorrow. The table has it too, marked ≈.
 - **Today's solar yield on the Overview.** The Solar card has a small chart of what your panels made in each half-hour
@@ -34,14 +43,6 @@ internal name for everything before the first public release and never appears i
   has been used and what is planned for the rest of it. The table has the planned half-hours too, marked ≈, with a
   **With plan** row under **Totals**, which stay what was used. **Tomorrow**, beside **Today**, shows the whole of
   tomorrow's plan. **Plan** beside the chart turns it off.
-- **Favourite charts.** **☆** on Usage Stats keeps the chart, with its settings, under a name of your choice. Favourites
-  are listed under **Charts** in the menu, below Billing, Heatmaps and Usage Stats, for everyone who uses this EMT. One
-  opens on today, or this billing period, unless you choose another. Change a setting on one and **Update** keeps it, or
-  **Save as new** makes another; **Undo** takes back an **Update**. The same chart can be kept for today and for tomorrow. Click **★** to rename or remove
-  it. **Favourite charts** in the ⚙︎ menu has the order, and a file to share them. They are in EMT's backups.
-- **Folders for favourites.** On Charts, unlock the padlock beside **Favourites** in the menu to drag favourites into order
-  and into folders. **+ New folder** makes one; removing a folder leaves its favourites in the menu. The box behind the star has the
-  folder too. Everyone who uses this EMT has the same folders, and each browser remembers which are closed.
 - **A wider menu.** Drag the menu's right edge to change its width, so that long favourite names fit; double-click the edge
   to go back. Each browser keeps its own width. A long list now scrolls, and the menu on a phone is a little wider.
 - **The Overview spreads out its refreshes.** Its cards all asked for their figures at the same moment each minute, which
