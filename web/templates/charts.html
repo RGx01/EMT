@@ -1322,7 +1322,7 @@ function erasEdit(id) {
     '<label>End (if it ended)<input type="date" name="end" value="' + _eraEsc(e.end || '') + '"></label>' +
     '<label data-f="site" class="wide">Site name<input name="site" maxlength="60" value="' + _eraEsc(e.site || (id ? '' : _erasSite)) +
       '" placeholder="The site’s name, not its address"></label>' +
-    '<div data-f="emoji" class="wide era-emoji"><label>Icon, one emoji<input name="emoji" maxlength="20" autocomplete="off" value="' +
+    '<div data-f="emoji" class="wide era-emoji"><label>Icon: pick one, or type any emoji<input name="emoji" maxlength="20" autocomplete="off" value="' +
       _eraEsc(e.emoji || '') + '" placeholder="•"></label><div class="era-picks">' + ERA_EMOJI.map(function(x) {
         return '<button type="button" onclick="erasEmoji(this.textContent)" aria-label="Use ' + x + '">' + x + '</button>'; }).join('') +
       '</div></div>' +
