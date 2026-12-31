@@ -9,6 +9,9 @@ internal name for everything before the first public release and never appears i
 
 - **Your own icon for an era.** A home era of the kind **Other** can have an emoji as its icon: click one of a few, or
   type any other. It marks the era on Usage Stats' charts, in **Span** and on Compare, where it was a dot.
+- **A PDF of a span says which span.** Exported from Usage Stats on **Span**, the line of settings at the top named the
+  years last chosen in another view, such as "Years 2025". It now has the span's name and dates. The PDF of
+  **Tariffs** named those years too, though it shows everything held, and now says so.
 
 ## [2027.1.0] — 2027-01-01
 
