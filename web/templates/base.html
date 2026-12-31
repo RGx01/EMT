@@ -179,6 +179,28 @@
     .nav-sub a { padding: 6px 10px; font-size: 12px; gap: 7px; margin-bottom: 1px; }
     .nav-sub a > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .nav-sub .nav-star { color: #f5b301; font-size: 11px; }
+    /* The favourites, and their folders. Unlocked (Charts alone), each line has a grip and is not a link */
+    .nav-favs-head { display: flex; align-items: center; justify-content: space-between; min-height: 26px; padding: 4px 4px 0 10px;
+                     font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+    .nav-favs-head[hidden] { display: none; }
+    .nav-favs-head button, .nav-favs-new, .nav-item button { background: none; border: 0; color: var(--muted); cursor: pointer; line-height: 1; }
+    .nav-favs-head button { padding: 5px 6px; border-radius: 6px; }
+    .nav-favs-head button:hover, .nav-favs-head button.on, .nav-favs-new:hover, .nav-item button:hover { color: var(--accent); }
+    .nav-favs-new { display: block; width: 100%; text-align: left; padding: 8px 10px; font: inherit; font-size: 12px; }
+    .nav-favs-new[hidden] { display: none; }
+    .nav-folder > button { display: flex; align-items: center; gap: 7px; width: 100%; padding: 6px 10px; margin-bottom: 1px; background: none; border: 0;
+                           border-radius: var(--radius); color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
+    .nav-folder > button:hover { background: rgba(255,255,255,0.05); color: var(--text); }
+    .nav-folder > button .nav-tri { font-size: 8px; width: 11px; text-align: center; transition: transform 0.15s; }
+    .nav-folder > button[aria-expanded="true"] .nav-tri { transform: rotate(90deg); }
+    .nav-folder > button[aria-expanded="false"].has-active { color: var(--accent); }
+    .nav-folder > button > span:last-child, .nav-item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .nav-folder .fav-in { margin-left: 15px; }
+    .nav-folder .fav-in[hidden] { display: none; }
+    .nav-item { display: flex; align-items: center; font-size: 12px; color: var(--muted); min-height: 29px; user-select: none; -webkit-user-select: none; }
+    .nav-item > span { flex: 1; min-width: 0; }
+    .nav-item.fav-head > span { font-weight: 600; color: var(--text); }
+    .nav-item .nav-edit { padding: 6px 8px; font-size: 12px; }
 
     .meter-reset-banner {
       display: none;
@@ -650,10 +672,38 @@
         <a href="{{ url_for('charts_page', tab='daily') }}" data-sub="tab:daily"><span>Billing</span></a>
         <a href="{{ url_for('charts_page', tab='heatmap') }}" data-sub="tab:heatmap"><span>Heatmaps</span></a>
         <a href="{{ url_for('charts_page', tab='bar') }}" data-sub="tab:bar"><span>Usage Stats</span></a>
-        {% for f in favourite_charts or [] %}
-        <a href="{{ url_for('charts_page', fav=f.id) }}" data-sub="fav:{{ f.id }}" title="{{ f.name }}"><span class="nav-star">★</span><span>{{ f.name }}</span></a>
-        {% endfor %}
+        {% macro nav_fav(f) %}<a href="{{ url_for('charts_page', fav=f.id) }}" data-sub="fav:{{ f.id }}" title="{{ f.name }}"><span class="nav-star">★</span><span>{{ f.name }}</span></a>{% endmacro %}
+        <div class="nav-favs-head" id="nav-favs-head" {% if not favourite_menu %}hidden{% endif %}><span>Favourites</span></div>
+        <div id="nav-favs">
+          {% for x in favourite_menu or [] %}
+          {% if x.favourites is defined %}
+          <div class="nav-folder"><button type="button" data-folder="{{ x.id }}" aria-expanded="true" title="{{ x.name }}" onclick="navFolder(this)"><span class="nav-tri">&#9654;</span><span>{{ x.name }}</span></button>
+            <div class="fav-in">{% for f in x.favourites %}{{ nav_fav(f) }}{% endfor %}</div></div>
+          {% else %}{{ nav_fav(x) }}{% endif %}
+          {% endfor %}
+        </div>
       </div>
+      <script>
+      // The folders closed in this browser, before the menu is drawn; a click on one opens or closes it
+      function navFoldersShut() {
+        try { return JSON.parse(localStorage.getItem(EMT.lsKey('emt_fav_shut'))) || []; } catch (e) { return []; }
+      }
+      function navFoldersSet() {
+        var shut = navFoldersShut();
+        document.querySelectorAll('#nav-favs [data-folder]').forEach(function(b) {
+          var is = shut.indexOf(b.getAttribute('data-folder')) >= 0;
+          b.setAttribute('aria-expanded', String(!is));
+          b.nextElementSibling.hidden = is;
+        });
+      }
+      function navFolder(b) {
+        var id = b.getAttribute('data-folder'), shut = navFoldersShut(), at = shut.indexOf(id);
+        if (at >= 0) shut.splice(at, 1); else shut.push(id);
+        try { localStorage.setItem(EMT.lsKey('emt_fav_shut'), JSON.stringify(shut.slice(-50))); } catch (e) {}
+        navFoldersSet();
+      }
+      navFoldersSet();
+      </script>
       {% endif %}
       <a href="{{ url_for('insights_page') }}" {% if unconfigured %}data-locked="1" title="Finish setting up first — Settings, or restore a backup on the welcome screen"{% endif %} class="{{ 'active' if active == 'insights' }}">
         <span class="nav-icon">💡</span> Insights

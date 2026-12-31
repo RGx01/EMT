@@ -225,11 +225,11 @@ def _db_supplier_key():
         return None
 
 
-def _favourite_charts():
-    """The favourite charts, for the menu on every page; none where the store cannot be read."""
+def _favourite_menu():
+    """The favourite charts and their folders, for the menu on every page; none where the store cannot be read."""
     try:
         import favourites as _fav
-        return _fav.load(store_access.store())
+        return _fav.menu(store_access.store())
     except Exception:
         return []
 
@@ -260,7 +260,7 @@ def inject_globals():
             "server_port": int(os.environ.get("EMT_PORT") or "8099"),
             "instance_label": _instance_label(), "unconfigured": unconfigured,
             "signed_in_direct": _signin.signed_in(),
-            "favourite_charts": [] if unconfigured else _favourite_charts(),
+            "favourite_menu": [] if unconfigured else _favourite_menu(),
             # Who the page means by "your supplier": the API supplier's name, else "your supplier"
             # (no API). Octopus-only features keep Octopus's name (EDF support design §5.8).
             **_supplier_for_page()}
@@ -11001,15 +11001,15 @@ def api_home_eras():
 
 @app.route("/api/favourite-charts", methods=["GET", "POST"])
 def api_favourite_charts():
-    """The favourite charts (favourites.py), one list for everyone on this EMT. GET {favourites}, or with `?file=1` the
-    file to download. POST one change, {op: save | delete | order | import, …}: {ok, favourites, id?, added?}; 400 with
-    the reason for one that cannot be kept. In the store's meta: no restart."""
+    """The favourite charts (favourites.py), one list for everyone on this EMT. GET {favourites, menu}, or with `?file=1`
+    the file to download. POST one change, {op: save | delete | move | folder | unfolder | import, …}: {ok, favourites,
+    menu, id?, added?}; 400 with the reason for one that cannot be kept. In the store's meta: no restart."""
     import favourites as _fav
     if request.method == "GET":
-        favs = _fav.load(store_access.store())
+        items = _fav.menu(store_access.store())
         if not request.args.get("file"):
-            return jsonify({"favourites": favs})
-        resp = make_response(json.dumps(_fav.to_file(favs), indent=2, ensure_ascii=False))
+            return jsonify({"favourites": _fav.flat(items), "menu": _fav.outline(items)})
+        resp = make_response(json.dumps(_fav.to_file(items), indent=2, ensure_ascii=False))
         resp.headers["Content-Type"] = "application/json; charset=utf-8"
         resp.headers["Content-Disposition"] = 'attachment; filename="emt-favourite-charts.json"'
         return resp
