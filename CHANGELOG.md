@@ -5,6 +5,11 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **Your own icon for an era.** A home era of the kind **Other** can have an emoji as its icon: click one of a few, or
+  type any other. It marks the era on Usage Stats' charts, in **Span** and on Compare, where it was a dot.
+
 ## [2027.1.0] — 2027-01-01
 
 - **Favourite charts.** **☆** on Usage Stats keeps the chart, with its settings, under a name of your choice. Favourites

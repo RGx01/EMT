@@ -116,6 +116,8 @@ the page). `customisations.py`; routes `GET /api/customisations[?backup=<zip>]` 
   meter the file has nothing for keeps its own.
 - **The eras are replaced** by the file's (`home_eras.save`: a found era no longer there is dismissed,
   as a delete on the eras modal does). A file with no `eras` key leaves them; an empty list clears them.
+  An *Other* era's `emoji` (31 Dec 2026) is its icon on the charts: one emoji, else the era is refused; dropped
+  from any other kind. An older EMT ignores the key.
 - **Preview first.** The import posts the file without `apply` and shows what replaces what; *Import*
   posts it again with `apply`, written on the engine thread (`chart_style.apply_styles` for the
   channels of the current config period, `ev_style` for the car), with no engine restart. A file that

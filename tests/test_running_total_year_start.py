@@ -36,7 +36,7 @@ def _fn(name):
 
 def _kinds():
     i = PAGE.index("var ERA_KINDS = {")
-    return PAGE[i:PAGE.index("\n};\n", i) + 3] + "\n"
+    return PAGE[i:PAGE.index("\n}\n", PAGE.index("function eraIcon(", i)) + 3] + "\n"      # ERA_KINDS and eraIcon
 
 
 NAMES = ("barAccMs", "barAccStartChoices", "erasGroups", "barEraLabel", "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly", "barAccDateLabel", "barAccAnchor", "barAccStartMs", "barAccYearOf",

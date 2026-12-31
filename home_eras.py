@@ -25,6 +25,13 @@ _ID = re.compile(r"[0-9a-f]{8,32}")
 _FOUND_KEY = re.compile(r"(move|meter):[0-9a-f]{16}")
 _TEXT = {"label": 60, "manufacturer": 60, "model": 60, "site": 60, "notes": 500, "device": 64}
 _NUMBER = {"kw": 1000.0, "kwh": 1000.0}
+# An Other era's icon (31 Dec 2026, the user): one emoji — a flag, a keycap, or a picture with its skin tone, tags
+# (a nation's flag) and joined parts (a family). Never plain text, which would run out of its chip on the charts.
+_PICTURE = ("[\u00a9\u00ae\u203c\u2049\u2122\u2139\u2194-\u21aa\u231a-\u23ff\u24c2\u25aa-\u25fe\u2600-\u27bf"
+            "\u2934\u2935\u2b05-\u2b55\u3030\u303d\u3297\u3299\U0001f000-\U0001f1e5\U0001f200-\U0001faff]"
+            "\ufe0f?[\U0001f3fb-\U0001f3ff]?[\U000e0020-\U000e007f]*")
+_EMOJI = re.compile("[\U0001f1e6-\U0001f1ff]{2}|[0-9#*]\ufe0f?\u20e3|%s(?:\u200d%s)*" % (_PICTURE, _PICTURE))
+_EMOJI_MAX = 16                 # code points: a family of four with skin tones is 11
 
 
 class EraError(ValueError):
@@ -79,6 +86,11 @@ def clean_one(era: dict) -> dict:
         v = _text(era.get(k), n)
         if v:
             out[k] = v
+    emoji = str(era.get("emoji") or "").strip()
+    if emoji and kind == "other":                # the other kinds have their own
+        if len(emoji) > _EMOJI_MAX or not _EMOJI.fullmatch(emoji):
+            raise EraError("%s: the icon must be one emoji" % out["label"])
+        out["emoji"] = emoji
     for k, hi in _NUMBER.items():
         v = era.get(k)
         if v in (None, ""):

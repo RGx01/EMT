@@ -27,7 +27,7 @@ PAGE = open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="ut
 
 def _kinds():
     i = PAGE.index("var ERA_KINDS = {")
-    return PAGE[i:PAGE.index("\n};\n", i) + 3] + "\n"
+    return PAGE[i:PAGE.index("\n}\n", PAGE.index("function eraIcon(", i)) + 3] + "\n"      # ERA_KINDS and eraIcon
 
 
 def _fn(name):

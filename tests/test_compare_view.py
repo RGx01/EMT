@@ -41,7 +41,7 @@ FNS = ["barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariff
 
 def _prelude():
     kinds = CHARTS[CHARTS.index("var ERA_KINDS = {"):]
-    return (kinds[:kinds.index("};") + 2] +
+    return (kinds[:kinds.index("\n}\n", kinds.index("function eraIcon(")) + 3] +
             "var BAR_ACC_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];"
             "var BAR_TARIFF_MOVING_DAYS = 7; var BAR_TRF_MIN_KWH = 0.5;" +
             "".join(re.findall(r"^var BAR_CMP_\w+ = [^;]+;", CHARTS, re.M)))
