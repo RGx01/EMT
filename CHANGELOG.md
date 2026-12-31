@@ -5,13 +5,14 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
-## [Unreleased]
+## [2027.1.0] — 2027-01-01
 
 - **Your solar forecast in EMT.** With a solar forecast in Home Assistant (Solcast, Forecast.Solar and others), Usage
   Stats' **Solar yield** draws it as a dashed line over the half-hours in **HH**, with a **Tomorrow** button beside
-  **Today** and a **Forecast** box to turn it off, and the Overview's Solar card shows what was made today, what is still forecast, and tomorrow. EMT uses the one
-  chosen on Home Assistant's Energy dashboard; Solcast works without that, from its own sensors. If you have more than
-  one, choose in Settings → Site → **Solar**. It is for show only: no cost or bill uses it.
+  **Today** and a **Forecast** box to turn it off, and the Overview's Solar card shows what was made today, what is
+  still forecast, and tomorrow. EMT uses the one chosen on Home Assistant's Energy dashboard; Solcast works without
+  that, from its own sensors. If you have more than one, choose in Settings → Site → **Solar**. It is for show only:
+  no cost or bill uses it.
 - **Planned export on Solar yield.** With Predbat, ticking **Export** on **HH** also shows the export it has planned, as
   hatched bars, for the rest of today and for tomorrow. The table has it too, marked ≈.
 - **Today's solar yield on the Overview.** The Solar card has a small chart of what your panels made in each half-hour
