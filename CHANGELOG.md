@@ -15,6 +15,8 @@ internal name for everything before the first public release and never appears i
 - **A PDF of a span says which span.** Exported from Usage Stats on **Span**, the line of settings at the top named the
   years last chosen in another view, such as "Years 2025". It now has the span's name and dates. The PDF of
   **Tariffs** named those years too, though it shows everything held, and now says so.
+- **The Agile cards' power line stands out from the bars.** On Overview, the planned power's dashes were hard to see on
+  yellow and green bars. The line now has an edge in the card's own colour, and the dashes are a little bolder.
 
 ## [2027.1.0] — 2027-01-01
 

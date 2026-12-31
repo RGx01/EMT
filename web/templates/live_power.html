@@ -2400,20 +2400,27 @@ function _agileDraw(ch){
     function y2(kw){ return PAD_T + (1 - kw / ps.max) * CH; }
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = txt;
     for (var kv = 0; kv <= ps.max + 1e-9; kv += ps.step) ctx.fillText((+kv.toFixed(1)) + ' kW', PAD_L + CW + 4, y2(kv));
-    ctx.strokeStyle = AGILE_PW_COLOR[ch][dark ? 1 : 0]; ctx.lineWidth = 1.5; ctx.lineJoin = 'round';
-    ctx.beginPath();
+    // the bars run from green to red, so no one colour stands out from them all: the line has an edge of the card's
+    // own colour, solid under the plan's dashes too (31 Dec 2026, the user: the dashes were lost on yellow bars)
+    var edge = getComputedStyle(document.getElementById('agile-card-' + ch)).backgroundColor;
+    function edged(dash){
+      ctx.setLineDash([]); ctx.strokeStyle = edge; ctx.lineWidth = 5; ctx.stroke();
+      ctx.setLineDash(dash); ctx.strokeStyle = AGILE_PW_COLOR[ch][dark ? 1 : 0]; ctx.lineWidth = dash.length ? 2 : 1.5; ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    ctx.lineJoin = 'round'; ctx.beginPath();
     pw.forEach(function(p, k){
       var px = x(p[0] + AGILE_PW_BUCKET / 2), py = y2(p[1]);
       if (k && p[0] - pw[k - 1][0] > AGILE_PW_GAP) ctx.moveTo(px, py); else if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py);
     });
-    ctx.stroke();
+    edged([]);
     if (!_tdHidePlan && q.plan.length) {                 // a step a half-hour, as the prices are
-      ctx.setLineDash([4, 3]); ctx.beginPath();
+      ctx.beginPath();
       q.plan.forEach(function(p, k){
         if (k) ctx.lineTo(x(p[0]), y2(p[2])); else ctx.moveTo(x(p[0]), y2(p[2]));
         ctx.lineTo(x(p[1]), y2(p[2]));
       });
-      ctx.stroke(); ctx.setLineDash([]);
+      edged([6, 4]);
     }
     ctx.lineWidth = 1;
   }
