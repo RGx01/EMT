@@ -11,7 +11,7 @@ Checked in the local preview on 19 Nov 2026 on a copy of a support database, its
 forward 27 hours so the last 24 h had both: the import card's line in amber, the export card's in teal, a kW axis on
 the right, light and dark; the hover "06:30–07:00 · 30.46p · Importing 12.80 kW avg".
 
-Discriminating: every test fails on the parent tree, where none of it existed.
+Discriminating: every test failed on its parent tree, where none of it existed.
 """
 import json
 import os
@@ -128,6 +128,60 @@ class TheCard(unittest.TestCase):
         i = PAGE.index("async function _phLoad()")
         self.assertIn("_agileRedraw();", PAGE[i:i + 800])
         self.assertIn("{{ 'Export' if ch == 'export' else 'Import' }} power (kW, right)", PAGE)
+
+
+def _lum(c):
+    v = [x / 255 for x in c]
+    v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in v]
+    return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class TheLineStandsOutFromTheBars(unittest.TestCase):
+    """31 Dec 2026, the user: "the import agile card future power dotted line isn't contrasty enough to be visible". Amber
+    dashes on yellow bars. The card is drawn here with a recording canvas. Fails on the parent tree, which drew no edge."""
+
+    def _strokes(self, ch, theme, surface):
+        js = """
+          var AGILE_PW_BUCKET = 60000, AGILE_PW_GAP = 900000, _tdHidePlan = false, _agile = {}, log = [], dash = [];
+          var window = {}, document = {documentElement: {getAttribute: function () { return '%s'; }},
+            getElementById: function (id) { return id.indexOf('canvas') < 0 ? {card: 1} : {
+              getBoundingClientRect: function () { return {width: 900, height: 120}; }, getContext: function () { return ctx; }}; }};
+          function getComputedStyle(el) { return {backgroundColor: el.card ? '%s' : ''}; }
+          var ctx = {setLineDash: function (d) { dash = d; },
+                     stroke: function () { log.push({c: this.strokeStyle, w: this.lineWidth, dash: dash.slice()}); }};
+          ['scale', 'clearRect', 'fillText', 'fillRect', 'beginPath', 'moveTo', 'lineTo'].forEach(function (n) { ctx[n] = function () {}; });
+          var H = 3600000, now = 24 * H;
+          function _agilePrices() { return [['1970-01-02T00:00:00', 20], ['1970-01-02T00:30:00', 25]]; }
+          function _agileParts() { return {now: now, t0: 0, span: 48 * H, padR: 40, pw: [[H, 3], [H + 60000, 4]],
+                                           plan: [[now, now + H / 2, 5]]}; }
+          """ % (theme, surface) + PAGE[PAGE.index("var AGILE_PAD_L"):PAGE.index("function _agileDraw")] + "\n".join(
+            _fn(n) for n in ("_agileMs", "_agileHHMM", "_agileColor", "_agileExportColor", "_agilePowerScale", "_agileDraw")) + \
+            "\n_agileDraw('%s'); console.log(JSON.stringify({log: log, line: AGILE_PW_COLOR['%s']}));" % (ch, ch)
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "t.js")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(js)
+            r = subprocess.run(["node", p], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_the_power_and_the_plan_are_edged_in_the_cards_colour(self):
+        for theme, surface in (("dark", (26, 29, 39)), ("light", (255, 255, 255))):
+            for ch in ("import", "export"):
+                with self.subTest(theme=theme, ch=ch):
+                    css = "rgb(%d, %d, %d)" % surface
+                    out = self._strokes(ch, theme, css)
+                    line = out["line"][1 if theme == "dark" else 0]
+                    at = [i for i, s in enumerate(out["log"]) if s["c"] == line]
+                    self.assertEqual(len(at), 2)                                   # the power, then the plan
+                    for i in at:
+                        under, over = out["log"][i - 1], out["log"][i]
+                        self.assertEqual((under["c"], under["dash"]), (css, []))   # solid, so it shows between the dashes
+                        self.assertGreaterEqual(under["w"], over["w"] + 2)         # a pixel or more each side
+                    self.assertEqual([bool(out["log"][i]["dash"]) for i in at], [False, True])
+                    a, b = sorted((_lum(surface), _lum([int(line[k:k + 2], 16) for k in (1, 3, 5)])))
+                    self.assertGreater((b + 0.05) / (a + 0.05), 4.5)               # the line on its edge
 
 
 if __name__ == "__main__":
