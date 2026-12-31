@@ -158,8 +158,8 @@ class ThePage(unittest.TestCase):
 
     def test_a_date_lands_across_its_own_bar(self):
         x = _fn("barTariffX")
-        self.assertIn("if (iso < ranges[i].from) return left(i);", x)
-        self.assertIn("return left(i) + f * w;", x)
+        self.assertIn("if (iso < ranges[i].from) return barAcross(chart, n, i, 0);", x)
+        self.assertIn("return barAcross(chart, n, i, (barDayNo(iso)", x)
 
     def test_import_above_export_below(self):
         segs = _fn("barTariffSegments")
@@ -170,7 +170,7 @@ class ThePage(unittest.TestCase):
 
     def test_the_bands_hover_in_place_of_the_bars(self):
         plug = _fn("barTariffPlugin")
-        self.assertIn("barTariffShow(hit.a, e.native, barTariffDateAt(chart, ranges, e.x));", plug)
+        self.assertIn("barTariffShow(hit.a, e.native, barTariffDateAt(chart, whole, e.x));", plug)
         self.assertIn("return false;", plug)
 
     def test_the_hover_names_its_dates(self):

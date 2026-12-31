@@ -40,7 +40,7 @@ class TheMarks(unittest.TestCase):
         # twelve monthly bars, 30 px apart; the chart area from 40 px, 400 px down
         ranges = [{"from": "2025-%02d-01" % m, "to": ("2025-%02d-01" % (m + 1)) if m < 12 else "2026-01-01"}
                   for m in range(1, 13)]
-        js = "\n".join(_fn(n) for n in ("barDayNo", "barTariffX", "barEraMarks")) + """
+        js = "\n".join(_fn(n) for n in ("barDayNo", "barAcross", "barTariffX", "barEraMarks")) + """
 var BAR_TARIFF_LANE = 14, BAR_ERA_CHIP = 16, barEras = %s;
 var chart = {chartArea: {top: 40, bottom: 440, left: 0, right: 360},
              scales: {x: {getPixelForValue: function (i) { return 15 + 30 * i; }, left: 0, right: 360}}};
@@ -93,8 +93,8 @@ class TheView(unittest.TestCase):
         self.assertIn("eras:     !!(document.getElementById('bar-eras-cb') || {}).checked,", _fn("barStateNow"))
 
     def test_the_eras_plugin_first(self):
-        self.assertIn("plugins: (showEras ? [barErasPlugin(pd.bucketRanges, tariffLanes)] : [])\n"
-                      "               .concat(tariffLanes ? [barTariffPlugin(pd.bucketRanges, tariffLanes)] : [])", PAGE)
+        self.assertIn("plugins: (showEras ? [barErasPlugin(pd.bucketRanges, tariffLanes, null, pd.nowRanges)] : [])\n"
+                      "               .concat(tariffLanes ? [barTariffPlugin(pd.bucketRanges, tariffLanes, pd.nowRanges)] : [])", PAGE)
 
     def test_a_chip_s_hover_is_the_era(self):
         i = PAGE.index("function barErasPlugin(")
