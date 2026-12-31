@@ -5,9 +5,10 @@
 ![aarch64](https://img.shields.io/badge/aarch64-yes-green)
 ![amd64](https://img.shields.io/badge/amd64-yes-green)
 
-A Home Assistant add-on for Octopus Energy accounts: each half-hour's electricity cost, your devices
-(a car, a battery, a heat pump) split out of the meter, Intelligent Octopus Go's smart charging and
-its 6-hour cap, and your history settled against Octopus's own bill.
+A Home Assistant add-on for **Octopus Energy** and **EDF** accounts: each half-hour's electricity cost,
+your devices (a car, a battery, a heat pump) split out of the meter, smart charging on Intelligent
+Octopus Go (and its 6-hour cap) and EDF GoElectric, and your history settled against your supplier's own
+bill. EDF is newer here, and still being tested: see [Octopus and EDF](#octopus-and-edf).
 
 > **Want the next version early?** Betas come from [EMT_beta](https://github.com/RGx01/EMT_beta), a
 > separate add-on, **EMT (beta)** — see [BETA.md](BETA.md). This repository carries releases only.
@@ -33,15 +34,34 @@ tour of what it shows.
 - **A 64-bit machine** — `aarch64` (a Raspberry Pi on a 64-bit OS) or `amd64`. 32-bit is not built.
 - **Somewhere for your readings to come from**, one of:
   - a **local meter reader** (a CAD, such as a Hildebrand Glow) giving cumulative import and
-    export kWh in Home Assistant — with Octopus's settled figures on top, or with your own rate
-    sensors and no supplier at all;
-  - **Octopus Energy only** — its settled half-hours (a day or two behind), with an **Octopus Home
-    Mini** for near-real-time if you have one.
+    export kWh in Home Assistant — with Octopus's or EDF's settled figures on top, or with your
+    own rate sensors and no supplier at all;
+  - **your supplier only**, Octopus or EDF — its settled half-hours (a day or two behind). On Octopus, an
+    **Octopus Home Mini** adds near-real-time readings if you have one.
 
-  Octopus needs your account's API key (your account page on the Octopus site). Without Octopus,
-  EMT prices from Home Assistant rate and standing-charge sensors.
+  Octopus needs your account's API key (your account page on the Octopus site); EDF needs the email and
+  password you use on EDF's website. With any other supplier, EMT prices from Home Assistant rate and
+  standing-charge sensors.
 - **Optional:** a device's cumulative kWh sensor for each device to split out (an EV charger, a
   battery, a heat pump), power sensors for the live gauges, and your postcode's first part for carbon.
+
+### Octopus and EDF
+
+EDF runs on the same platform as Octopus, so most of EMT works the same on both: settled half-hours and
+what each one cost, your tariffs and their rates, export, your charger's smart charging, PDF bills, and
+the credits on your bill. EDF's support is newer and has been tried on few accounts, so if a figure doesn't
+match your EDF bill, please [say so](https://github.com/RGx01/EMT/issues). What differs:
+
+| | Octopus Energy | EDF |
+|---|---|---|
+| Signing in | an API key | your email and password: EDF changes its API keys without warning |
+| Intelligent tariff | Intelligent Octopus Go, with the 6-hour cap if your agreement has one | GoElectric; no cap |
+| Near-real-time readings | an Octopus Home Mini, or a local meter reader | a local meter reader |
+| Events and points | Octopus's events joined, and Octopoints | not available |
+
+If EDF refuses the login, after a password change for example, EMT stops trying, so it can't lock your
+account, and asks for the password on every page. An EDF password or an Octopus API key is never in a
+support file.
 
 ### Hardware
 
@@ -153,7 +173,7 @@ comes from [EMT_beta](https://github.com/RGx01/EMT_beta), never this repository.
 ## More than one property
 
 One EMT tracks one property on one supplier account. For a second — a rental, a second home, another
-Octopus account — run a second EMT. Each keeps its own database and backups; give each a different
+Octopus or EDF account — run a second EMT. Each keeps its own database and backups; give each a different
 **site name** so their pages and backups are told apart.
 
 - **Docker (simplest):** a second service with its **own volume** and its **own host port**, and
@@ -179,7 +199,7 @@ Octopus account — run a second EMT. Each keeps its own database and backups; g
   for 8098. Set its **instance name** in **Configuration** to label its footer. It updates from the
   store like the first.
 
-  Two instances on one Octopus account each poll Octopus separately: that is twice the requests on the
+  Two instances on one supplier account each poll the supplier separately: that is twice the requests on the
   account's rate limit.
 
 ## Help and support
@@ -206,8 +226,8 @@ Run the suite with `bash run_tests.sh` at the repository root (each test file in
 
 ## Disclaimer
 
-EMT is for information. It prices your half-hours from your tariff and, where Octopus gives them, from
-Octopus's own settled figures — but your bill is your supplier's. Don't use EMT's figures for a billing
+EMT is for information. It prices your half-hours from your tariff and, where Octopus or EDF gives them, from
+your supplier's own settled figures — but your bill is your supplier's. Don't use EMT's figures for a billing
 dispute or formal energy accounting.
 
 ## Licence
