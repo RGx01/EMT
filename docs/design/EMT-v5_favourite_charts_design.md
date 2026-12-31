@@ -33,6 +33,8 @@ a UI".
   click does not remove what others use.
 - **Update** and **Save as new** once a favourite's settings differ from what is kept. The user's first idea was + and −;
   a + to save a change reads as adding another.
+- **Undo** after an Update, until the reader goes to another chart (31 Dec 2026, the user). It saves the favourite as it was and
+  leaves the settings on screen, so Update and Save as new are back. It goes if anything else changes the favourite.
 - **Each day its own.** The same chart can be kept for today, tomorrow and yesterday, so on HH the star is an empty one on
   any of those days that has no favourite. On other days the favourite stays on screen: it has only been moved. The box
   also has **Save as new**, for a fixed date. (b16 took the chart as a favourite whatever the day; the user: "It won't let

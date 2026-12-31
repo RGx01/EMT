@@ -37,7 +37,7 @@ internal name for everything before the first public release and never appears i
 - **Favourite charts.** **☆** on Usage Stats keeps the chart, with its settings, under a name of your choice. Favourites
   are listed under **Charts** in the menu, below Billing, Heatmaps and Usage Stats, for everyone who uses this EMT. One
   opens on today, or this billing period, unless you choose another. Change a setting on one and **Update** keeps it, or
-  **Save as new** makes another. The same chart can be kept for today and for tomorrow. Click **★** to rename or remove
+  **Save as new** makes another; **Undo** takes back an **Update**. The same chart can be kept for today and for tomorrow. Click **★** to rename or remove
   it. **Favourite charts** in the ⚙︎ menu has the order, and a file to share them. They are in EMT's backups.
 - **A wider menu.** Drag the menu's right edge to change its width, so that long favourite names fit; double-click the edge
   to go back. Each browser keeps its own width. A long list now scrolls, and the menu on a phone is a little wider.
