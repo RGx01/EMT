@@ -225,6 +225,15 @@ def _db_supplier_key():
         return None
 
 
+def _favourite_menu():
+    """The favourite charts and their folders, for the menu on every page; none where the store cannot be read."""
+    try:
+        import favourites as _fav
+        return _fav.menu(store_access.store())
+    except Exception:
+        return []
+
+
 @app.context_processor
 def inject_globals():
     has_power_sensor = False
@@ -251,6 +260,7 @@ def inject_globals():
             "server_port": int(os.environ.get("EMT_PORT") or "8099"),
             "instance_label": _instance_label(), "unconfigured": unconfigured,
             "signed_in_direct": _signin.signed_in(),
+            "favourite_menu": [] if unconfigured else _favourite_menu(),
             # Who the page means by "your supplier": the API supplier's name, else "your supplier"
             # (no API). Octopus-only features keep Octopus's name (EDF support design §5.8).
             **_supplier_for_page()}
@@ -693,7 +703,9 @@ SETTINGS_DEFAULTS = {
 # Insights' carbon answer carries the defaults whole, and these are nothing to do with it.
 SETTINGS_FLAGS = {"agile_hide_import": False, "agile_hide_export": False,
                   # the Overview's cost cards as totals only, its power cards as gauges only (22 Nov 2026, the user)
-                  "overview_costs_compact": False, "overview_power_compact": False}
+                  "overview_costs_compact": False, "overview_power_compact": False,
+                  # Predbat's plan not drawn on them (29 Dec 2026)
+                  "overview_hide_plan": False}
 # The other Overview cards the user has hidden, by the page's `data-ov-card` key; a device's includes its meter id,
 # so these cannot be a fixed set of flags. Keys go into the page's CSS, hence the narrow alphabet.
 _OVERVIEW_CARD_KEY = re.compile(r"^[A-Za-z0-9_.:-]{1,80}$")
@@ -1009,7 +1021,13 @@ def serve_logo():
     import os
     p = "/app/logo.png"
     if os.path.exists(p):
-        return send_file(p, mimetype="image/png")
+        if request.args.get("v") != APP_VERSION:
+            return send_file(p, mimetype="image/png")
+        # Kept by the browser: asked for again on every page, it flickered (issue 443). Its address
+        # carries the version, so an update brings a new one.
+        resp = send_file(p, mimetype="image/png", max_age=60 * 60 * 24 * 365)
+        resp.cache_control.immutable = True
+        return resp
     return "", 404
 
 
@@ -1263,7 +1281,7 @@ def live_power_page():
     overview_hidden, overview_hidden_read = [], False
     overview_rows, overview_card_order, overview_costs_compact = [], [], False
     overview_battery_view = {}
-    overview_power_compact = False
+    overview_power_compact = overview_hide_plan = False
     try:
         import agile_public as _ap_h
         _saved = store_access.store().get_settings()
@@ -1275,6 +1293,7 @@ def live_power_page():
         overview_costs_compact = bool(_saved.get("overview_costs_compact"))
         overview_power_compact = bool(_saved.get("overview_power_compact"))
         overview_battery_view = _overview_battery_view(_saved)
+        overview_hide_plan = bool(_saved.get("overview_hide_plan"))
     except Exception as e:      # the page asks again for the hidden cards: they would all show until it was reloaded
         logger.warning("live_power_page: the Overview's saved layout could not be read: %s", e)
 
@@ -1290,6 +1309,7 @@ def live_power_page():
         overview_costs_compact=overview_costs_compact,
         overview_power_compact=overview_power_compact,
         overview_battery_view=overview_battery_view,
+        overview_hide_plan=overview_hide_plan,
         active="live_power",
         currency=currency,
         today_total=today_total,
@@ -1505,6 +1525,7 @@ def _effective_power_sensor(main_meta):
 @app.route("/api/power")
 def api_power():
     """Returns live power (kW) from configured power sensor or derived from reads."""
+    import predbat_plan as _predbat_plan
     try:
         from energy_engine_io import load_json as _lj
         from datetime import datetime
@@ -1769,6 +1790,7 @@ def api_power():
             "rate":             current_rate,
             "soc_sensors":      _build_soc_response(soc_sensors, _ha_client),
             "generation_mix":   current_mix,
+            "plan_stamp":       _predbat_plan.stamp(_ha_client),     # new when Predbat publishes
         })
     except Exception as e:
         return _error_reply(e)
@@ -1912,6 +1934,121 @@ def api_overview_days():
                         "main": main, "devices": devices})
     except Exception as e:
         logger.exception("api_overview_days failed")
+        return _error_reply(e)
+
+
+@app.route("/api/overview/plan", methods=["GET"])
+def api_overview_plan():
+    """What is planned for the rest of today, for the Overview's cards: `plan`, None with none — Predbat's import, export
+    and battery (predbat_plan), and the `car`'s charging (car_plan), which is put on the import too where Predbat's has
+    not got it. `battery`: the card its charge is for — the home's one battery with a charge sensor; Predbat's is for
+    all of them together, so with two it is on neither. `power`: the import and export by the half-hour, for the Agile
+    cards, as far as Predbat plans. `ev`: the car's card, likewise. Apart from /api/overview/days:
+    that one does not wait for Home Assistant."""
+    import car_plan as _car
+    import predbat_plan as _pp
+    try:
+        q = _plan_inputs()
+        got, windows, now, t0, t1, alone = (q[k] for k in ("got", "windows", "now", "t0", "t1", "alone"))
+        plan = _pp.plan(got["plan"], now, t0, t1) or {}
+        power = _pp.power(got["plan"], now, (lambda a, b: _car.between(windows, a, b)) if alone else None)
+        if power:
+            plan["power"] = power
+        # An empty plan is a plan where something would have told EMT of a charge; elsewhere there is none to draw
+        import engine as _eng
+        asked = _eng._kraken_client is not None and _eng.tariff_kind_at(now.isoformat()) == "intelligent"
+        if windows or got["cars"] or asked:
+            car = _car.points(windows, now, t0, t1)
+            if plan.get("imp") and alone:
+                plan["imp"] = _car.added(plan["imp"], car)
+            plan["car"] = car
+        one = {"battery": [m for m, soc in q["battery"] if soc], "ev": q["ev"]}
+        return jsonify(dict({k: v[0] if len(v) == 1 else None for k, v in one.items()}, plan=plan or None))
+    except Exception as e:
+        return _error_reply(e)
+
+
+def _plan_inputs() -> dict:
+    """What both plan routes read: Predbat's entities and the car's planned windows; `alone`, whether the car is missing
+    from Predbat's plan; the local day's bounds and tomorrow's end, naive UTC; the batteries [(id, has a charge sensor)] and cars in use."""
+    import car_plan as _car
+    import overview_days as _od
+    import predbat_plan as _pp
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from zoneinfo import ZoneInfo as _ZI
+    got = (_run_on_engine_loop(_pp.read(_ha_client), timeout=20.0) if _ha_client is not None
+           else {"plan": {}, "cars": []})
+    now = _dt.now(_tz.utc)
+    local = now.astimezone(_ZI(_config_timezone()))
+    now = now.replace(tzinfo=None)
+    _, t0, t1 = (d.astimezone(_tz.utc).replace(tzinfo=None) for d in _od.day_bounds(local))
+    t2 = _od.day_bounds(local + _td(days=1))[2].astimezone(_tz.utc).replace(tzinfo=None)
+    out = {"got": got, "now": now, "t0": t0, "t1": t1, "t2": t2, "day": local.date().isoformat(), "battery": [], "ev": []}
+    for mid, d in (load_config().get("meters") or {}).items():
+        m = (d or {}).get("meta") or {}
+        if not m.get("sub_meter") or (m.get("retired_at") and m["retired_at"] <= out["day"]):
+            continue
+        if _is_meter_type(m, mid, "ev"):
+            out["ev"].append(mid)
+        elif _is_meter_type(m, mid, "battery"):
+            out["battery"].append((mid, bool(m.get("soc_sensor"))))
+    hist = store_access.store().get_dispatch_history((now - _td(days=1)).isoformat(), (now + _td(days=2)).isoformat())
+    out["hist"] = hist
+    out["windows"] = (_car.from_sessions(_build_upcoming_dispatches(hist, {}, {}, now.isoformat()))
+                      or _car.from_bottlecapdave(got["cars"]))
+    out["alone"] = bool(out["windows"]) and not _car.predbat_has_it(got["plan"], out["windows"], now)
+    return out
+
+
+@app.route("/api/plan/half-hours")
+def api_plan_half_hours():
+    """What is planned for today's half-hours still to come and tomorrow's, for Usage Stats' HH view (plan_hh): `date`,
+    today; `next`, tomorrow's midnight in UTC; `standing`, tomorrow's standing charge; `slots`, {UTC start: {"kwh", "cost"}}, each {"house", "bat", "car", "exp"}, a cost None where its rate is not known
+    yet; `now`, the half-hour under way in full, what the meter has counted and what is planned for the rest of it;
+    `whole`, False where only the car's charging is planned; `battery` and `ev`, the devices those are for, None where
+    the home has several or none: then they are the house's."""
+    import engine as _eng
+    import overview_days as _od
+    import plan_hh as _hh
+    from datetime import timedelta as _td
+    try:
+        q = _plan_inputs()
+        now, tz_name = q["now"], _config_timezone()
+        got = _hh.half_hours(q["got"]["plan"], q["windows"], q["alone"], now, q["t2"])
+        start = now.replace(minute=now.minute // 30 * 30, second=0, microsecond=0).isoformat()
+        rates = _eng.planned_rates([start] + list(got["slots"])) if got["slots"] or got["rest"] else {}
+        store = store_access.store()
+        bounds = (_hh.boundary(_cap_rows(q["hist"], store), q["windows"], tz_name)
+                  if any("ev_lo" in r for r in rates.values()) else None)
+
+        def out(bs, r):
+            cost = _hh.priced(bs, r, rates[bs], bounds, tz_name)
+            return {"kwh": {k: round(v, 3) for k, v in r.items()},
+                    "cost": {k: None if v is None else round(v, 4) for k, v in cost.items()}}
+        under_way = None
+        if got["rest"]:
+            cb = store.load_current_block() or {}
+            r, meters = dict(got["rest"]), cb.get("meters") or {}
+
+            def counted(mid, channel="import"):
+                ch = ((meters.get(mid) or {}).get("channels") or {}).get(channel) or {}
+                return _od.partial_kwh(ch.get("reads")) or 0.0
+            if cb.get("start") and _od.parse_utc(cb["start"]).replace(tzinfo=None).isoformat() == start:
+                main = next((m for m, d in meters.items() if not (d.get("meta") or {}).get("sub_meter")), None)
+                imp = counted(main)                     # the car first, then the battery, inside the meter's import
+                car = min(imp, counted(q["ev"][0])) if len(q["ev"]) == 1 else 0.0
+                r["car"] += car
+                if got["whole"]:
+                    bat = min(imp - car, counted(q["battery"][0][0])) if len(q["battery"]) == 1 else 0.0
+                    r["bat"] += bat
+                    r["house"] += imp - car - bat
+                    r["exp"] += counted(main, "export")
+            under_way = dict(out(start, r), slot=start)
+        one = {"battery": [m for m, _soc in q["battery"]], "ev": q["ev"]}
+        return jsonify(dict({k: v[0] if len(v) == 1 else None for k, v in one.items()}, date=q["day"], whole=got["whole"],
+                            next=q["t1"].isoformat(), standing=_eng._kraken_standing_resolver(q["t1"].isoformat()),
+                            now=under_way, slots={bs: out(bs, r) for bs, r in got["slots"].items()}))
+    except Exception as e:
         return _error_reply(e)
 
 
@@ -2992,6 +3129,77 @@ def _solar_check(body, tz, archived=()):
         sensors.append({"array": arr, "kind": kind, "entity_id": ent, "role": role, "use_until": until,
                         "origin": x.get("origin") if x.get("origin") in ("configured", "rename", "site") else "configured"})
     return arrays, sensors, None
+
+
+def _solar_forecast_read(force=False) -> dict:
+    """solar_forecast.read on the engine's loop; nothing without Home Assistant (a local preview)."""
+    import solar_forecast as _sf
+    if _ha_client is None:
+        return {"sources": [], "error": "no Home Assistant"}
+    return _run_on_engine_loop(_sf.read(_ha_client, force), timeout=60.0)
+
+
+@app.route("/api/solar/forecast", methods=["GET"])
+def api_solar_forecast():
+    """The panels' forecast (the solar yield design §6): `found`, the forecasts' `names`, what is still to come today
+    and tomorrow, and with `date` (a local day) that day's half-hours. With a forecast or without: what was made
+    today, how many inverters are in use, and `today`, its half-hours for the Overview's Solar card."""
+    import solar_forecast as _sf
+    import solar_yield as _sy
+    from block_store import local_date_to_utc_bounds as _bounds
+    from datetime import date as _date, datetime as _dt, timedelta as _td, timezone as _tz
+    from zoneinfo import ZoneInfo as _ZI
+    try:
+        day = request.args.get("date")
+        try:
+            day = _date.fromisoformat(day) if day else None
+        except ValueError:
+            return jsonify({"error": "date must be YYYY-MM-DD"}), 400
+        store = store_access.store()
+        srcs = _sf.chosen(_solar_forecast_read()["sources"], store.get_meta(_sf.META_KEY))
+        tz_name = _config_timezone()
+        now = _dt.now(_tz.utc)
+        today = now.astimezone(_ZI(tz_name)).date()
+        b = [_bounds((today + _td(days=n)).isoformat(), tz_name) for n in (0, 1)]
+        hh = _sf.combine(srcs)
+        cfg = store.solar_config()
+        out = {"found": bool(srcs), "names": [s["name"] for s in srcs], "made_kwh": None,
+               "inverters": sum(1 for a in cfg["arrays"] if a["parent_id"] is None and not a.get("archived_at"))}
+        out.update(_sf.summary(hh, now.replace(tzinfo=None), b[0], b[1]))
+        made = _sy.resolve(cfg, store.solar_yield_rows(b[0][0], b[0][1]))["site"]
+        if made:
+            out["made_kwh"] = round(sum(v[0] for v in made.values()), 3)
+        out["today"] = {"slots": _sf.day_slots(made, hh, b[0][0], b[0][1], tz_name),
+                        "now_min": int((now.replace(tzinfo=None) - _dt.fromisoformat(b[0][0])).total_seconds() // 60)}
+        if day:
+            out["slots"] = _sf.between(hh, *_bounds(day.isoformat(), tz_name))
+        return jsonify(out)
+    except Exception as e:
+        return _error_reply(e)
+
+
+@app.route("/api/solar/forecast/sources", methods=["GET", "POST"])
+def api_solar_forecast_sources():
+    """Settings' list: every forecast found, which are used, and whether that was chosen. POST `sources`: the keys
+    ticked, [] for none, null for automatic."""
+    import solar_forecast as _sf
+    try:
+        if request.method == "POST":
+            want = (request.get_json(silent=True) or {}).get("sources", False)
+            if want is not None and not (isinstance(want, list) and len(want) <= 50
+                                         and all(isinstance(k, str) and len(k) <= 100 for k in want)):
+                return jsonify({"error": "sources must be a list of the forecasts' keys, or null"}), 400
+            _engine_write(lambda st: st.set_meta(_sf.META_KEY, want))
+            picked = want
+        else:
+            picked = store_access.store().get_meta(_sf.META_KEY)
+        got = _solar_forecast_read(force=request.args.get("fresh") == "1")
+        used = {s["key"] for s in _sf.chosen(got["sources"], picked)}
+        return jsonify({"automatic": picked is None, "error": got["error"], "sources": [
+            {"key": s["key"], "name": s["name"], "dashboard": s["dashboard"], "available": bool(s["hh"]),
+             "used": s["key"] in used} for s in got["sources"]]})
+    except Exception as e:
+        return _error_reply(e)
 
 
 @app.route("/api/solar", methods=["POST"])
@@ -10789,6 +10997,32 @@ def api_home_eras():
     except Exception as e:
         return _error_reply(e, {"ok": False})
     return jsonify({"ok": True, "eras": eras})
+
+
+@app.route("/api/favourite-charts", methods=["GET", "POST"])
+def api_favourite_charts():
+    """The favourite charts (favourites.py), one list for everyone on this EMT. GET {favourites, menu}, or with `?file=1`
+    the file to download. POST one change, {op: save | delete | move | folder | unfolder | import, …}: {ok, favourites,
+    menu, id?, added?}; 400 with the reason for one that cannot be kept. In the store's meta: no restart."""
+    import favourites as _fav
+    if request.method == "GET":
+        items = _fav.menu(store_access.store())
+        if not request.args.get("file"):
+            return jsonify({"favourites": _fav.flat(items), "menu": _fav.outline(items)})
+        resp = make_response(json.dumps(_fav.to_file(items), indent=2, ensure_ascii=False))
+        resp.headers["Content-Type"] = "application/json; charset=utf-8"
+        resp.headers["Content-Disposition"] = 'attachment; filename="emt-favourite-charts.json"'
+        return resp
+    if (request.content_length or 0) > _fav.MAX_BYTES:
+        return jsonify({"ok": False, "error": "That is too large to be a favourites file"}), 400
+    body = request.get_json(force=True, silent=True)
+    try:
+        out = _engine_write(lambda st: _fav.change(st, body if isinstance(body, dict) else {}))
+    except _fav.FavouriteError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        return _error_reply(e, {"ok": False})
+    return jsonify(dict(out, ok=True))
 
 
 @app.route("/api/agile-prices", methods=["GET"])

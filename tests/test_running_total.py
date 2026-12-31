@@ -127,7 +127,7 @@ class TheView(unittest.TestCase):
         self.assertIn("var ch = p != null ? t - p : null;", _fn("barAccBuildTable"))
 
     def test_kept_with_the_view(self):
-        self.assertIn("accSeries:   barAccSeries,", _fn("barSaveState"))
+        self.assertIn("accSeries:   barAccSeries,", _fn("barStateNow"))
         self.assertIn("if (st.accMode === 'lifetime' || st.accMode === 'year') barAccMode = st.accMode;", _fn("barLoadState"))
 
     def test_the_pdf_takes_the_cards(self):

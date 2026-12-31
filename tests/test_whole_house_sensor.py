@@ -172,7 +172,7 @@ class ThePage(unittest.TestCase):
         # stopped, EMT.notify with it, and no banner showed (seen in the local preview)
         base = _read("web", "templates", "base.html")
         i = base.index("/* ── A battery sensor that counts solar")
-        j = base.index("})();", base.index("setInterval(check, 600000);", i)) + 5
+        j = base.index("})();", base.index("EMT.every(check, 600000", i)) + 5
         js = base[base.index("(function", i):j].replace("{{ url_for('settings_page') }}", "/settings")
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
             fh.write(js)

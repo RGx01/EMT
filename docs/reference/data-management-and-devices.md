@@ -327,8 +327,15 @@ are never in it: they live in their own files, which it does not read. A size es
   inverters' totals. Settings says, per sensor, where the next newer one takes over — from that one's first
   reading (`solar_yield.sensor_use`) — and "no readings since" where one stopped 14 days or more before a
   newer one's latest (`_solar_view`'s `quiet_since`): said only, never acted on.
+- **The forecast** (the solar yield design §6, 28 Dec 2026): `solar_forecast.read` asks Home Assistant when a page
+  does (`/api/solar/forecast`; kept five minutes, never stored): `energy/solar_forecast` for those chosen on the
+  Energy dashboard, else Solcast's own sensors. `solar_forecast.chosen` adds up one integration's, or those ticked in
+  Settings (`/api/solar/forecast/sources`; `store_meta` `solar_forecast_sources`). Shown on the HH Solar yield view, tomorrow included
+  (with Predbat's planned export, `/api/plan/half-hours`, while Export is ticked),
+  and on the Overview's first Solar card with today's half-hours of yield (else, without them, under the battery
+  card's PV dial); nothing that prices, settles or splits reads it.
 - **When:** `engine.solar_yield_task`, once per process — after startup's writes settle
-  (`_hold_sweep_after_startup`), then each array's live sensor 2½ minutes after each half-hour, a sensor added
+  (`_hold_sweep_after_startup`), then each array's live sensor 30 seconds after each half-hour and each minute until that half-hour is held (for five minutes at most), a sensor added
   within a minute, and a history sensor once a day; skipped while the tick is paused. A delete of blocks
   leaves the table.
 - **Readers:** `usage_view.day_stats` / `slot_stats` add `solar_kwh`, `solar_est_kwh` (the Site's) and `solar`
@@ -348,6 +355,6 @@ are never in it: they live in their own files, which it does not read. A size es
   battery (`solar_yield.battery_links`: its own choice; unset, the home's one battery when there is exactly one
   inverter and one battery, worked out on read, never stored), the total is that battery card's PV dial. An
   inverter with no battery has a Solar card of its own with one dial; one with two or more string power sensors
-  has a Solar card with a dial per string (`pv_dials`), linked or not. An inverter with no power sensor shows
+  has a Solar card with a dial per string (`pv_dials`; four in two rows of two, more in threes), linked or not. An inverter with no power sensor shows
   nothing.
 

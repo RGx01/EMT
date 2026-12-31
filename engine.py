@@ -8401,12 +8401,14 @@ _SWEEP_STARTUP_HOLD_POLL_S = 1.0
 
 # ── The panels' yield (the solar yield design, 29 Nov 2026; arrays, 2 Dec 2026) ─────────────
 # Synced from HA's statistics for each array's yield sensors (solar_yield.py), never live: once startup's
-# writes have settled, then a couple of minutes after each half-hour for each array's live sensor (HA
-# compiles its 5-minute statistics at each 5 minutes and a few seconds), within a minute of a sensor being
+# writes have settled, then half a minute after each half-hour for each array's live sensor (HA compiles its
+# 5-minute statistics at each 5 minutes and about ten seconds) and each minute after that until the half-hour
+# is in, giving up after five (an inverter asleep at night has no statistics to give), within a minute of a sensor being
 # added, and a history sensor once a day after its first pass (it is the past: a still-reporting one is
 # cut by its use-until date when read). Paused with the tick (a restore, a delete, a vacuum). Nothing it
 # writes is a block.
-_SOLAR_AFTER_HH_S = 150
+_SOLAR_AFTER_HH_S = 30
+_SOLAR_RETRY_S = 300
 _SOLAR_HISTORY_EVERY_S = 86400
 
 
@@ -8428,24 +8430,33 @@ async def solar_yield_task(ha) -> None:
     while True:
         try:
             now = datetime.now(timezone.utc).replace(tzinfo=None)
-            hh = _sy.half_hour_floor(now)
+            # the last half-hour HA has had time to compile: a first pass right on a half-hour (a restart) does not
+            # count as its, or its bar waited for the next one's (29 Dec 2026, the user)
+            hh = _sy.half_hour_floor(now - timedelta(seconds=_SOLAR_AFTER_HH_S))
             for sensor, role in _solar_yield_sensors():
                 last = done.get(sensor)
                 if role == "primary":
-                    due = last is None or (last[0] != hh and (now - hh).total_seconds() >= _SOLAR_AFTER_HH_S)
+                    due = last is None or last[0] != hh
                 else:
                     due = last is None or (now - last[1]).total_seconds() >= _SOLAR_HISTORY_EVERY_S
                 if not due or _engine_paused or _store is None or _engine_ha is None:
                     continue
                 r = await _sy.sync(_engine_ha, get_store(), sensor, now, yield_fn=lambda: _aio.sleep(0.05))
-                if r["reason"] != "error":
-                    done[sensor] = (hh, now)
+                if r["reason"] == "error":
+                    continue
+                if role == "primary" and r["reason"] is None and (now - hh).total_seconds() < _SOLAR_RETRY_S:
+                    held = get_store().solar_yield_latest("5minute", sensor)
+                    if not held or held < (hh - timedelta(minutes=30)).isoformat():
+                        continue                  # HA has not compiled it yet: asked again in a minute
+                done[sensor] = (hh, now)
                 if r["five_minute"] or r["hours"]:
                     logger.info("solar yield: %s — %d half-hour(s) from HA's 5-minute statistics, %d from its hours",
                                 sensor, r["five_minute"], r["hours"])
         except Exception as e:
             logger.warning("solar_yield_task: %s", e)
-        await _aio.sleep(60)
+        # to the next minute's _SOLAR_AFTER_HH_S, so the first turn after a half-hour is that long after it
+        t = datetime.now(timezone.utc)
+        await _aio.sleep(60 - (t.second + t.microsecond / 1e6 - _SOLAR_AFTER_HH_S) % 60)
 
 
 async def _hold_sweep_after_startup() -> None:
@@ -10556,6 +10567,28 @@ def _vat_context(channel: str):
     if channel == "export":
         return NO_VAT
     return _store.get_vat_calendar() if _store is not None else []
+
+
+def planned_rates(starts) -> dict:
+    """{half-hour: its rates in £/kWh} for half-hours still to come (plan_hh.priced; Usage Stats' HH view, 29 Dec 2026):
+    `imp` and `exp`, None where not known or not published yet; on Intelligent `lo` and `hi`, and on the 6-hour cap
+    `ev_lo` and `ev_hi`. For display: nothing is stored or settled by it."""
+    ahead, out = agile_prices(), {}
+    ahead = {ch: dict(map(tuple, (ahead.get(ch) or {}).get("prices") or [])) for ch in ("import", "export")}
+    for bs in starts:
+        r = {}
+        for k, ch in (("imp", "import"), ("exp", "export")):
+            r[k] = _kraken_rate_resolver(ch, bs)
+            if r[k] is None and ahead[ch].get(bs) is not None:
+                r[k] = round(ahead[ch][bs] / 100.0, 6)
+        if tariff_kind_at(bs) == "intelligent":
+            r["lo"], r["hi"] = _band_rates(bs)
+            if r["lo"] is not None and capped_at(bs) and _capped_schedules():
+                ev = [_kraken_rate_resolver("ev_device_" + k, bs) for k in ("off_peak", "peak")]
+                if None not in ev:
+                    r["ev_lo"], r["ev_hi"] = ev
+        out[bs] = r
+    return out
 
 
 def agile_prices(now=None, back_hours: int = 24, ahead_hours: int = 36) -> dict:

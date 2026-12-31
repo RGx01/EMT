@@ -124,13 +124,22 @@
       date order and <strong>Month</strong> groups them by month across the years (every January together,
       each year a shade darker). A bold line separates the months — twelve divisions — and by the day a fainter
       one each month's years; the Net line runs within each, not on into the next. Tariffs and eras show in date
-      order only.</li>
+      order only, by the <strong>Year</strong> too.</li>
     <li><strong>Billing</strong> or <strong>Calendar</strong> periods; <strong>kWh</strong>,
       <strong>Cost</strong> or <strong>CO₂</strong>; the years shown, below.</li>
     <li><strong>Net</strong> draws import less export as a line (on HH, the day's net so far);
       <strong>Running total</strong>, by the day, the month or the year, the net so far from the first bar, on
       its own axis — its last point is the table's Total. Not in month order. <strong>Inc. standing
       charge</strong> adds it to the cost.</li>
+    <li><strong>Plan</strong>, on HH and for today, draws what is still to come as hatched bars, in kWh or cost. The
+      car is the charging your supplier has planned; the battery is what it takes from the grid on
+      <strong>Predbat</strong>'s plan; everything else is Direct import, any other device included, and so are the cars
+      or batteries where you have more than one. With Predbat your export is there too, and the Running total carries on
+      dashed to midnight. Costs are at your tariff's prices, with a planned charge off-peak up to the 6-hour cap; a
+      half-hour whose price isn't out yet has no bar. The half-hour under way is what has been used and what is planned for the
+      rest of it. In the table the planned half-hours are marked ≈; <strong>Totals</strong> is only what was used, and
+      <strong>With plan</strong> under it adds what is planned. <strong>Tomorrow</strong>, beside
+      Today, shows tomorrow's plan as far as it goes; on Agile, costs appear once tomorrow's prices are out.</li>
     <li><strong>Inc. credits</strong>, in Cost and by the day or longer, takes what your supplier credited to you off
       the net (<a href="{{ url_for('help_section', section='charts') }}#usage-credits">Credits</a>, below).</li>
     <li><strong>Tariffs</strong> lays your Octopus tariffs along the bars (import above, export below);
@@ -205,6 +214,16 @@
     days from HA's hourly figures with each hour split evenly between its half-hours — the hover says how much
     of a bar that is, and the table marks it ≈. A bar with nothing held (before the sensor, or where HA has
     no figures) is a gap, not a zero. The yield is never part of the bill or the devices, and is in kWh only.
+  </p>
+  <p>
+    With a solar forecast in Home Assistant (Solcast, Forecast.Solar and others), <strong>HH</strong> draws what it
+    expects as a dashed line, across the whole of today and on earlier days for as long as the integration keeps
+    them. While there is a forecast for it, <strong>Tomorrow</strong>, beside <strong>Today</strong>, shows the whole of
+    tomorrow's. The <strong>Forecast</strong> box turns the line off, and tomorrow with it unless Predbat has export
+    planned. With <strong>Export</strong> ticked and Predbat running, the export it has planned for the rest of today and for
+    tomorrow is there as hatched bars, and in the table marked ≈. EMT shows the forecast as Home Assistant has it
+    now and keeps no copy, so an earlier day's may have been revised since. Choose which forecast is used in
+    <a href="{{ url_for('help_section', section='settings') }}">Settings → Site → Solar</a>.
   </p>
   <h3>Rate brackets</h3>
   <p>
@@ -344,6 +363,47 @@
     <li>A gap between two lines is not the change's doing alone: prices, the weather and how you used your home
       changed too.</li>
   </ul>
+</div>
+
+<div class="card help-section" id="favourite-charts">
+  <div class="card-title">★ Favourite charts</div>
+  <p>
+    A favourite is a Usage Stats chart kept with its settings. The menu lists them under <strong>Charts</strong>, below
+    Billing, Heatmaps and Usage Stats, for everyone who uses this EMT. On other pages, the arrow beside Charts opens the list.
+  </p>
+  <ul>
+    <li><strong>☆</strong>, at the end of the settings above the chart, adds the chart on screen. Change the name if you like,
+      and choose what it opens on: today, yesterday, tomorrow (Devices once there is a plan for it, Solar yield once there is a forecast), this billing period or
+      month, or always the date on screen.</li>
+    <li><strong>★</strong> means the chart on screen is a favourite. Click it to rename it, to change what it opens on, or to
+      remove it.</li>
+    <li>Change a setting on a favourite, and <strong>Update</strong> keeps the change in it, while <strong>Save as new</strong>
+      makes another. Moving to another day or month is not a change.</li>
+    <li>Pressed <strong>Update</strong> by mistake? <strong>Undo</strong>, beside the star, puts the favourite back as it was. It is
+      there until you go to another chart or reload the page.</li>
+    <li>The same chart can be a favourite for today and another for tomorrow or yesterday: go to that day and click
+      <strong>☆</strong>. Or click <strong>★</strong>, change what it opens on, and <strong>Save as new</strong>.</li>
+    <li>A favourite with every year ticked includes each new year. <strong>EV Split</strong> is not part of a favourite: it is
+      for all the charts.</li>
+    <li><strong>Folder</strong>, in the same box, puts the favourite in a folder, or in a new one.</li>
+    <li>If a device, tariff or era it was made for has gone, it opens as near as it can and tells you.</li>
+  </ul>
+  <p>
+    <strong>Order and folders.</strong> On Charts, click the <strong>padlock</strong> beside <strong>Favourites</strong> in the menu to unlock
+    it. Drag a favourite by its ⠿ up, down or into a folder; the line shows where it will go. <strong>+ New folder</strong> is
+    at the bottom of the list, folders are dragged the same way, and ✎ renames or removes one. Removing a folder leaves
+    its favourites in the menu. A favourite does not open while the padlock is unlocked: click it again to lock. With a keyboard, go
+    to a ⠿ and use the up and down arrow keys. Click a folder's name to open or close it. Everyone who uses this EMT has the
+    same order and folders, and each browser remembers which folders are closed.
+  </p>
+  <p>
+    If the menu cuts a name short, drag the menu's right edge to widen it. Double-click the edge to go back. Each browser
+    keeps its own width. On a phone the menu's width is fixed.
+  </p>
+  <p>
+    <strong>Favourite charts</strong> in the ⚙︎ menu lists them all, with their folders. Drag ⠿ to move them there too.
+    <strong>Download</strong> makes a file of them, with the folders that have any in, and <strong>Add from a file</strong> adds a file's to yours. They are in EMT's backups too.
+  </p>
 </div>
 
 <div class="card help-section">

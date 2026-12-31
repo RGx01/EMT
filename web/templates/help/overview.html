@@ -48,6 +48,25 @@
     (kWh); EMT remembers which. Point at a chart, or tap it, for the figures at that time. The expand button
     opens a card large, with its times and scale.
   </p>
+  <p>
+    Past the "now" line, a dashed line is <strong>what is planned</strong>, to midnight. With <strong>Predbat</strong> in
+    Home Assistant, the battery card (its charge, or its energy) and Live Power's import and export follow its plan. On
+    an Intelligent tariff the car's card shows the charging Octopus has planned, with or without Predbat, and Live
+    Power's planned import includes it. Its line is level where nothing more is planned today: much of a car's
+    charging is after midnight, so it shows the next day.
+    Where the card has room, the figure after the arrow is about where the day ends; the one before it is what has been
+    counted so far. The <strong>Plan</strong> button turns all of this off and on. It is a prediction, and no cost or
+    bill uses it. EMT finds Predbat under its usual entity names. With more than one battery that has a charge sensor,
+    or more than one car, the plan is not on their cards.
+  </p>
+  <p>
+    A <strong>Solar</strong> card shows what your panels have made today and, beneath, today's half-hours as bars,
+    as Usage Stats' Solar yield has them. Point at a bar, or tap it, for its figures. With a solar forecast in Home
+    Assistant (Solcast, for one) the chart draws it as a dashed line, and the card adds what is still forecast for
+    today and tomorrow's forecast. The figures are for all your panels together, so with several Solar cards they
+    are on the first. With no Solar card, the forecast is under the battery card's PV gauge, without the chart.
+    Choose which forecast is used in Settings → Site → Solar.
+  </p>
 </div>
 
 <div class="card help-section">
@@ -112,8 +131,13 @@
   <p>
     With a power sensor, each card also draws your power over the last 24 hours as a line on its own kW
     scale, on the right: what you imported on the import card, what you exported on the export card (the
-    48-Hour Power card's readings, averaged five minutes at a time). Hover a half-hour for its price and
-    its average power.
+    48-Hour Power card's readings, averaged a minute at a time). It moves on every half a minute. Hover a
+    half-hour for its price and its average power.
+  </p>
+  <p>
+    With <strong>Predbat</strong> in Home Assistant, a dashed line carries on past now with what it plans to
+    import or export, the average of each half-hour, for as far as there are prices. The <strong>Plan</strong>
+    button turns it off and on, with the other cards' plans.
   </p>
   <p>
     <strong>Not on Agile?</strong> With Octopus connected, the cards show <strong>Agile in your

@@ -5,6 +5,78 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2027.1.0] — 2027-01-01
+
+- **Favourite charts.** **☆** on Usage Stats keeps the chart, with its settings, under a name of your choice. Favourites
+  are listed under **Charts** in the menu, below Billing, Heatmaps and Usage Stats, for everyone who uses this EMT. One
+  opens on today, or this billing period, unless you choose another. Change a setting on one and **Update** keeps it, or
+  **Save as new** makes another; **Undo** takes back an **Update**. The same chart can be kept for today and for tomorrow. Click **★** to rename or remove
+  it. **Favourite charts** in the ⚙︎ menu has the order, and a file to share them. They are in EMT's backups.
+- **Folders for favourites.** On Charts, unlock the padlock beside **Favourites** in the menu to drag favourites into order
+  and into folders. **+ New folder** makes one; removing a folder leaves its favourites in the menu. The box behind the star has the
+  folder too. Everyone who uses this EMT has the same folders, and each browser remembers which are closed.
+- **Your solar forecast in EMT.** With a solar forecast in Home Assistant (Solcast, Forecast.Solar and others), Usage
+  Stats' **Solar yield** draws it as a dashed line over the half-hours in **HH**, with a **Tomorrow** button beside
+  **Today** and a **Forecast** box to turn it off, and the Overview's Solar card shows what was made today, what is
+  still forecast, and tomorrow. EMT uses the one chosen on Home Assistant's Energy dashboard; Solcast works without
+  that, from its own sensors. If you have more than one, choose in Settings → Site → **Solar**. It is for show only:
+  no cost or bill uses it.
+- **Planned export on Solar yield.** With Predbat, ticking **Export** on **HH** also shows the export it has planned, as
+  hatched bars, for the rest of today and for tomorrow. The table has it too, marked ≈.
+- **Today's solar yield on the Overview.** The Solar card has a small chart of what your panels made in each half-hour
+  today, with the forecast as a dashed line where you have one, and can now be expanded. With no Solar card, the
+  forecast is under the battery card's PV gauge, without the chart.
+- **Four strings fit on the Solar card.** With four strings on one inverter, the Overview squeezed their dials into one
+  row and the names ran into each other. They are now two rows of two at full size, and a name too long for its dial is
+  cut short: point at it for the whole of it.
+- **What is planned, on the Overview.** The small charts carry on past the "now" line, dashed, to midnight. If you run
+  Predbat, the battery card (its charge, or its energy in kWh) and Live Power's import and export follow its plan, and
+  change as soon as Predbat does. On Intelligent, the car's card shows the charging Octopus has planned, with or without
+  Predbat, level to midnight if nothing more is planned today, and the planned import includes it. Where the card has room, the figure after the arrow is about where the
+  day ends. Point at a chart for the planned figure at any time. **Plan** on any of the cards turns it off. It is for
+  show only: no cost or bill uses it. There is nothing to set up. With more than one battery that has a charge sensor,
+  or more than one car, it is not on their cards, as the plan is for all of them together.
+- **What is planned, on Usage Stats.** On **HH**, today's half-hours still to come are hatched bars, in kWh and in cost. The
+  car is the charging your supplier has planned, the battery what it takes from the grid on Predbat's plan, and
+  everything else is Direct import, at your tariff's prices, planned charges and the 6-hour cap included. With Predbat
+  the export is there too, and **Running total** carries on dashed to midnight. The half-hour under way is what
+  has been used and what is planned for the rest of it. The table has the planned half-hours too, marked ≈, with a
+  **With plan** row under **Totals**, which stay what was used. **Tomorrow**, beside **Today**, shows the whole of
+  tomorrow's plan. **Plan** beside the chart turns it off.
+- **A wider menu.** Drag the menu's right edge to change its width, so that long favourite names fit; double-click the edge
+  to go back. Each browser keeps its own width. A long list now scrolls, and the menu on a phone is a little wider.
+- **The Overview spreads out its refreshes.** Its cards all asked for their figures at the same moment each minute, which
+  filled the log with "Task queue depth" warnings. Each is still refreshed as often, a few seconds apart. A support
+  file's list of recent errors now counts those warnings instead of listing them, so that they cannot hide an error.
+- **Power on the Agile cards, up to date.** The power line could stop up to 10 minutes before now. It now moves on every
+  half a minute, with the price now, and shows each minute rather than five-minute averages. With Predbat, its planned
+  import and export carry on past now as a dashed line, half-hour by half-hour, for as far as there are prices.
+- **Taller charts on the Overview's power cards.** The gap between a card's title and its gauges is closed up, and the
+  small chart has the room. The cards are the same size.
+- **Solar yield keeps its latest half-hour after a restart.** When EMT started just before or on a half-hour, that
+  half-hour's yield could be missing from Usage Stats and the Overview until the next one ended. It now comes within a
+  few minutes.
+- **Solar yield arrives sooner.** A half-hour's yield took about three minutes to show on the Overview and in Usage
+  Stats. It now takes about one, and if Home Assistant isn't ready EMT asks again each minute.
+- **Usage Stats' table draws cleanly in Safari.** With the page zoomed out, moving along the bars could leave yellow
+  lines in the table at the last half-hour you pointed at, until the mouse crossed them. Rows also showed through a
+  thin gap between the table's header and its Totals as it scrolled, in any browser. Only the drawing was wrong, not
+  the figures.
+- **The light theme stays light in Safari.** Safari's Adaptive Dark Mode could darken EMT's light theme, but not its
+  charts, which left them hard to read. EMT now tells the browser which theme it is showing, and Safari leaves it as
+  you chose. A PDF export's page stays white too. In the dark theme, the browser's own controls, such as scrollbars and
+  date pickers, are now dark, and Settings' **Archive** and **Clear history** buttons are easier to read.
+- **The Overview's charts follow a change of theme at once.** The Agile charts' text and the small charts' "now" lines
+  kept the old theme's colours for up to a minute.
+- **Add device works with an ad blocker on.** Settings → **+ Add device** could show no devices to choose from, because
+  ad blockers took the buttons for adverts and hid them.
+- **The logo no longer flickers as you move between pages.** It was asked for again on every page, Settings and Help
+  included. Your browser now keeps it until EMT is updated, and the menu below it no longer moves while it loads.
+- **Tariffs and Eras by the year.** Usage Stats' **Year** bars could show your tariffs and eras only on a **Span**. They
+  now do on a **Period** too, for billing and calendar years, with the "now" line.
+- **Tidier fields in Settings.** A number no longer runs into its up and down arrows, and the notes about the postcode,
+  the timezone and the supplier line up with their fields. On Carbon, the boxes start in line.
+
 ## [2026.12.17] — 2026-12-30
 
 - **A v4 backup that began on version 2.0 can be restored.** Some were refused with "This backup holds data this version

@@ -156,6 +156,16 @@ class TheEstimate(_Dir):
     def test_last_errors(self):
         self.assertEqual(sf.last_errors("a INFO x\nb WARNING y\nc ERROR z\n"), ["b WARNING y", "c ERROR z"])
 
+    def test_queue_warnings_do_not_fill_the_last_errors(self):
+        q = "2026-12-30T08:34:52  WARNING   waitress.queue  Task queue depth is 2\n"
+        real = "2026-12-30T08:00:00  ERROR     engine  something failed"
+        self.assertEqual(sf.last_errors(real + "\n" + q * 60),
+                         ["(60 web server queue warnings left out: see the log)", real])
+        self.assertEqual(sf.last_errors(q), ["(1 web server queue warning left out: see the log)"])
+        # GUARD: anything else the web server warns of is kept
+        other = "2026-12-30T08:00:00  ERROR     waitress  Exception while serving /api/power"
+        self.assertEqual(sf.last_errors(other), [other])
+
 
 class TheRoutes(unittest.TestCase):
 

@@ -496,7 +496,7 @@ class ThePage(unittest.TestCase):
 
     def test_the_choices_are_remembered(self):
         for k in ("cmpMeasure", "cmpAll", "cmpTicks", "cmpOf", "cmpBy"):
-            self.assertIn(k + ":", _js_fn(CHARTS, "barSaveState"))
+            self.assertIn(k + ":", _js_fn(CHARTS, "barStateNow"))
             self.assertIn("st." + k, _js_fn(CHARTS, "barLoadState"))
 
     def test_names_the_user_wrote_are_escaped(self):

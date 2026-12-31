@@ -165,7 +165,7 @@ class ThePage(unittest.TestCase):
     def test_a_device_card_has_its_chart_and_a_battery_with_soc_its_switch(self):
         i = PAGE.index("function buildSocCard(")
         body = PAGE[i:PAGE.index("\n}\n", i)]
-        self.assertIn("data-td-kind=\"device\" data-td-soc=\"' + (isBatt && info.soc_entity ? '1' : '')", body)
+        self.assertIn("data-td-kind=\"' + (isSolar ? 'solar' : 'device') + '\" data-td-soc=\"' + (isBatt && info.soc_entity ? '1' : '')", body)
 
     def test_a_chart_answers_the_pointer(self):
         i = PAGE.index("function _tdRender(")

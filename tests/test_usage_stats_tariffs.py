@@ -134,7 +134,7 @@ class ThePage(unittest.TestCase):
         avail = _fn("barTariffsAvailable")
         # a span in month order is not one stretch of time a bar (22 Nov 2026)
         self.assertIn("var view = (barPeriod === 'monthly' && barMonthOrder === 'date') || barPeriod === 'daily' || barPeriod === 'hh' ||\n"
-                      "             (barPeriod === 'span' && !barSpanMonthFirst());", avail)
+                      "             barPeriod === 'yearly' || (barPeriod === 'span' && !barSpanMonthFirst());", avail)
         self.assertIn("return view && !!barTariffs && barTariffs.length > 0;", avail)
         self.assertIn("if (_tw) _tw.style.display = barTariffsAvailable() ? 'flex' : 'none';", _fn("barRender"))
 
@@ -152,7 +152,8 @@ class ThePage(unittest.TestCase):
         self.assertIn("var rb = barTariffRoom(pos, neg, lanes), rl = barTariffRoom(lmax, lmin, lanes);", align)
         self.assertLess(align.index("barTariffRoom("), align.index("var axes = [[pos * head"))
         render = _fn("barRender")
-        self.assertIn("var axes = netAxis ? barAlignZero(datasets, tariffLanes) : null;", render)
+        self.assertIn("var axes = netAxis || planRoom ? barAlignZero(planRoom && !barPlanOn() ? "
+                      "barPlanAdd(datasets, pd.aggList) : datasets, tariffLanes) : null;", render)
         self.assertIn("afterDataLimits: tariffLanes && !axes ? function(sc)", render)
 
     def test_a_date_lands_across_its_own_bar(self):
@@ -176,7 +177,7 @@ class ThePage(unittest.TestCase):
         self.assertIn("return barFmtDate(a.from) + ' \\u2013 ' + barFmtDate(end) + ' \\u00b7 ' + len;", _fn("barTariffWhen"))
 
     def test_the_choice_is_kept(self):
-        self.assertIn("tariffs:  !!(document.getElementById('bar-tariff-cb') || {}).checked,", _fn("barSaveState"))
+        self.assertIn("tariffs:  !!(document.getElementById('bar-tariff-cb') || {}).checked,", _fn("barStateNow"))
         self.assertIn("if (tc) tc.checked = st.tariffs === true;", _fn("barLoadState"))
 
 

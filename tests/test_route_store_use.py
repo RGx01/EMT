@@ -82,7 +82,11 @@ class TestRouteStoreUse(unittest.TestCase):
         # +1: /api/overview/days, the Overview's today-against-yesterday lines (22 Nov 2026).
         # +1: /api/solar, Settings' Solar arrays (the solar arrays design, 2 Dec 2026).
         # +1: /api/kraken-config, the database's supplier for the reconnect form (8 Dec 2026).
-        self.assertEqual(len(self.d["get_on_companion"]), 44)
+        # +2: /api/solar/forecast and /api/solar/forecast/sources, the solar forecast (28 Dec 2026).
+        # +1: /api/overview/plan, which battery Predbat's plan is for (29 Dec 2026).
+        # +1: /api/plan/half-hours, the plan on Usage Stats' HH view (29 Dec 2026).
+        # +1: /api/favourite-charts, the favourite charts (29 Dec 2026).
+        self.assertEqual(len(self.d["get_on_companion"]), 49)
 
     def test_adoption_is_total(self):
         """Measured at 0% before the port: v4 credited one route with the read

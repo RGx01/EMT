@@ -91,3 +91,41 @@ survives an EMT restart or outage, and gives a sensor set today the years behind
   used of the panels' output.
 - **Insights, the Overview, Running total and Flow** do not show the yield.
 - **The setup wizard** has no solar field; both are set on the Site tab.
+
+## 6. The forecast (28 Dec 2026)
+
+The user: "show the forecast on the solar yield HH chart and on the PV overview card, I use solcast, would it need
+the user to say which one is configured in settings?", then "if the energy dashboard is not configured then you'd
+need a setting in EMT? users could have multiple integrations?"
+
+- **From Home Assistant, by its own standard.** `energy/solar_forecast` answers `{config entry: {wh_hours: {period
+  start: Wh}}}` for each forecast chosen on the Energy dashboard, whatever the integration (read in HA core, 28 Dec
+  2026: Forecast.Solar and Victron Remote Monitoring in core, Solcast and Open-Meteo from HACS). `energy/info` names
+  the integrations that can answer and `config_entries/get` their titles. No key and no call to a forecast service.
+- **Without the dashboard**, HA gives no standard answer. Solcast's day sensors carry the half-hours themselves
+  (`detailedForecast`: `period_start`, `pv_estimate` in kW), so it is read from them; it may be set up once only, so
+  it keeps the entry's key either way. Its dashboard figures follow the estimate chosen in Solcast (10, 50 or 90);
+  its sensors are read at `pv_estimate`. Another integration's sensors have totals alone: Settings says to choose it
+  on the dashboard.
+- **Several.** HA's dashboard adds together all that are chosen. Automatic here is one integration's: several
+  entries of one are its roof faces, but two integrations are two opinions of the same roof, and adding them would
+  double it. Settings' Solar card lists every one found; ticking replaces automatic (`store_meta`
+  `solar_forecast_sources`: the keys, `[]` for none, null for automatic). The list is there, and Home Assistant
+  asked for it, only once the site has a saved inverter that is not archived. The chart's hover names what is used.
+- **Never kept.** Read for a page when it asks, held five minutes for all of them. An earlier day shows what the
+  integration still has for it, which may have been revised since. Comparing the forecast with the yield over months
+  would need each day's kept as it stood; not built.
+- **Tomorrow** (29 Dec 2026, the user: "with solar yield there is no tomorrow chart when theres a forecast"): the HH
+  view goes to tomorrow while there is a forecast for it and the Forecast box is on, as Devices does for the plan.
+- **Predbat's planned export** (29 Dec 2026, the user: "if predbat is available the predicted export should show for both
+  today and tomorrow if the export option is checked"): hatched, with **Export** ticked, which alone decides it; the table
+  marks it ≈ under a **With plan** row, as Devices does. It opens tomorrow by itself, with no forecast. Not where the plan
+  is the car's charging alone, whose export is not known.
+- **Shown** as a dashed line on the HH Solar yield view (a box, on by default), its hover and table; and on the
+  Overview: made today, still forecast today, tomorrow. The forecast is the whole home's, so it is not split between
+  inverters. No PV power sensor, no dial and so no card for it.
+- **On the Solar card, with its day** (29 Dec 2026, the user, on seeing b2: "I was expecting the forecast on the pv card
+  not the battery card. also I was expecting a little solar yield chart on the card much like the HH yield chart"). It
+  had gone on the first card with a PV dial, which was the battery's. Now the first Solar card shown, with today's
+  half-hours as bars and the forecast dashed; the yield is drawn with no forecast too. A home whose only PV dial is on
+  a battery's card keeps the figures there, without the chart: that card has a chart of its own.

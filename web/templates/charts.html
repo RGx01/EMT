@@ -203,7 +203,6 @@
   .bar-hh-datepanel input[type=date] {
     background: var(--bg); color: var(--text); border: 1px solid var(--border);
     border-radius: var(--radius); padding: 3px 6px; font-family: var(--sans); font-size: 13px;
-    color-scheme: light dark;
   }
   .bar-period-label {
     font-size: 13px;
@@ -246,8 +245,13 @@
                cursor: row-resize; touch-action: none; border-radius: 6px; flex-shrink: 0; outline: none; }
   .bar-split::before { content: ''; width: 44px; height: 4px; border-radius: 2px; background: var(--border); }
   .bar-split:hover::before, .bar-split:focus-visible::before, .bar-split.dragging::before { background: var(--accent); }
-  #bar-table thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
-  #bar-table thead tr.totals-row td { position: sticky; top: 33px; background: var(--surface); z-index: 1; font-weight: 600; color: var(--text); border-top: 1px solid var(--border); border-bottom: 2px solid var(--border); }
+  /* The header and its Totals are pinned as one block: pinned apart, rows showed through between them. Each cell has
+     its own border, not a shared one: Safari left the edges of a hover's last box behind on shared borders wherever a
+     row is not on a whole pixel, as at 90% zoom (29 Dec 2026, the user) */
+  #bar-table { border-collapse: separate; border-spacing: 0; }
+  #bar-table thead { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+  #bar-table thead th { background: var(--surface); }
+  #bar-table thead tr.totals-row td { background: var(--surface); font-weight: 600; color: var(--text); border-bottom: 2px solid var(--border); }
   @media (max-width: 768px) {
     #chart-bar { height: auto !important; overflow: visible !important; }
     #bar-table-wrap { flex: none !important; overflow-y: visible !important; }
@@ -308,8 +312,6 @@
     font-weight: 500;
     border-bottom: 1px solid var(--border);
     background: var(--bg);
-    position: sticky;
-    top: 0;
     vertical-align: middle;
     white-space: nowrap;
   }
@@ -323,9 +325,12 @@
   #bar-table th.col-total {
     border-left: 2px solid var(--border);
   }
+  #bar-table tr.bar-planned td { font-style: italic; }
+  #bar-table thead tr.totals-row.bar-planned td { color: var(--muted); }
+  #bar-table .bar-planned-tag { font-size: 10px; opacity: 0.75; }
   #bar-table tbody tr:nth-child(even) td { background: var(--bg); }
   #bar-table tbody tr:nth-child(odd) td { background: var(--surface); }
-  #bar-table tr:hover td { background: rgba(127,127,127,0.1) !important; }
+  #bar-table tbody tr:hover td { background: rgba(127,127,127,0.1) !important; }
 
   .chart-frame-wrap {
     background: white;
@@ -439,6 +444,24 @@
   .col-row label { display:inline-flex; align-items:center; gap:4px; font-size:12px; color:var(--muted); text-transform:none;
                    letter-spacing:normal; }
   .col-row label.col-shown { gap:8px; margin-left:auto; }
+  /* The star on Usage Stats' toolbar, and the favourites panel */
+  .bar-toolbar-left { flex:1 1 0; min-width:0; }          /* its groups wrap; the star keeps the end of the first row */
+  .bar-toolbar > .bar-fav { align-self:flex-start; }
+  @media (max-width: 768px), (max-height: 500px) and (orientation: landscape) {
+    .bar-toolbar { flex-wrap:nowrap; }
+    .bar-toolbar-left { flex:0 0 auto; }                  /* one row there, scrolled: the star stays at its edge */
+    .bar-toolbar > .bar-fav { position:sticky; right:-8px; padding:0 6px; border-left:1px solid var(--border); background:var(--surface); align-self:center; }
+  }
+  .bar-fav-star { background:none; border:0; cursor:pointer; font-size:19px; line-height:1; padding:2px 5px; color:var(--muted); }
+  .bar-fav-star.on { color:#f5b301; }
+  .fav-grip { cursor:grab; touch-action:none; background:none; border:0; color:var(--muted); font-size:16px; padding:2px 6px; }
+  /* Dragging a favourite or a folder: it stays where it is, faint, and a line shows where it will go */
+  .fav-dragging { opacity:.45; }
+  .fav-drop-before { box-shadow:0 -2px 0 var(--accent); }
+  .fav-drop-end::after { content:''; display:block; height:2px; margin-top:-2px; background:var(--accent); }
+  body.fav-drag-active, body.fav-drag-active * { cursor:grabbing !important; }
+  .fav-arrange .fav-in:not(:has(> [data-item]))::before { content:'Drag a favourite here'; display:block; padding:6px 8px; font-size:11px; color:var(--muted); font-style:italic; }
+  #favs-list .fav-in { margin-left:26px; border-left:1px solid var(--border); padding-left:8px; }
 </style>
 {% endblock %}
 
@@ -501,6 +524,58 @@
       <button class="btn btn-primary btn-sm" onclick="coloursSave()">Save</button>
       <button class="btn btn-secondary btn-sm" onclick="coloursClose()">Cancel</button>
     </div>
+  </div>
+</div>
+<div class="eras-backdrop" id="favs-backdrop" onclick="if(event.target===this)favsClose()">
+  <div class="eras-panel" role="dialog" aria-modal="true" aria-labelledby="favs-title">
+    <div class="eras-head">
+      <h3 id="favs-title">★ Favourite charts</h3>
+      <button class="btn btn-secondary btn-sm" onclick="favsClose()" aria-label="Close">✕</button>
+    </div>
+    <div class="eras-sub">Usage Stats charts kept with their settings, listed under Charts in the menu for everyone who uses this
+      EMT. Add one with the ☆ on Usage Stats. Drag ⠿ to change the order, or into a folder.</div>
+    <div id="favs-list" class="fav-arrange"></div>
+    <div class="era-error" id="favs-error"></div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-secondary btn-sm" onclick="folderOpen(null)">+ New folder</button>
+      <button class="btn btn-secondary btn-sm" onclick="favsDownload()" id="favs-download">⬇ Download</button>
+      <button class="btn btn-secondary btn-sm" onclick="document.getElementById('favs-file').click()">⬆ Add from a file</button>
+      <input type="file" id="favs-file" accept=".json,application/json" style="display:none" onchange="favsImport(this)">
+    </div>
+  </div>
+</div>
+<div class="eras-backdrop" id="fav-backdrop" onclick="if(event.target===this)favClose()">
+  <div class="eras-panel" role="dialog" aria-modal="true" aria-labelledby="fav-title" style="max-width:420px;">
+    <div class="eras-head"><h3 id="fav-title"></h3>
+      <button class="btn btn-secondary btn-sm" onclick="favClose()" aria-label="Close">✕</button></div>
+    <form class="era-form" id="fav-form" onsubmit="favSubmit(event)">
+      <label class="wide">Name<input name="name" maxlength="60" required autocomplete="off"></label>
+      <label class="wide" id="fav-when-wrap">Opens on<select name="when"></select></label>
+      <label class="wide">Folder<select name="folder" onchange="favFolderPick()"></select></label>
+      <label class="wide" id="fav-folder-new">New folder's name<input name="folderName" maxlength="60" autocomplete="off"></label>
+      <div class="era-error" id="fav-error"></div>
+      <div class="wide" style="display:flex;gap:8px;">
+        <button type="submit" class="btn btn-primary btn-sm">Save</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="fav-new" onclick="favSaveNew()" title="Keep this as another favourite">Save as new</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="favClose()">Cancel</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="fav-remove" style="margin-left:auto;" onclick="favRemove()">Remove</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="eras-backdrop" id="folder-backdrop" onclick="if(event.target===this)folderClose()">
+  <div class="eras-panel" role="dialog" aria-modal="true" aria-labelledby="folder-title" style="max-width:420px;">
+    <div class="eras-head"><h3 id="folder-title"></h3>
+      <button class="btn btn-secondary btn-sm" onclick="folderClose()" aria-label="Close">✕</button></div>
+    <form class="era-form" id="folder-form" onsubmit="folderSubmit(event)">
+      <label class="wide">Name<input name="name" maxlength="60" required autocomplete="off"></label>
+      <div class="era-error" id="folder-error"></div>
+      <div class="wide" style="display:flex;gap:8px;">
+        <button type="submit" class="btn btn-primary btn-sm">Save</button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="folderClose()">Cancel</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="folder-remove" style="margin-left:auto;" onclick="folderRemove()" title="The folder goes; its favourites stay in the menu">Remove folder</button>
+      </div>
+    </form>
   </div>
 </div>
 <button id="topbar-toggle" onclick="toggleTopbar()" aria-label="Toggle chart controls">
@@ -779,6 +854,7 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
         </label>
       </span>
     </div>
+    <div class="bar-toolbar-right bar-fav" id="bar-fav"></div>
   </div>
 
   <!-- The Years row (or the day / range navigator), and the toggles at its end -->
@@ -801,9 +877,19 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
         <option value="total">Site total</option>
       </select>
       <label id="bar-solar-exp-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"
-             title="The grid export below the axis, beside what the panels made">
+             title="The grid export below the axis, beside what the panels made; on HH, Predbat's planned export too, hatched">
         <input type="checkbox" id="bar-solar-exp" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
         Export
+      </label>
+      <label id="bar-solar-fc-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"
+             title="What your solar forecast in Home Assistant expects, as a dashed line">
+        <input type="checkbox" id="bar-solar-fc" checked onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
+        Forecast
+      </label>
+      <label id="bar-plan-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;"
+             title="What is planned for the rest of today, as hatched bars: Predbat's plan and the car's planned charging">
+        <input type="checkbox" id="bar-plan-cb" checked onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
+        Plan
       </label>
       <label id="bar-standing-wrap" style="display:none; align-items:center; gap:6px; font-size:12px; color:var(--muted); cursor:pointer;">
         <input type="checkbox" id="bar-standing-cb" onchange="barSaveState(); barRender();" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
@@ -897,7 +983,7 @@ try { localStorage.removeItem(EMT.lsKey('emt_bar_summary')); } catch (e) {}
     <button class="btn btn-secondary btn-sm" onclick="barCopyTable()" id="bar-copy-btn">⎘ Copy to clipboard</button>
   </div>
   <div id="bar-table-wrap" style="overflow-x:auto; overflow-y:auto; padding: 0 24px 24px 24px; flex:1; min-height:0;">
-    <table id="bar-table" style="width:100%; border-collapse:collapse; font-size:12px; font-family:var(--mono);">
+    <table id="bar-table" style="width:100%; font-size:12px; font-family:var(--mono);">
     </table>
   </div>
 
@@ -1100,6 +1186,7 @@ function showChart(name, btn) {
   document.getElementById('chart-heatmap').style.display = name === 'heatmap' ? 'block' : 'none';
   document.getElementById('chart-bar').style.display     = name === 'bar'     ? 'flex' : 'none';
   _activeChart = name;
+  barFavNavSync();
 
   if (name === 'bar') {
     barInit();
@@ -1138,7 +1225,8 @@ function chartsCogMenu(btn) {
   settleCloseMenu();
   var menu = document.createElement('div');
   menu.id = 'settle-menu'; menu.className = 'settle-menu'; menu.setAttribute('role', 'menu');
-  [['🏡 Home eras…', erasOpen], ['\ud83c\udfa8 Bar colours\u2026', coloursOpen]].forEach(function(it) {
+  [['🏡 Home eras…', erasOpen], ['\ud83c\udfa8 Bar colours\u2026', coloursOpen],
+   ['\u2605 Favourite charts\u2026', favsOpen]].forEach(function(it) {
     var b = document.createElement('button');
     b.type = 'button'; b.setAttribute('role', 'menuitem'); b.textContent = it[0];
     b.onclick = function() { settleCloseMenu(); it[1](); };
@@ -1416,8 +1504,8 @@ function barPdfSettings() {
       : Array.from(barActiveYears).sort().join(', '));
   var _sby = document.getElementById('bar-solar-by');
   if (shown(_sby) && _sby.selectedIndex >= 0) add('Solar', _sby.options[_sby.selectedIndex].text);
-  var opts = [['bar-solar-exp-wrap', 'bar-solar-exp', 'Export'],
-              ['bar-standing-wrap', 'bar-standing-cb', 'Standing charge'],
+  var opts = [['bar-solar-exp-wrap', 'bar-solar-exp', 'Export'], ['bar-solar-fc-wrap', 'bar-solar-fc', 'Forecast'],
+              ['bar-plan-wrap', 'bar-plan-cb', 'Plan'], ['bar-standing-wrap', 'bar-standing-cb', 'Standing charge'],
               ['bar-credits-wrap', 'bar-credits-cb', barCreditChoice() === 'free' ? 'Free electricity credits' : 'All credits'],
               ['bar-net-wrap', 'bar-net-cb', null], ['bar-run-wrap', 'bar-run-cb', 'Running total'],
               ['bar-tariff-wrap', 'bar-tariff-cb', 'Tariffs'],
@@ -1438,7 +1526,7 @@ function chartsPdfExport() {
   // Write loading page — leave document OPEN (no win.document.close()) so we can
   // update it later via win.document.body.innerHTML without a second write() call
   win.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Generating PDF\u2026</title>' +
-    '<style>' +
+    '<style>:root{color-scheme:only light;}' +
     'body{font-family:-apple-system,sans-serif;display:flex;align-items:center;justify-content:center;' +
     'min-height:100vh;margin:0;background:#f9f9f9;color:#333;}' +
     '.loader{text-align:center;}' +
@@ -1486,7 +1574,7 @@ function _doPdfExport(win, iconSrc) {
 
   var commonStyles =
     // Force light theme — override all CSS variables and media queries
-    ':root{color-scheme:light;' +
+    ':root{color-scheme:only light;' +
     '--bg:#fff;--surface:#fff;--text:#111;--muted:#555;--border:#ddd;--accent:#00d4aa;' +
     '--accent-dark:#00a080;--sidebar-bg:#f9f9f9;}' +
     'html,body{background:#fff!important;color:#111!important;}' +
@@ -1526,7 +1614,7 @@ function _doPdfExport(win, iconSrc) {
       .replace(/overflow\s*:\s*hidden/g, 'overflow:visible')
       .replace(/overflow\s*:\s*auto/g, 'overflow:visible');
     var lightThemeOverride =
-      ':root{color-scheme:light;background:#fff;color:#111;' +
+      ':root{color-scheme:only light;background:#fff;color:#111;' +
       '--bg:#fff;--surface:#f9f9f9;--text:#111;--muted:#555;--border:#ddd;--accent:#00a080;}' +
       'html,body{background:#fff!important;color:#111!important;}';
     moduleStyles = lightThemeOverride + '\n' + moduleStyles;
@@ -1715,7 +1803,7 @@ function _doPdfExport(win, iconSrc) {
       'th,td{border:1px solid #ddd;padding:4px 8px;text-align:right;}' +
       'th{background:#f5f5f5;font-weight:600;text-align:center;}' +
       'td:first-child,th:first-child{text-align:left;}' +
-      'tr.totals-row{font-weight:700;background:#f0faf7;}' +
+      'tr.totals-row{font-weight:700;background:#f0faf7;}tr.bar-planned{font-style:italic;color:#555;}' +
       'tr:nth-child(even){background:#fafafa;}' +
       '.col-total{font-weight:600;background:#f5f5f5;}' +
       '.bar-legend-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;}' +
@@ -1909,10 +1997,10 @@ function barShowNet() {
   return cb ? cb.checked : false;
 }
 
-function barSaveState() {
-  try {
+// The view as it stands: what a browser remembers, and what a favourite is made from (barFavState)
+function barStateNow() {
     var cb = document.getElementById('bar-standing-cb');
-    localStorage.setItem(EMT.lsKey('emt_bar_state'), JSON.stringify({
+    return {
       period:   barPeriod,
       metric:   barSolar() && barSolarPrevMetric ? barSolarPrevMetric : barMetric,
       net:      !!(document.getElementById('bar-net-cb') || {}).checked,
@@ -1945,9 +2033,15 @@ function barSaveState() {
       accStanding: barAccIncStanding,
       span:        barSpanId,
       solarExp:    barSolarExport(),
+      solarFc:     barSolarFcWanted(),
+      plan:        barPlanWanted(),
       solarBy:     barSolarDetail(),
-    }));
-  } catch(e) {}
+      desc:        barSortDesc,
+    };
+}
+function barSaveState() {
+  try { localStorage.setItem(EMT.lsKey('emt_bar_state'), JSON.stringify(barStateNow())); } catch(e) {}
+  barFavSyncSoon();
 }
 
 // `?show=brackets` (BL-98, Insights' Rate brackets card): the whole meter's rate brackets, once, over
@@ -1975,21 +2069,27 @@ function barLoadState(availableYears) {
     if (['date','month'].indexOf(st.order) !== -1)             barMonthOrder = st.order;
     if (['day','month','year'].indexOf(st.spanRes) !== -1)     barSpanRes = st.spanRes;
     if (typeof st.calendar === 'boolean')                      barCalendar = st.calendar;
-    // HH day: restore, but never a future day (default today).
+    // HH day: restore, but no later than the view goes (barHHMax). Every refresh of the days comes through here too, so
+    // tomorrow stays while it has a plan; a page just opened has none yet, and starts on today.
     if (typeof st.hhDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(st.hhDate)) {
-      barHHDate = st.hhDate > barTodayStr() ? barTodayStr() : st.hhDate;
+      barHHDate = st.hhDate > barHHMax() ? barTodayStr() : st.hhDate;
     }
     // Restore billing period selection (bKey e.g. "2026-04-15")
     if (st.bKey) {
       var hasData = barData.some(function(r){ return barBillingKey(r).bKey === st.bKey; });
-      if (hasData) barDailyMonth = st.bKey;
+      // a calendar month is kept by its first day, which is no billing period's unless that starts on the 1st
+      if (hasData || (barCalendar && barData.some(function(r) { return barFlowYmd(r).slice(0, 7) === String(st.bKey).slice(0, 7); }))) barDailyMonth = st.bKey;
     }
     // Restore active years — only keep those that still exist in the data
-    if (st.years && st.years.length) {
+    if (st.years === 'all' || st.years === 'latest') {       // a favourite's: the years there are when it is opened
+      if (st.show === 'running') barAccYearsWanted = st.years;
+      barActiveYears = new Set(st.years === 'all' ? availableYears : availableYears.slice(-1));
+    } else if (st.years && st.years.length) {
       if (st.show === 'running') barAccYearsWanted = st.years.slice();
       var validYears = st.years.filter(function(y){ return availableYears.indexOf(y) !== -1; });
       if (validYears.length) barActiveYears = new Set(validYears);
     }
+    if (typeof st.desc === 'boolean') barSortDesc = st.desc;
     // Restore standing charge checkbox
     var cb = document.getElementById('bar-standing-cb');
     if (cb && typeof st.standing === 'boolean') cb.checked = st.standing;
@@ -2010,6 +2110,10 @@ function barLoadState(availableYears) {
     if (st.show === 'solar' && barHasSolar) { barShow = 'solar'; barSolarPrevMetric = barMetric; barMetric = 'kwh'; }
     var _se = document.getElementById('bar-solar-exp');
     if (_se) _se.checked = st.solarExp === true;
+    var _sf = document.getElementById('bar-solar-fc');
+    if (_sf) _sf.checked = st.solarFc !== false;
+    var _pc = document.getElementById('bar-plan-cb');
+    if (_pc) _pc.checked = st.plan !== false;
     var _sb = document.getElementById('bar-solar-by');
     if (_sb) _sb.value = (st.solarBy === 'inverters' || st.solarBy === 'total') ? st.solarBy : 'strings';
     if (typeof st.accSeries === 'string') barAccSeries = st.accSeries;
@@ -2030,6 +2134,585 @@ function barLoadState(availableYears) {
   barShowFromUrl();
   barFromSpiral();
 }
+
+// ── Favourite charts (favourite charts design, 29 Dec 2026) ───────────────────────────────────
+// A Usage Stats view kept under a name, one list for everyone on this EMT (favourites.py), listed under Charts in the
+// menu. A favourite holds only what its view reads (barFavState), so it changes nothing another view is set to; the day
+// or month on screen is not part of it (`when`: what it opens on), so moving to another is not a change.
+var barFavs = [], barFavMenu = [];     // the favourites in the menu's order; the menu: an id, or a folder {id, name, ids}
+{{ (favourite_menu or [])|tojson }}.forEach(function(x) {
+  var its = x.favourites || [x], ids = its.map(function(f) { return f.id; });
+  barFavs = barFavs.concat(its);
+  barFavMenu.push(x.favourites ? {id: x.id, name: x.name, ids: ids} : x.id);
+});
+var favArranging = false;              // the padlock: open, the menu's lines are dragged into place and do not open
+var barFavId = null;                   // the favourite opened; null once the reader goes to another view
+try { barFavId = localStorage.getItem(EMT.lsKey('emt_bar_fav')); } catch (e) {}
+var barFavTomorrow = false;            // a favourite opening on tomorrow, waiting to know there is a plan for it
+var barFavCheck = null;                // the favourite just opened, until what it names is known to be here or not
+var _barFavSoon = null, _favEdit = null;
+var _favUndo = null;                   // {was, now}: the last Update's favourite, before and after (favUndoFor)
+
+function barFavStr(v) {                // the same settings, the same text, whatever order they were written in
+  return JSON.stringify(v, function(k, o) {
+    return o && typeof o === 'object' && !Array.isArray(o)
+      ? Object.keys(o).sort().reduce(function(a, n) { a[n] = o[n]; return a; }, {}) : o;
+  });
+}
+function barFavPick(st, keys) { return keys.reduce(function(a, k) { a[k] = st[k] === undefined ? null : st[k]; return a; }, {}); }
+// What the view `st` is in reads, of all a browser remembers. `years`: the years there are to tick
+function barFavState(st, years) {
+  var show = st.show, keys = ['show'], out;
+  if (show === 'compare') {
+    out = barFavPick(st, ['show', 'cmpBy', 'cmpMeasure', 'cmpAll', 'cmpOf'].concat(st.cmpAll === true ? [] : ['span']));
+    out.cmpTicks = {};
+    if (st.cmpOf && (st.cmpTicks || {})[st.cmpOf]) out.cmpTicks[st.cmpOf] = st.cmpTicks[st.cmpOf];
+    return out;
+  }
+  if (show === 'tariffs') {
+    out = barFavPick(st, ['show', 'trfMetric', 'eras'].concat(st.period === 'span' ? ['span'] : []));
+    out.period = st.period === 'span' ? 'span' : 'monthly';          // Period is all of history there, whichever it is
+    return out;
+  }
+  var credits = st.credits === true;
+  if (show === 'running') {
+    keys = keys.concat(['accSeries', 'accMode', 'accView', 'accStart', 'years', 'tariffs', 'eras']);
+    if (st.accSeries === 'net') keys = keys.concat(['accStanding', 'credits']);
+    if (st.accSeries === 'credits' || (st.accSeries === 'net' && credits)) keys.push('creditKind');
+  } else {
+    keys.push('period');
+    if (show !== 'solar') keys.push('metric');
+    if (st.period === 'span') keys = keys.concat(['span', 'spanRes', 'order']);
+    else if (st.period !== 'hh') keys.push('calendar');
+    if (st.period === 'monthly') keys.push('order');
+    if (st.period === 'monthly' || st.period === 'yearly') keys.push('years');
+    if (show !== 'flow') keys = keys.concat(['tariffs', 'eras']);
+    if (show === 'solar') keys = keys.concat(['solarBy', 'solarExp', 'desc']).concat(st.period === 'hh' ? ['solarFc'] : []);
+    if (show === 'brackets') keys = keys.concat(['brSeries', 'brPct']);
+    if (show === 'devices') keys = keys.concat(['net', 'desc', st.period === 'hh' ? 'plan' : 'run']);
+    if (st.metric === 'cost' && (show === 'devices' || show === 'flow')) keys.push('standing');
+    if (st.metric === 'cost' && show === 'devices' && st.period !== 'hh') keys = keys.concat(credits ? ['credits', 'creditKind'] : ['credits']);
+  }
+  out = barFavPick(st, keys);
+  if (Array.isArray(out.years)) {
+    var on = out.years.filter(function(y) { return years.indexOf(y) !== -1; }).sort();
+    out.years = !on.length || on.length === years.length ? 'all'
+      : on.length === 1 && on[0] === years[years.length - 1] ? 'latest' : on;    // a new year joins, or takes over
+  }
+  return out;
+}
+// The view on screen as a favourite would hold it; null while its tariffs, eras or years are still being read
+function barFavNow() {
+  if (!barInited || !barData || !barData.length) return null;
+  var st = barStateNow();
+  if (barSpansPending() && (barRunning() || barCmp() || st.period === 'span')) return null;
+  if (st.period === 'span' && !barSpanId) st.span = (barSpanCurrent() || {}).id || null;     // the picker's first, by name
+  if (barCmp()) {                      // what it shows, by name: with nothing chosen yet, that depends on the other views
+    var p = barCmpParent();
+    st.cmpAll = !p || p.id === '@all'; st.span = st.cmpAll ? null : p.id; st.cmpOf = p ? p.id : null;
+  }
+  if (barAccYearsWanted) st.years = barAccYearsWanted;
+  return barFavState(st, barGetYears());
+}
+function barFavById(id) { return barFavs.filter(function(f) { return f.id === id; })[0] || null; }
+// 'hh', 'daily' or null: whether a favourite opens on a day, a month, or has no date to choose
+function barFavDated(s) {
+  return ['compare', 'tariffs', 'running'].indexOf(s.show) === -1 && (s.period === 'hh' || s.period === 'daily') ? s.period : null;
+}
+function barFavYesterday() { return new Date(Date.parse(barTodayStr() + 'T00:00:00Z') - 864e5).toISOString().slice(0, 10); }
+// The settings a favourite opens with: its own over what the browser remembers of the other views
+function barFavOpenState(f, cur) {
+  var s = f.state, st = Object.assign({}, cur, s);
+  if (s.cmpTicks) {
+    st.cmpTicks = Object.assign({}, cur.cmpTicks);
+    delete st.cmpTicks[s.cmpOf];
+    Object.assign(st.cmpTicks, s.cmpTicks);
+  }
+  if (f.when !== 'fixed') {
+    st.hhDate = f.when === 'yesterday' ? barFavYesterday() : barTodayStr();
+    st.bKey = s.calendar ? barTodayStr().slice(0, 8) + '01' : null;
+  }
+  return st;
+}
+// ?fav=<id>, the menu's link: into the browser's memory before the charts first read it, and out of the address, so
+// that a reload keeps what has been changed since
+function barFavFromUrl() {
+  var u, id, f, cur = {};
+  try { u = new URL(location.href); id = u.searchParams.get('fav'); } catch (e) {}
+  if (!id) return false;
+  u.searchParams.delete('fav');
+  try { history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {}
+  f = barFavById(id);
+  if (!f) { barFavSay('That favourite is no longer in the list.'); return true; }
+  try { cur = JSON.parse(localStorage.getItem(EMT.lsKey('emt_bar_state')) || '{}') || {}; } catch (e) {}
+  barFavOpened(f, cur);
+  return true;
+}
+function barFavOpened(f, cur) {
+  try { localStorage.setItem(EMT.lsKey('emt_bar_state'), JSON.stringify(barFavOpenState(f, cur))); } catch (e) {}
+  barFavSetId(f.id);
+  barFavTomorrow = f.when === 'tomorrow';
+  barFavCheck = f;
+  EMT.dismiss('fav-missing');
+}
+function barFavSetId(id) {
+  barFavId = id;
+  try { id ? localStorage.setItem(EMT.lsKey('emt_bar_fav'), id) : localStorage.removeItem(EMT.lsKey('emt_bar_fav')); } catch (e) {}
+}
+// A favourite chosen in the menu with Charts already open
+function barFavOpen(id) {
+  var f = barFavById(id);
+  if (!f) return;
+  barFavOpened(f, barStateNow());
+  if (barInited && barData) {
+    // barLoadState leaves alone what the saved view has no value for
+    barSpanRes = null; barSpanId = null; barCmpAll = null; barSolarPrevMetric = null; barAccYearsWanted = null;
+    barShow = 'devices';
+    if (barData.length) barDailyMonth = barBillingKey(barData[barData.length - 1]).bKey;
+    barLoadState([...new Set(barData.map(function(r) { return r.year; }))].sort());
+    barSyncUI();
+  }
+  if (_activeChart === 'bar') barInit();
+  else showChart('bar', document.querySelector('.chart-tab[data-chart="bar"]'));
+}
+// Tomorrow is there only with a plan or a forecast for it (barHHMax), which the page has to ask for first
+function barFavTomorrowTry() {
+  if (!barFavTomorrow) return;
+  if (barHHMax() === barTomorrowStr()) { barFavTomorrow = false; barHHDate = barTomorrowStr(); barSaveState(); }
+  else if (barSolar() ? barSolarFcNext.date === barTodayStr() && (!barSolarExport() || barPlan.date === barTodayStr()) : barPlan.date === barTodayStr() || !barPlanView()) {
+    barFavTomorrow = false;
+    barFavSay((barSolar() ? 'There is no forecast for tomorrow' : 'Nothing is planned for tomorrow') + ' yet, so this favourite opened on today.');
+  }
+}
+function barFavSay(text) { EMT.notify({id: 'fav-missing', level: 'info', html: _eraEsc(text), dismissible: true}); }
+// What a favourite names that is no longer here; the view has fallen back to its own default
+function barFavMissing(f) {
+  var s = f.state, ids = barMeters.map(function(m) { return m.id; });
+  function gone(id) { return id && ['net', 'import', 'export', 'standing', 'credits', 'both', 'meter', 'electricity_main'].indexOf(id) === -1 && ids.indexOf(id) === -1; }
+  var dev = s.show === 'brackets' ? s.brSeries : s.show === 'running' ? s.accSeries
+    : s.show === 'compare' ? (/^dk[uco]:(.+)$/.exec(s.cmpMeasure || '') || [])[1] : null;
+  if (gone(dev)) return 'a device that is no longer set up';
+  if (s.show === 'solar' && !barHasSolar) return 'solar yield, which has no sensor now';
+  if (s.metric === 'co2' && !barHasPostcode) return 'carbon, which needs a postcode';
+  if (s.span && (s.period === 'span' || s.show === 'compare') &&
+      !barSpanList().some(function(o) { return o.id === s.span; })) return 'a tariff or era that is no longer there';
+  if (s.show === 'running' && /^(tariff|tariff-exp|era):/.test(s.accStart || '') &&
+      !barAccStartChoices().some(function(o) { return o.id === s.accStart; })) return 'a tariff or era that is no longer there';
+  return '';
+}
+
+// The star follows whatever moves the view: asked for at every save and draw, done once they are over
+function barFavSyncSoon() {
+  if (_barFavSoon) return;
+  _barFavSoon = setTimeout(function() { _barFavSoon = null; barFavSync(); }, 0);
+}
+// The day on screen in a favourite's words, and its date: {when, hhDate, bKey}; `when` null where it is none of them
+function barFavDay(now) {
+  if (barFavDated(now) !== 'hh') return {when: null, bKey: barStateNow().bKey};
+  return {hhDate: barHHDate, when: barFavTomorrow || barHHDate === barTomorrowStr() ? 'tomorrow' : barHHDate === barTodayStr() ? 'today'
+    : barHHDate === barFavYesterday() ? 'yesterday' : null};
+}
+// {fav, changed}: the favourite on screen, or the one opened and changed since; null, neither. `add`: the same chart is a
+// favourite for another day, and today, tomorrow or yesterday has none, so it can be added (29 Dec 2026, the user: "It
+// won't let me add a favourite HH cost chart for today and another for tomorrow"). Any other day is only moved to
+function barFavOnScreen(now, day) {
+  var open = barFavById(barFavId), text = barFavStr(now);
+  function same(f) { return barFavStr(barFavBare(f.state)) === text; }
+  function its(f) {
+    return same(f) && (f.when === 'fixed' ? !!(f.state.hhDate && f.state.hhDate === day.hhDate || f.state.bKey && f.state.bKey === day.bKey) : f.when === day.when);
+  }
+  var kept = open && same(open) ? open : barFavs.filter(same)[0], on = open && its(open) ? open : barFavs.filter(its)[0];
+  if (on) return {fav: on, changed: false};
+  if (kept) return day.when ? {fav: kept, changed: false, add: true} : {fav: kept, changed: false};
+  return open && open.state.show === now.show ? {fav: open, changed: true} : null;
+}
+function barFavBare(s) { var o = Object.assign({}, s); delete o.hhDate; delete o.bKey; return o; }    // without a fixed date
+function barFavSync() {
+  var el = document.getElementById('bar-fav');
+  if (!el) return;
+  var now = barFavNow(), at = now && barFavOnScreen(now, barFavDay(now));
+  if (now && barFavCheck) {
+    var miss = barFavMissing(barFavCheck);
+    if (miss) barFavSay('\u2018' + barFavCheck.name + '\u2019 was made for ' + miss + '. This is the nearest to it.');
+    barFavCheck = null;
+  }
+  if (now && barFavId && (!at || at.fav.id !== barFavId)) barFavSetId(at ? at.fav.id : null);
+  else if (at && !barFavId) barFavSetId(at.fav.id);
+  var undo = now ? favUndoFor(at && at.fav) : null;
+  if (at && at.add) at = null;           // the star is an empty one, to add this day's
+  var html = '';
+  if (now) {
+    var name = at ? _eraEsc(at.fav.name) : '';
+    html = at && at.changed
+      ? '<button type="button" class="btn btn-secondary btn-sm" onclick="favUpdate()" title="Keep these settings in \u2018' + name + '\u2019">\u2605 Update</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm" onclick="favOpen(null)" title="Keep this as another favourite">Save as new</button>'
+      : '<button type="button" class="bar-fav-star' + (at ? ' on' : '') + '" onclick="favOpen(' + (at ? '\'' + at.fav.id + '\'' : 'null') + ')" aria-label="' +
+        (at ? 'Edit or remove the favourite ' + name : 'Add this chart to the favourites') + '" title="' +
+        (at ? 'A favourite: ' + name + '. Click to edit or remove it' : 'Add this chart to the favourites, listed under Charts in the menu') + '">' +
+        (at ? '\u2605' : '\u2606') + '</button>';
+    if (undo) html = '<button type="button" class="btn btn-secondary btn-sm" onclick="favUndo()" title="Put \u2018' + _eraEsc(undo.name) +
+      '\u2019 back as it was before Update">\u21ba Undo</button>' + html;
+  }
+  if (el._html !== html) { el._html = html; el.innerHTML = html; }      // a redraw leaves a focused button alone
+  barFavNavSync();
+}
+// The menu's list: which line is on screen
+function barFavNavSync() {
+  var on = 'tab:' + _activeChart;
+  if (_activeChart === 'bar' && barFavById(barFavId)) on = 'fav:' + barFavId;
+  document.querySelectorAll('#nav-charts a').forEach(function(a) {
+    var is = a.getAttribute('data-sub') === on;
+    a.classList.toggle('active', is);
+    if (is) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  document.querySelectorAll('#nav-favs [data-folder]').forEach(function(b) {          // closed, it says the one on screen is in it
+    b.classList.toggle('has-active', !!b.nextElementSibling.querySelector('a.active'));
+  });
+}
+// The same lines as base.html draws; while the padlock is open, lines to drag instead
+function barFavNavRender() {
+  var nav = document.getElementById('nav-favs');
+  if (!nav) return;
+  var grip = favGrip, by = {};
+  barFavs.forEach(function(f) { by[f.id] = f; });
+  function line(id) {
+    var f = by[id], name = _eraEsc(f.name);
+    return favArranging ? '<div class="nav-item" data-item="' + id + '" title="' + name + '">' + grip(f.name) + '<span>' + name + '</span></div>'
+      : '<a href="' + apiUrl('/charts?fav=' + id) + '" data-sub="fav:' + id + '" title="' + name + '"><span class="nav-star">\u2605</span><span>' + name + '</span></a>';
+  }
+  nav.classList.toggle('fav-arrange', favArranging);
+  nav.innerHTML = barFavMenu.map(function(x) {
+    if (!x.ids) return line(x);
+    var name = _eraEsc(x.name), its = '<div class="fav-in">' + x.ids.map(line).join('') + '</div>';
+    return favArranging
+      ? '<div class="nav-folder" data-item="' + x.id + '"><div class="nav-item fav-head" title="' + name + '">' + grip(x.name) + '<span>' + name + '</span>' +
+        '<button type="button" class="nav-edit" onclick="folderOpen(\'' + x.id + '\')" aria-label="Rename or remove the folder ' + name + '">\u270e</button></div>' + its + '</div>'
+      : '<div class="nav-folder"><button type="button" data-folder="' + x.id + '" title="' + name + '" onclick="navFolder(this)"><span class="nav-tri">\u25b6</span><span>' + name + '</span></button>' + its + '</div>';
+  }).join('');
+  if (favArranging) favWire(nav); else navFoldersSet();
+  document.getElementById('nav-favs-head').hidden = !barFavMenu.length;
+  document.getElementById('nav-favs-new').hidden = !favArranging;
+  barFavSync(); barFavNavSync();
+}
+// The padlock beside Favourites, and + New folder under them, on Charts alone (31 Dec 2026, the user: "a padlock like on the
+// overview card")
+function favLock() {
+  favArranging = !favArranging;
+  favLockDraw();
+  barFavNavRender();
+}
+function favLockDraw() {
+  var b = document.getElementById('nav-favs-lock');
+  b.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 ' +
+    (favArranging ? '4.9-.7' : '5 0v2') + '"/></svg>';
+  b.classList.toggle('on', favArranging);
+  b.title = favArranging ? 'Lock the favourites' : 'Unlock to drag the favourites into order and into folders';
+  b.setAttribute('aria-label', b.title);
+}
+(function() {
+  var head = document.getElementById('nav-favs-head'), b = document.createElement('button'), n = document.createElement('button');
+  if (!head) return;
+  b.type = n.type = 'button';
+  b.id = 'nav-favs-lock'; b.onclick = favLock; head.appendChild(b);
+  n.id = 'nav-favs-new'; n.className = 'nav-favs-new'; n.hidden = true; n.textContent = '+ New folder'; n.onclick = function() { folderOpen(null); };
+  document.getElementById('nav-charts').appendChild(n);
+  favLockDraw();
+})();
+
+// ── Dragging favourites and folders, in the menu and in the ⚙︎ panel: any list of [data-item], a folder one with a .fav-in ──
+function favGrip(name) {
+  return '<button type="button" class="fav-grip" aria-label="Move ' + _eraEsc(name) + ': the up and down arrow keys">\u283f</button>';
+}
+function favItems(list) { return [].filter.call(list.children, function(c) { return c.hasAttribute('data-item'); }); }
+// Where `el` can go, top to bottom: {list, before (null, the end), y: the pointer is above this}. A folder goes among the
+// menu's own lines alone. The place it is in is one of them
+function favSlots(root, el) {
+  var out = [], folder = !!el.querySelector('.fav-in');
+  function mid(n) { var b = n.getBoundingClientRect(); return (b.top + b.bottom) / 2; }
+  favItems(root).forEach(function(c) {
+    if (c === el) return;
+    var within = c.querySelector('.fav-in');
+    out.push({list: root, before: c, y: mid(within && !folder ? c.querySelector('.fav-head') : c)});
+    if (!within || folder) return;
+    favItems(within).forEach(function(f) { if (f !== el) out.push({list: within, before: f, y: mid(f)}); });
+    out.push({list: within, before: null, y: c.getBoundingClientRect().bottom});
+  });
+  return out.concat([{list: root, before: null, y: Infinity}]);
+}
+function favSlotNow(slots, el) {
+  var all = favItems(el.parentNode), next = all[all.indexOf(el) + 1] || null;
+  return slots.filter(function(s) { return s.list === el.parentNode && s.before === next; })[0];
+}
+function favMove(root, el, slot) {
+  var folder = slot.list === root ? null : slot.list.closest('[data-item]').getAttribute('data-item');
+  return favPost({op: 'move', id: el.getAttribute('data-item'), folder: folder, before: slot.before && slot.before.getAttribute('data-item')},
+    root.id === 'favs-list' ? 'favs-error' : null);
+}
+function favWire(root) {
+  root.querySelectorAll('.fav-grip').forEach(function(g) {
+    var el = g.closest('[data-item]');
+    g.addEventListener('pointerdown', function(e) { if (!e.button) favDragStart(e, root, el, g); });
+    g.addEventListener('keydown', function(e) {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      var slots = favSlots(root, el), to = slots[slots.indexOf(favSlotNow(slots, el)) + (e.key === 'ArrowUp' ? -1 : 1)];
+      if (to) favMove(root, el, to).then(function() { var b = root.querySelector('[data-item="' + el.getAttribute('data-item') + '"] .fav-grip'); if (b) b.focus(); });
+    });
+  });
+}
+var _favDrag = null;
+function favDragStart(e, root, el, grip) {
+  if (_favDrag) return;
+  e.preventDefault();
+  var y = e.clientY, y0 = y, scroller = root.closest('nav, .eras-backdrop'), slot = null, mark = null;
+  try { grip.setPointerCapture(e.pointerId); } catch (x) {}
+  el.classList.add('fav-dragging');
+  document.body.classList.add('fav-drag-active');
+  function show() {
+    var slots = favSlots(root, el), to = slots.filter(function(s) { return y < s.y; })[0];
+    slot = to === favSlotNow(slots, el) ? null : to;
+    if (mark) mark.classList.remove('fav-drop-before', 'fav-drop-end');
+    mark = slot && (slot.before || slot.list);
+    if (mark) mark.classList.add(slot.before ? 'fav-drop-before' : 'fav-drop-end');
+  }
+  function move(ev) { y = ev.clientY; if (slot || Math.abs(y - y0) > 3) show(); }
+  function up() { _favDrag.end(true); }
+  function cancel() { _favDrag.end(false); }
+  var timer = setInterval(function() {            // held near an edge, a long list scrolls
+    var b = scroller.getBoundingClientRect(), by = y < b.top + 28 ? -7 : y > b.bottom - 28 ? 7 : 0, was = scroller.scrollTop;
+    if (!by || Math.abs(y - y0) <= 3) return;
+    scroller.scrollTop += by;
+    if (scroller.scrollTop !== was) show();
+  }, 30);
+  _favDrag = {end: function(keep) {
+    clearInterval(timer);
+    grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', cancel);
+    el.classList.remove('fav-dragging');
+    document.body.classList.remove('fav-drag-active');
+    if (mark) mark.classList.remove('fav-drop-before', 'fav-drop-end');
+    _favDrag = null;
+    if (keep && slot) favMove(root, el, slot);
+  }};
+  grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', cancel);
+}
+
+// A folder's box: its name, and its removal, which leaves its favourites in the menu
+var _folderEdit = null;
+function folderOpen(id) {
+  var f = favFolders().filter(function(x) { return x.id === id; })[0], form = document.getElementById('folder-form');
+  _folderEdit = f ? id : null;
+  document.getElementById('folder-title').textContent = f ? 'Edit folder' : 'New folder';
+  document.getElementById('folder-remove').style.display = f ? '' : 'none';
+  document.getElementById('folder-error').textContent = '';
+  form.name.value = f ? f.name : '';
+  document.getElementById('folder-backdrop').classList.add('open');
+  form.name.focus();
+}
+function folderClose() { document.getElementById('folder-backdrop').classList.remove('open'); }
+function folderSubmit(ev) {
+  ev.preventDefault();
+  favPost({op: 'folder', id: _folderEdit, name: ev.target.name.value}, 'folder-error', folderClose);
+}
+function folderRemove() { favPost({op: 'unfolder', id: _folderEdit}, 'folder-error', folderClose); }
+document.addEventListener('click', function(e) {       // the list's lines, in place while Charts is open
+  var a = e.target.closest && e.target.closest('#nav-charts a');
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  var w = a.getAttribute('data-sub'), v = w.slice(4);
+  closeSidebar();
+  if (w.slice(0, 4) === 'fav:') barFavOpen(v);
+  else {
+    if (v === 'bar') { barFavSetId(null); barFavSyncSoon(); }
+    showChart(v, document.querySelector('.chart-tab[data-chart="' + v + '"]'));
+  }
+});
+
+// A name from the settings: the view, whose, what each bar is, the measure; then what sets it apart from one there is
+function barFavName(s, not, when) {
+  var RES = {hh: 'HH', day: 'Day', month: 'Month', year: 'Year'}, cost = barCurrency + ' Cost';
+  var SHOW = {devices: 'Devices', solar: 'Solar yield', brackets: 'Rate brackets', flow: 'Flow', running: 'Running total', tariffs: 'Tariffs', compare: 'Compare'};
+  function label(list, id) { return (list.filter(function(o) { return o.id === id; })[0] || {label: ''}).label.replace(/ \(.*\)$/, ''); }
+  var span = label(barSpanList(), s.span), p = [{tomorrow: 'Tomorrow', yesterday: 'Yesterday'}[when], SHOW[s.show] || 'Chart'], more = [];     // the day first: the menu cuts a long name's end
+  if (s.show === 'running') p.push(label(barAccSeriesList(), s.accSeries), s.accView === 'spiral' ? 'Spiral' : null, s.accMode === 'year' ? 'Year by year' : 'Lifetime');
+  else if (s.show === 'tariffs') p.push(s.period === 'span' ? span : null, s.trfMetric === 'kwh' ? 'p/kWh' : barCurrency + ' a day');
+  else if (s.show === 'compare') p.push(barCmpMeasureNow().label, s.cmpBy === 'years' ? 'Years' : 'Chapters');
+  else {
+    if (s.show === 'brackets') p.push(label(barBrSeriesList(), s.brSeries));
+    p.push(s.period === 'span' ? span : RES[barResOfPeriod(s.period, s.show === 'flow')]);
+    if (s.show !== 'solar') p.push({kwh: 'kWh', cost: cost, co2: 'CO\u2082'}[s.metric]);
+  }
+  if (s.run) more.push('Running total');
+  if (s.net) more.push(s.period === 'hh' ? 'Running total' : 'Net');     // the box's own name there
+  if (s.standing || s.accStanding) more.push('Standing charge');
+  if (s.credits) more.push('Credits');
+  if (s.brPct) more.push('%');
+  if (s.solarExp) more.push('Export');
+  if (s.tariffs) more.push('Tariffs');
+  if (s.years === 'latest') more.push('Latest year'); else if (Array.isArray(s.years)) more.push(s.years.join(', '));
+  var name = p.filter(Boolean).join(' \u00b7 '), names = barFavs.filter(function(f) { return f.id !== not; }).map(function(f) { return f.name; });
+  function fit(t) { return t.length > 60 ? t.slice(0, 59) + '\u2026' : t; }
+  for (var i = 0; names.indexOf(fit(name)) !== -1 && i < more.length; i++) name += (i ? ', ' : ' + ') + more[i];
+  var base = fit(name).slice(0, 56), n = 2;
+  name = fit(name);
+  while (names.indexOf(name) !== -1) name = base + ' ' + n++;
+  return name;
+}
+function favWhenChoices(s) {
+  var k = barFavDated(s), cal = s.calendar;
+  if (k === 'hh') {
+    var c = [['today', 'Today'], ['yesterday', 'Yesterday']];
+    if (s.show === 'solar') c.push(['tomorrow', 'Tomorrow, once it has a forecast']);
+    if (s.show === 'devices' && s.metric !== 'co2') c.push(['tomorrow', 'Tomorrow, once it has a plan']);
+    return s.hhDate ? c.concat([['fixed', 'Always ' + barFmtDate(s.hhDate)]]) : c;
+  }
+  if (k === 'daily') {
+    var c2 = [['latest', cal ? 'This month' : 'This billing period']];
+    return s.bKey ? c2.concat([['fixed', 'Always ' + (cal ? MONTHS_SHORT[+s.bKey.slice(5, 7) - 1] + ' ' + s.bKey.slice(0, 4) : 'the period from ' + barFmtDate(s.bKey))]]) : c2;
+  }
+  return [];
+}
+// The date on screen, for "Always …"
+function favDates(s) {
+  var st = barStateNow(), k = barFavDated(s);
+  return k === 'hh' ? {hhDate: st.hhDate} : k === 'daily' ? {bKey: st.bKey} : {};
+}
+function favOpen(id) {
+  var f = id ? barFavById(id) : null, now = barFavNow(), form = document.getElementById('fav-form');
+  if (!f && !now) return;
+  var held = f ? f.state : now;
+  // a favourite's own date is kept on offer; one with none is offered the date on screen, where it is on screen
+  var dates = held.hhDate || held.bKey ? {} : !f || (now && barFavStr(barFavBare(held)) === barFavStr(now)) ? favDates(held) : {};
+  _favEdit = {id: id, state: Object.assign({}, held, dates)};
+  var ch = favWhenChoices(_favEdit.state), k = barFavDated(held);
+  var when = f ? f.when : k === 'hh' ? barFavDay(now).when || 'today' : k ? 'latest' : 'fixed';
+  document.getElementById('fav-title').textContent = f ? 'Edit favourite' : 'Add to favourites';
+  document.getElementById('fav-remove').style.display = f ? '' : 'none';
+  document.getElementById('fav-error').textContent = '';
+  document.getElementById('fav-when-wrap').style.display = ch.length ? '' : 'none';
+  form.name.value = f ? f.name : barFavName(now, null, when);
+  document.getElementById('fav-new').style.display = f ? '' : 'none';
+  var its = id && favFolders().filter(function(x) { return x.ids.indexOf(id) >= 0; })[0];
+  form.folder.innerHTML = [['', 'None']].concat(favFolders().map(function(x) { return [x.id, x.name]; }), [['new', 'New folder\u2026']])
+    .map(function(c) { return '<option value="' + c[0] + '"' + (its && c[0] === its.id ? ' selected' : '') + '>' + _eraEsc(c[1]) + '</option>'; }).join('');
+  form.folderName.value = '';
+  favFolderPick();
+  form.when.innerHTML = ch.map(function(c) { return '<option value="' + c[0] + '"' + (c[0] === when ? ' selected' : '') + '>' + _eraEsc(c[1]) + '</option>'; }).join('');
+  document.getElementById('fav-backdrop').classList.add('open');
+  form.name.focus(); form.name.select();
+}
+function favFolders() { return barFavMenu.filter(function(x) { return x.ids; }); }
+function favFolderPick() {
+  var form = document.getElementById('fav-form'), is = form.folder.value === 'new';
+  document.getElementById('fav-folder-new').style.display = is ? '' : 'none';
+  form.folderName.required = is;
+}
+function favClose() { document.getElementById('fav-backdrop').classList.remove('open'); }
+function favSubmit(ev) {
+  ev.preventDefault();
+  var form = ev.target, when = form.when.options.length ? form.when.value : 'fixed';
+  var to = form.folder.value;
+  favPost({op: 'save', folder: to === 'new' ? {name: form.folderName.value} : to || null, favourite: {id: _favEdit.id, name: form.name.value, when: when, state: when === 'fixed' ? _favEdit.state : barFavBare(_favEdit.state)}}, 'fav-error',
+    function(d) { if (!_favEdit.id) barFavSetId(d.id); favClose(); });
+}
+// The favourite in the box kept as another: the same chart for another day, say. Its name, unless changed, is made afresh
+function favSaveNew() {
+  var form = document.getElementById('fav-form'), f = barFavById(_favEdit.id), when = form.when.options.length ? form.when.value : 'fixed';
+  if (f && form.name.value.trim() === f.name) form.name.value = barFavName(barFavBare(_favEdit.state), null, when);
+  _favEdit.id = null;
+  if (form.reportValidity()) favSubmit({preventDefault: function() {}, target: form});
+}
+function favRemove() { favPost({op: 'delete', id: _favEdit.id}, 'fav-error', favClose); }
+// The favourite opened, with the settings on screen: its name kept, and its date where it still has one
+function favUpdate() {
+  var f = barFavById(barFavId), now = barFavNow();
+  if (!f || !now) return;
+  var k = barFavDated(now), when = f.when;
+  if (k !== barFavDated(f.state) || (k && !!now.calendar !== !!f.state.calendar) || (k && !favWhenChoices(now).some(function(c) { return c[0] === when; }) && when !== 'fixed'))
+    when = k === 'hh' ? 'today' : k ? 'latest' : 'fixed';
+  if (k && when === 'fixed') now = Object.assign(now, k === 'hh' ? {hhDate: f.state.hhDate} : {bKey: f.state.bKey});
+  favPost({op: 'save', favourite: {id: f.id, name: f.name, when: when, state: now}}, null,
+    function() { _favUndo = {was: f, now: barFavById(f.id)}; });
+}
+// Update pressed by accident (31 Dec 2026, the user): the favourite as it was, until the reader goes to another chart, or it
+// is changed by anything else (its form, the ⚙︎ panel, another browser), which an undo would lose. `fav`: the one on screen
+function favUndoFor(fav) {
+  if (_favUndo && (!fav || !_favUndo.now || fav.id !== _favUndo.was.id || barFavStr(fav) !== barFavStr(_favUndo.now))) _favUndo = null;
+  return _favUndo && _favUndo.was;
+}
+// The settings on screen stay, so Update and Save as new are offered again
+function favUndo() {
+  if (_favUndo) favPost({op: 'save', favourite: _favUndo.was}, null, function() { _favUndo = null; });
+}
+// One change sent, and the list as it then stands taken back; an error said in `errId`, or above the charts
+function favPost(body, errId, done) {
+  return fetch(apiUrl('/api/favourite-charts'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
+    .then(function(r) { return r.json(); }).then(function(d) {
+      if (!d.ok) throw new Error(d.error || 'Not saved');
+      barFavs = d.favourites; barFavMenu = d.menu;
+      if (done) done(d);
+      barFavNavRender(); favsRender();
+      return d;
+    }).catch(function(e) {
+      if (errId) document.getElementById(errId).textContent = e.message;
+      else barFavSay('The favourite was not saved: ' + e.message);
+    });
+}
+
+// The ⚙︎ menu's panel: the order, a name, a removal, and the file
+function favsOpen() {
+  document.getElementById('favs-error').textContent = '';
+  document.getElementById('favs-backdrop').classList.add('open');
+  favsRender();
+  fetch(apiUrl('/api/favourite-charts')).then(function(r) { return r.json(); }).then(function(d) {
+    if (d.favourites) { barFavs = d.favourites; barFavMenu = d.menu; barFavNavRender(); favsRender(); }
+  }).catch(function() {});
+}
+function favsClose() { document.getElementById('favs-backdrop').classList.remove('open'); }
+function favsRender() {
+  var el = document.getElementById('favs-list');
+  document.getElementById('favs-download').disabled = !barFavs.length;
+  if (!barFavMenu.length) { el.innerHTML = '<div class="eras-sub">None yet.</div>'; return; }
+  function row(id) {
+    var f = barFavById(id), on = favWhenChoices(f.state).filter(function(c) { return c[0] === f.when; })[0];
+    return '<div class="era-row" data-item="' + id + '">' + favGrip(f.name) +
+      '<div class="era-main"><div class="era-label">' + _eraEsc(f.name) + '</div>' + (on ? '<div class="era-meta">Opens on: ' + _eraEsc(on[1]) + '</div>' : '') + '</div>' +
+      '<div class="era-actions"><button type="button" class="btn btn-secondary btn-sm" onclick="favOpen(\'' + id + '\')">Edit</button></div></div>';
+  }
+  el.innerHTML = barFavMenu.map(function(x) {
+    return x.ids ? '<div data-item="' + x.id + '"><div class="era-row fav-head">' + favGrip(x.name) + '<div class="era-main"><div class="era-label"><span style="margin-right:7px;">\ud83d\udcc1</span>' + _eraEsc(x.name) + '</div></div>' +
+      '<div class="era-actions"><button type="button" class="btn btn-secondary btn-sm" onclick="folderOpen(\'' + x.id + '\')">Edit</button></div></div>' +
+      '<div class="fav-in">' + x.ids.map(row).join('') + '</div></div>' : row(x);
+  }).join('');
+  favWire(el);
+}
+function favsDownload() {
+  fetch(apiUrl('/api/favourite-charts?file=1')).then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }).then(function(b) {
+    var url = URL.createObjectURL(b), a = document.createElement('a');
+    a.href = url; a.download = 'emt-favourite-charts.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 10000);
+  }).catch(function(e) { document.getElementById('favs-error').textContent = 'Could not make the file: ' + e.message; });
+}
+function favsImport(input) {
+  var f = input.files[0], err = document.getElementById('favs-error');
+  if (!f) return;
+  err.textContent = '';
+  f.text().then(function(t) {
+    var file;
+    try { file = JSON.parse(t); } catch (e) { throw new Error(f.name + ' is not a favourites file from EMT'); }
+    return favPost({op: 'import', file: file}, 'favs-error', function(d) {
+      err.textContent = d.added ? d.added + ' added.' : 'Nothing new in that file: all of them are here already.';
+    });
+  }).catch(function(e) { err.textContent = e.message; });
+  input.value = '';
+}
+document.addEventListener('keydown', function(e) {
+  if (e.key !== 'Escape') return;
+  if (_favDrag) _favDrag.end(false);
+  else if (document.getElementById('folder-backdrop').classList.contains('open')) folderClose();
+  else if (document.getElementById('fav-backdrop').classList.contains('open')) favClose(); else favsClose();
+});
+
 
 // BL-104 PR 5: the retired Spiral tab's saved view (grouping, winding, hidden years, the standing
 // charge in net) carried into the Running total's spiral, once — when the page opened from a
@@ -2364,10 +3047,10 @@ function barLoadTariffs() {
   }).catch(function() { barTariffs = []; if (barCmp() && barInited) barRender(); });
 }
 
-// Where a bar is one stretch of time: Monthly by Date, Daily, HH (not Yearly, nor Monthly by Month)
+// Where a bar is one stretch of time: Yearly, Monthly by Date, Daily, HH (not Monthly by Month)
 function barTariffsAvailable() {
   var view = (barPeriod === 'monthly' && barMonthOrder === 'date') || barPeriod === 'daily' || barPeriod === 'hh' ||
-             (barPeriod === 'span' && !barSpanMonthFirst());
+             barPeriod === 'yearly' || (barPeriod === 'span' && !barSpanMonthFirst());
   return view && !!barTariffs && barTariffs.length > 0;
 }
 
@@ -2694,7 +3377,7 @@ function barLoadEras() {
 }
 function barErasAvailable() {
   var view = (barPeriod === 'monthly' && barMonthOrder === 'date') || barPeriod === 'daily' ||
-             (barPeriod === 'span' && !barSpanMonthFirst());
+             barPeriod === 'yearly' || (barPeriod === 'span' && !barSpanMonthFirst());
   return view && !!barEras && barEras.length > 0;
 }
 function barShowEras() {
@@ -3717,6 +4400,8 @@ function barBrSyncUI() {
   var so = barSolar();
   vis('bar-net-wrap', !on && !fl && !so, 'flex');
   vis('bar-solar-exp-wrap', so, 'flex');
+  vis('bar-solar-fc-wrap', so && barSolarFcHeld(), 'flex');
+  vis('bar-plan-wrap', barPlanHeld(), 'flex');
   vis('bar-solar-by', so && barSolarByOffered(), '');
   vis('bar-metric-seg', !so, '');           // kWh only
   vis('bar-car-seg', !so && !!EMT.hasEvMeter, 'inline-flex');   // no car in the panels' yield
@@ -3838,7 +4523,7 @@ function barGetDatasets(labels, aggList, isHH) {
     });
   }
 
-  return datasets;
+  return isHH && barPlanOn() ? barPlanAdd(datasets, aggList) : datasets;
 }
 
 // The Solar yield view's segments (the solar arrays design, 2 Dec 2026; inverters §5, totals §5.3, 3 Dec 2026):
@@ -3910,15 +4595,244 @@ function barSolarDatasets(aggList) {
   if (barSolarExport()) {
     ds.push({label: 'Export', _col: 'exp', data: aggList.map(function(a) { return -Math.round((a.exp_kwh || 0) * 1000) / 1000; }),
              backgroundColor: barExportColor, borderRadius: 3, stack: 'main'});
+    var at = Date.now(), pl = aggList.map(function(a) { var v = barSolarPlanExp(a, at); return v ? -Math.round(v * 1000) / 1000 : null; });
+    if (pl.some(function(v) { return v != null; }))
+      ds.push({label: 'Export planned', _plan: true, _col: 'exp', data: pl, stack: 'main', backgroundColor: barPlanFill(barExportColor),
+               borderColor: barExportColor, borderWidth: 1, borderSkipped: false, borderRadius: 0});
+  }
+  if (barSolarFcOn()) {
+    var ls = barLineStyle(aggList.length);
+    ds.push({type: 'line', label: 'Forecast', _forecast: true, _col: 'forecast',
+             data: aggList.map(function(a) { var v = barSolarFcOf(a); return v == null ? null : Math.round(v * 1000) / 1000; }),
+             borderColor: barNetColor(), backgroundColor: barNetColor(), borderDash: [5, 4], borderWidth: ls.width,
+             pointRadius: 0, pointHitRadius: 6, pointHoverRadius: 4, fill: false, tension: 0.3,
+             stack: 'forecast', order: -1});       // its own stack: beside the bars, not on them
   }
   return ds;
+}
+
+// ── The forecast on the HH view (the solar yield design §6, 28 Dec 2026) ──
+// The day's half-hours from Home Assistant, where it has a forecast for them: read when the Solar yield HH view is
+// shown, again after five minutes, and never kept by EMT. A failed read leaves the chart as it is.
+var barSolarFc = {date: null, slots: {}, names: [], at: 0, busy: null};
+// Whether tomorrow has any, told with every day's answer: {date: the day it was told, kwh}
+var barSolarFcNext = {date: null, kwh: 0};
+function barSolarFcWanted() { var cb = document.getElementById('bar-solar-fc'); return !cb || cb.checked; }
+function barSolarFcHeld() {
+  return barPeriod === 'hh' && barSolarFc.date === barHHDate && Object.keys(barSolarFc.slots).length > 0;
+}
+function barSolarFcOn() { return barSolar() && barSolarFcWanted() && barSolarFcHeld(); }
+// a slot's forecast, kWh: its half-hour's, or its share of it where blocks are shorter; null where there is none
+function barSolarFcOf(a) {
+  if (!a || !a.slot) return null;
+  var bm = barBlockMinutes || 30, m = +a.slot.slice(14, 16);
+  var v = barSolarFc.slots[a.slot.slice(0, 14) + (m < 30 ? '00' : '30') + ':00'];
+  return v == null ? null : v * Math.min(1, bm / 30);
+}
+function barSolarFcLoad() {
+  var day = barHHDate;
+  if (barSolarFc.busy === day || (barSolarFc.date === day && Date.now() - barSolarFc.at < 3e5)) return;
+  barSolarFc.busy = day;
+  fetch(apiUrl('/api/solar/forecast?date=' + encodeURIComponent(day))).then(function(r) { return r.json(); })
+    .catch(function() { return {error: true}; })
+    .then(function(d) {
+      if (barSolarFc.busy !== day) return;               // another day was asked for since
+      var was = barSolarFc, same = was.date === day;
+      var slots = d.error ? (same ? was.slots : {}) : (d.slots || {});
+      var had = barHHMax();
+      if (!d.error) barSolarFcNext = {date: barTodayStr(), kwh: d.tomorrow_kwh || 0};
+      barSolarFc = {date: day, slots: slots, names: d.names || (same ? was.names : []), at: Date.now(), busy: null};
+      if (barSolar() && barPeriod === 'hh' && barHHDate === day &&
+          (barFavTomorrow || had !== barHHMax() || JSON.stringify(slots) !== JSON.stringify(same ? was.slots : {}))) barRender();
+    });
+}
+
+// ── What is planned, on the HH view (EMT-v5_predbat_plan_design.md §3, 29 Dec 2026, the user) ──
+// Today's half-hours still to come: the car's planned charging, what the battery takes from the grid on Predbat's plan,
+// and the rest as Direct import, each in its own colour, hatched and outlined, with the export; and the Running total
+// carried on to midnight, dashed. The half-hour under way is what is counted and what is planned for the rest of it. In
+// the table too, marked ≈, with a row of its own under Totals, which stay what was used. Read again each minute.
+var barPlan = {date: null, d: null, key: '', nowKey: '', at: 0, busy: false, drawing: false};
+function barPlanWanted() { var cb = document.getElementById('bar-plan-cb'); return !cb || cb.checked; }
+function barPlanView() {
+  return barPeriod === 'hh' && barShow === 'devices' && barMetric !== 'co2' && (barHHDate === barTodayStr() || barHHDate === barTomorrowStr());
+}
+// Predbat's planned export on Solar yield, today and tomorrow, while Export is ticked (29 Dec 2026, the user). Not where
+// the plan is the car's charging alone: its export is then not known, rather than none.
+function barSolarPlanView() {
+  return barSolar() && barPeriod === 'hh' && barSolarExport() && (barHHDate === barTodayStr() || barHHDate === barTomorrowStr());
+}
+function barSolarPlanOn() { return barSolarPlanView() && barPlanHas(barHHDate !== barTodayStr()) && !!barPlan.d.whole; }
+function barSolarPlanExp(a, at) { var p = barSolarPlanOn() ? barPlanOf((a || {}).slot, at) : null; return p ? p.exp : null; }
+function barPlanUsed() { return barPlanView() || barSolarPlanView(); }
+function barTomorrowStr() { return barAddDay(barTodayStr()); }
+// Whether anything is held for today, or for tomorrow (`next`): the slots are both days', apart at tomorrow's midnight
+function barPlanHas(next) {
+  var d = barPlan.d;
+  return barPlan.date === barTodayStr() && (!next && !!d.now || Object.keys(d.slots).some(function(s) { return next === (s >= d.next); }));
+}
+function barPlanNext() { return !!barPlan.date && barHHDate > barPlan.date; }        // tomorrow is on screen
+function barPlanHeld() { return barPlanView() && barPlanHas(barHHDate !== barTodayStr()); }
+// The last day the HH view goes to: tomorrow while there is a plan for it and Plan is on, or on Solar yield a forecast and
+// Forecast is on (29 Dec 2026, the user: "with solar yield there is no tomorrow chart when theres a forecast"), or a planned
+// export and Export is on; else today
+function barHHMax() {
+  if (barPeriod !== 'hh') return barTodayStr();
+  var next = barSolar() ? barSolarFcWanted() && barSolarFcNext.date === barTodayStr() && barSolarFcNext.kwh > 0
+      || barSolarExport() && barPlanHas(true) && barPlan.d.whole
+    : barShow === 'devices' && barMetric !== 'co2' && barPlanWanted() && barPlanHas(true);
+  return next ? barTomorrowStr() : barTodayStr();
+}
+function barPlanOn() { return barPlanHeld() && barPlanWanted(); }
+function barPlanLoad() {
+  if (barPlan.busy || Date.now() - barPlan.at < 55000) return;
+  barPlan.busy = true;
+  fetch(apiUrl('/api/plan/half-hours')).then(function(r) { return r.json(); })
+    .catch(function() { return {error: true}; })
+    .then(function(d) {
+      barPlan.busy = false; barPlan.at = Date.now();
+      if (d.error || !d.slots) return;                         // what is held stays; past half-hours are not drawn
+      if (document.getElementById('bar-hh-datepanel')) return;     // a date is being picked: a redraw would close it
+      var key = JSON.stringify([d.date, d.slots, d.whole, (d.now || {}).slot]), nowKey = JSON.stringify(d.now);
+      var same = key === barPlan.key, still = nowKey === barPlan.nowKey;
+      barPlan.date = d.date; barPlan.d = d; barPlan.key = key;
+      if (barFavTomorrow && barPlanUsed()) { barPlan.nowKey = nowKey; barRender(); return; }
+      if (same && still || !barPlanUsed() || _activeChart !== 'bar') { barPlan.nowKey = nowKey; return; }
+      // The half-hour under way alone has moved: a chart being pointed at keeps its hover, and is drawn at a later read
+      if (same && barChartInstance && barChartInstance.getActiveElements().length) return;
+      barPlan.nowKey = nowKey;
+      var lit = _barHover, css = barHoverStyle().textContent;    // the table's marks outlast a redraw nobody asked for
+      barPlan.drawing = true;
+      try { barRender(); } finally { barPlan.drawing = false; }
+      _barHover = lit; barHoverStyle().textContent = css;
+    });
+}
+setInterval(function() { if (!document.hidden && _activeChart === 'bar' && barPlanUsed()) barPlanLoad(); }, 60000);
+// One bar's plan by what is drawn: {a meter's id: value, exp: value}, a device not on the chart in the house's; null
+// where nothing is planned, a value null where its price is not known yet. A block shorter than half an hour takes its share.
+function barPlanOf(slot, at) {
+  var d = barPlan.d || {}, s = String(slot || ''), hh = s.slice(0, 14) + (+s.slice(14, 16) < 30 ? '00' : '30') + ':00';
+  var r = (d.slots || {})[hh], t = Date.parse(hh + 'Z');
+  if (t <= at) return t > at - 18e5 && d.now && d.now.slot === hh && (barBlockMinutes || 30) === 30 ? barPlanShare(d.now, 1) : null;
+  if (!r) return null;
+  return barPlanShare(r, Math.min(1, (barBlockMinutes || 30) / 30));
+}
+function barPlanShare(r, f) {
+  var v = barMetric === 'cost' ? r.cost : r.kwh, d = barPlan.d, out = {};
+  var main = (barMeters.find(function(m) { return !m.is_sub; }) || barMeters[0] || {}).id;
+  [['house', main], ['bat', d.battery], ['car', d.ev]].forEach(function(p) {
+    if (v[p[0]] == null) return;
+    var id = barMeters.some(function(m) { return m.id === p[1]; }) ? p[1] : main;
+    out[id] = (out[id] || 0) + v[p[0]] * f;
+  });
+  out.exp = v.exp == null ? null : v.exp * f;
+  out.imp = v.house == null ? null : (v.house + v.bat + v.car) * f;
+  return out;
+}
+// The Running total carried on: from the last finished half-hour, over the one under way (what is counted and what is
+// planned), to the last with a price. [value or null]. Null throughout where the plan is the car's alone.
+function barPlanRun(aggList, at) {
+  var out = aggList.map(function() { return null; }), d = barPlan.d || {}, bm = (barBlockMinutes || 30) * 6e4;
+  if (!d.whole) return out;
+  if (barPlanNext()) return barPlanRunOn(out, aggList, at, 0, 0);          // tomorrow's own, from its midnight
+  var cur = aggList.findIndex(function(a) { var t = Date.parse(a.slot + 'Z'); return t <= at && at < t + bm; });
+  if (cur < 0) return out;
+  var run = (cur ? barNetSeries(aggList.slice(0, cur), true)[cur - 1] : 0) || 0;
+  if (cur) out[cur - 1] = run;
+  var hh = Math.floor(at / 18e5) * 18e5, nw = d.now && Date.parse(d.now.slot + 'Z') === hh ? barPlanShare(d.now, 1) : null;
+  if (nw) { if (nw.imp == null || nw.exp == null) return out; run += nw.imp - nw.exp; }
+  if (barMetric === 'cost' && barIncStanding()) run += barStandingVal(aggList[cur]);     // the day's first half-hour under way
+  out[cur] = run;
+  return barPlanRunOn(out, aggList, at, cur + 1, run);
+}
+function barPlanRunOn(out, aggList, at, i, run) {
+  for (var under = (Math.floor(at / 18e5) + 1) * 18e5; i < aggList.length; i++) {
+    var p = barPlanOf(aggList[i].slot, at);
+    if (!p) { if (Date.parse(aggList[i].slot + 'Z') < under) { out[i] = run; continue; } break; }
+    if (p.imp == null || p.exp == null) break;
+    out[i] = run += p.imp - p.exp + barStandingVal(aggList[i]);
+  }
+  return out;
+}
+function barPlanFill(color) {
+  var c = document.createElement('canvas'), g = c.getContext('2d');
+  c.width = c.height = 8;
+  g.globalAlpha = 0.15; g.fillStyle = color; g.fillRect(0, 0, 8, 8);
+  g.globalAlpha = 0.8; g.strokeStyle = color; g.lineWidth = 1.5;
+  g.beginPath(); [-8, 0, 8].forEach(function(x) { g.moveTo(x - 1, 9); g.lineTo(x + 9, -1); }); g.stroke();
+  return g.createPattern(c, 'repeat');
+}
+// The bars' datasets with the plan's after them, and the measured Running total stopped where the plan's takes over
+function barPlanAdd(datasets, aggList) {
+  var at = Date.now(), parts = aggList.map(function(a) { return barPlanOf(a.slot, at); });
+  var r3 = function(v) { return Math.round(v * 1000) / 1000; };
+  function bars(label, color, col, val) {
+    var data = parts.map(function(p) { var v = p && val(p); return v ? r3(v) : null; });
+    return data.some(function(v) { return v != null; }) ? [{label: label + ' planned', _plan: true, _col: col, data: data, stack: 'main',
+      backgroundColor: barPlanFill(color), borderColor: color, borderWidth: 1, borderSkipped: false, borderRadius: 0}] : [];
+  }
+  var out = datasets.slice();
+  barMeters.forEach(function(m) { out = out.concat(bars(m.label + ' import', m.color, 'imp_' + m.id, function(p) { return p[m.id]; })); });
+  out = out.concat(bars('Export', barExportColor, 'exp', function(p) { return p.exp && -p.exp; }));
+  if (!barShowNet()) return out;
+  var run = barPlanRun(aggList, at), from = run.findIndex(function(v) { return v != null; });
+  if (from < 0) return out;
+  var ls = barLineStyle(aggList.length);
+  out = out.map(function(ds) {
+    return ds._net ? Object.assign({}, ds, {data: ds.data.map(function(v, i) { return i > from || barPlanNext() ? null : v; })}) : ds; });
+  out.push({type: 'line', label: barNetLabel() + ' planned', _plan: true, _planRun: true, data: run.map(function(v) { return v == null ? null : r3(v); }),
+            yAxisID: 'yNet', borderColor: barNetColor(), backgroundColor: barNetColor(), borderDash: [5, 4], borderWidth: ls.width,
+            pointRadius: 0, pointHitRadius: 6, pointHoverRadius: 4, fill: false, tension: 0, stack: 'planrun', order: -1});
+  return out;
+}
+// A planned half-hour's cells in the table's columns, and its Total: null where it is not planned, or has no price yet
+function barPlanRow(p, cols, standing) {
+  var out = {total: !barPlan.d.whole || p.imp == null || p.exp == null ? null : p.imp - p.exp};
+  cols.forEach(function(c) {
+    var v = c.key === 'imp_total' ? p.imp : c.key === 'exp' ? (p.exp == null ? null : -p.exp) : c.key === 'standing' ? standing : p[c.mid];
+    if (!barPlan.d.whole && !v) v = null;                 // the car's charging alone is known, not the home's
+    out[c.key] = v == null ? null : v;
+    if (c.key === 'standing' && out.total != null) out.total += standing;
+  });
+  return out;
+}
+function barPlanCell(v, key) { return v == null ? '—' : (key === 'standing' ? '' : '≈') + barFmt(v); }
+function barPlanFig(v, dp) {
+  return v == null ? 'not known yet' : '≈' + (v < 0 ? '-' : '') + (barMetric === 'cost' ? barCurrency : '') +
+    Math.abs(v).toFixed(dp) + (barMetric === 'kwh' ? ' kWh' : '');
+}
+function barPlanFoot(idx) {
+  var rows = barGetDataForPeriod().aggList, at = Date.now(), p = barPlanOf((rows[idx] || {}).slot, at), run = barPlanRun(rows, at)[idx];
+  var dp = barMetric === 'cost' ? 2 : 3;
+  return '──────────' + (p ? '\nPlanned import: ' + barPlanFig(p.imp, dp) + '  Export: ' + barPlanFig(p.exp, dp) : '') +
+    (run == null ? '' : '\nRunning total by then: ' + barPlanFig(run, dp));
+}
+// "Planned from 18:00: ≈3.1 kWh import, ≈2.0 kWh export", and where the prices run out before midnight
+function barPlanLegend() {
+  if (!barPlanOn() && !barSolarPlanOn()) return '';
+  var at = Date.now(), from = null, until = null, ends = null, imp = 0, exp = 0;
+  (barHHRows || []).forEach(function(a) {
+    var p = barPlanOf(a.slot, at);
+    if (!p) { if (from != null && ends == null && barPlan.d.whole) ends = a.label; return; }
+    if (from == null) from = a.label;
+    if (p.imp == null || p.exp == null) { if (until == null) until = a.label; return; }
+    imp += p.imp; exp += p.exp;
+  });
+  if (from == null) return '';
+  var dp = barMetric === 'cost' ? 2 : 1;
+  var what = barSolar() ? barPlanFig(exp, dp) + ' export' : from === until ? 'no price yet' : barPlan.d.whole
+    ? barPlanFig(imp, dp) + ' import, ' + barPlanFig(exp, dp) + ' export' : barPlanFig(imp, dp) + ' for the car';
+  return '<span style="display:flex;align-items:center;gap:5px;"><span style="display:inline-block;width:14px;height:10px;border:1px solid var(--muted);' +
+    'background:repeating-linear-gradient(135deg,var(--muted) 0 1.5px,transparent 1.5px 4px);"></span>Planned from ' + from + ': ' + what +
+    (until != null && until !== from ? ' (no price yet from ' + until + ')' : ends != null ? ' (the plan ends at ' + ends + ')' : '') + '</span>';
 }
 
 // The hover's lines under a Solar yield bar: the Site's total and the export, each inverter's total beside its
 // strings', and how much of the yield is HA's hours split in two (an estimate)
 function barSolarFoot(agg) {
-  var y = agg.solar_kwh, out = '──────────\n';
-  out += 'Total: ' + (y == null ? 'none held' : y.toFixed(3) + ' kWh') + '  Export: ' + (agg.exp_kwh || 0).toFixed(3) + ' kWh';
+  var y = agg.solar_kwh, out = '──────────\n', pe = barSolarPlanExp(agg, Date.now());
+  out += 'Total: ' + (y == null ? 'none held' : y.toFixed(3) + ' kWh') +
+    (pe == null ? '  Export: ' + (agg.exp_kwh || 0).toFixed(3) + ' kWh' : '  Export planned: ≈' + pe.toFixed(3) + ' kWh');
   var by = barSolarBy(agg);
   barSolarInverters().forEach(function(g) {
     if (!g.strings.length) return;
@@ -3930,6 +4844,8 @@ function barSolarFoot(agg) {
       (any ? '  its strings: ' + sum.toFixed(3) + ' kWh' : '') +
       (rest > 0.0005 ? '  rest of it: ' + rest.toFixed(3) + ' kWh' : '');
   });
+  if (barSolarFcOn() && barSolarFcOf(agg) != null)
+    out += '\nForecast' + (barSolarFc.names.length ? ' (' + barSolarFc.names.join(' + ') + ')' : '') + ': ' + barSolarFcOf(agg).toFixed(3) + ' kWh';
   if (agg.solar_est_kwh > 0.0005) out += '\nFrom HA’s hourly figures (each hour halved): ' + agg.solar_est_kwh.toFixed(3) + ' kWh';
   return out;
 }
@@ -3937,6 +4853,9 @@ function barSolarFoot(agg) {
 function barSolarLegend(el, dot) {
   barSolarSegments().forEach(function(seg) { el.innerHTML += dot(seg.color, barSolEsc(seg.label)); });
   if (barSolarExport()) el.innerHTML += dot(barExportColor, 'Export');
+  if (barSolarFcOn()) el.innerHTML += '<span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);">' +
+    '<span style="display:inline-block;width:18px;border-top:2px dashed ' + barNetColor() + ';"></span>Forecast</span>';
+  el.innerHTML += barPlanLegend();
 }
 
 // The Solar yield view's table's columns: each inverter's strings and its "rest of" where above 0, then its total
@@ -3965,12 +4884,13 @@ function barSolarColumns() {
 // The Solar yield view's table: each bar's yield by the columns above, and its export when shown
 function barSolarBuildTable(tbl, aggList, labels, pd) {
   barSolarShown = aggList;
-  var exp = barSolarExport(), cols = barSolarColumns();
+  var exp = barSolarExport(), cols = barSolarColumns(), fc = barSolarFcOn(), tf = 0;
+  var at = Date.now(), tp = 0, planAny = false, next = pd.isHH && barHHDate > barTodayStr();     // the planned export, marked ≈, apart from the Totals
   var th = function(color, text, key) {
     return '<th data-col="' + barSolEsc(key) + '"><span class="bar-legend-dot" style="background:' + color + ';margin-right:5px;"></span>' + barSolEsc(text) + '</th>'; };
   var html = '<thead><tr><th style="cursor:pointer;user-select:none;" onclick="barToggleSort()" title="Click to change sort order">Period <span id="bar-sort-arrow">' +
     (barSortDesc ? '↓' : '↑') + '</span></th>' + cols.map(function(c) { return th(c.color, c.label, c.key); }).join('') +
-    th(BAR_SOLAR_COLOR, 'Total', 'total') + (exp ? th(barExportColor, 'Export', 'exp') : '') + '</tr>';
+    th(BAR_SOLAR_COLOR, 'Total', 'total') + (fc ? th(barNetColor(), 'Forecast', 'forecast') : '') + (exp ? th(barExportColor, 'Export', 'exp') : '') + '</tr>';
   var ty = 0, te = 0, any = false, body = '', tcol = cols.map(function() { return null; });
   var idx = labels.map(function(_, i) { return i; });
   if (barSortDesc) idx = idx.slice().reverse();
@@ -3978,7 +4898,10 @@ function barSolarBuildTable(tbl, aggList, labels, pd) {
   idx.forEach(function(i) {
     var a = aggList[i], y = a.solar_kwh, e = r3(a.exp_kwh || 0), by = barSolarBy(a);
     if (y != null) { y = r3(y); ty += y; any = true; }
-    te += e;
+    var pe = barSolarPlanExp(a, at);
+    if (pe == null) te += e; else { pe = r3(pe); tp += pe; planAny = true; }
+    var f = fc ? barSolarFcOf(a) : null;
+    if (f != null) { f = r3(f); tf += f; }
     var cells = '';
     cols.forEach(function(c, k) {
       var v = by[c.key] == null ? null : r3(by[c.key]);
@@ -3987,12 +4910,16 @@ function barSolarBuildTable(tbl, aggList, labels, pd) {
     });
     body += '<tr data-row="' + i + '"><td>' + barPeriodLabel(labels[i], i, pd) + '</td>' + cells + '<td>' + (y == null ? '—' : barFmt(y)) +
       (a.solar_est_kwh > 0.0005 ? ' <span title="Part of it from HA’s hourly figures, each hour halved" style="color:var(--muted);">≈</span>' : '') +
-      '</td>' + (exp ? '<td>' + barFmt(-e) + '</td>' : '') + '</tr>';
+      '</td>' + (fc ? '<td>' + (f == null ? '—' : barFmt(f)) + '</td>' : '') + 
+      (!exp ? '' : pe != null ? '<td style="font-style:italic;">≈' + barFmt(-pe) + '</td>' : '<td>' + (next ? '—' : barFmt(-e)) + '</td>') + '</tr>';
   });
   html += '<tr class="totals-row"><td style="font-weight:600;">Totals</td>' +
     tcol.map(function(v) { return '<td>' + (v == null ? '—' : barFmt(r3(v))) + '</td>'; }).join('') +
     '<td>' + (any ? barFmt(r3(ty)) : '—') +
-    '</td>' + (exp ? '<td>' + barFmt(-r3(te)) + '</td>' : '') + '</tr></thead><tbody>' + body + '</tbody>';
+    '</td>' + (fc ? '<td>' + barFmt(r3(tf)) + '</td>' : '') + (exp ? '<td>' + (next ? (planAny ? '≈' + barFmt(-r3(tp)) : '—') : barFmt(-r3(te))) + '</td>' : '') + '</tr>' +
+    (planAny && !next ? '<tr class="totals-row bar-planned" title="What was exported so far, and what is planned"><td>With plan</td>' +
+      cols.map(function() { return '<td></td>'; }).join('') + '<td></td>' + (fc ? '<td></td>' : '') + '<td>≈' + barFmt(-r3(te + tp)) + '</td></tr>' : '') +
+    '</thead><tbody>' + body + '</tbody>';
   tbl.innerHTML = html;
 }
 
@@ -4091,6 +5018,17 @@ function barBillingKey(r) {
     if (startMonth < 1) { startMonth = 12; startYear--; }
   }
   return { bKey: startYear + '-' + String(startMonth).padStart(2,'0') + '-' + String(startDay).padStart(2,'0') };
+}
+
+// A billing year's dates: the periods that start in it, so from its January period's start to the next
+// year's. Where the data has no January period (the first year, the last), on its own billing day.
+function barBillingYearRange(keys, year) {
+  function start(y, day) {
+    var first = keys.filter(function(k) { return k.slice(0, 7) === y + '-01'; })[0];
+    return first || y + '-01-' + day;
+  }
+  var own = keys.filter(function(k) { return k.slice(0, 4) === String(year); });
+  return { from: start(year, own[0].slice(8, 10)), to: start(+year + 1, own[own.length - 1].slice(8, 10)) };
 }
 
 // The period's bars trimmed to the zoom (22 Nov 2026, the user: "HA has a nice way to zoom the X axis from the bottom
@@ -4221,11 +5159,13 @@ function barGetDataForPeriodAll() {
       var activeYrs = barGetYears().filter(function(y){ return barActiveYears.has(y); });
       return {
         labels:  activeYrs.map(String),
-        aggList: activeYrs.map(function(y){ return barAggRows(function(r){ return r.year===y; }); })
+        aggList: activeYrs.map(function(y){ return barAggRows(function(r){ return r.year===y; }); }),
+        bucketRanges: activeYrs.map(function(y){ return { from: y + '-01-01', to: (y + 1) + '-01-01' }; })
       };
     } else {
       var activeYrs = barGetYears().filter(function(y){ return barActiveYears.has(y); });
-      var bYears = [...new Set(barData.map(function(r){ return barBillingKey(r).bKey.slice(0,4); }))].sort();
+      var bKeys = [...new Set(barData.map(function(r){ return barBillingKey(r).bKey; }))].sort();
+      var bYears = [...new Set(bKeys.map(function(k){ return k.slice(0,4); }))];
       // Keep only billing years the year filter has active (a billing period belongs
       // to the year it starts in) — so the toggles work in billing mode too.
       bYears = bYears.filter(function(by){ return activeYrs.indexOf(+by) !== -1; });
@@ -4233,7 +5173,8 @@ function barGetDataForPeriodAll() {
         labels:  bYears.map(String),
         aggList: bYears.map(function(by){
           return barAggRows(function(r){ return barBillingKey(r).bKey.slice(0,4)===by; });
-        })
+        }),
+        bucketRanges: bYears.map(function(by){ return barBillingYearRange(bKeys, by); })
       };
     }
   }
@@ -4282,6 +5223,7 @@ function barYLabel(v) {
 
 function barRender() {
   if (!barData) return;
+  barFavSyncSoon();
   _setBarLoading(false);   // data's here — clear any "Loading…" overlay
   barAccSyncUI();
   var _tb = document.getElementById('bar-table');
@@ -4296,7 +5238,11 @@ function barRender() {
   var _calSeg = document.getElementById('bar-cal-seg');
   if (barPeriod === 'hh') {
     if (_calSeg) _calSeg.style.display = 'none';
+    barFavTomorrowTry();
+    if (barHHDate > barHHMax()) { barHHDate = barTodayStr(); barSaveState(); }     // tomorrow is the plan's or the forecast's alone
     if (barHHDataDate !== barHHDate) { barLoadHH(); return; }
+    if (barSolar()) barSolarFcLoad();
+    if (barPlanUsed()) barPlanLoad();
   } else if (_calSeg) {
     _calSeg.style.display = barPeriod === 'span' ? 'none' : '';   // a span is its own dates
   }
@@ -4375,7 +5321,9 @@ function barRender() {
   var showEras = barShowEras() && pd.bucketRanges && pd.bucketRanges.length;
   // a boolean: Chart.js shows an axis whose display is undefined
   var netAxis = (!!pd.isHH && barShowNet()) || (!pd.isHH && barShowRun());
-  var axes = netAxis ? barAlignZero(datasets, tariffLanes) : null;
+  // The plan's own room, drawn or not: Plan moves nothing but the plan
+  var planRoom = !!pd.isHH && barPlanHeld();
+  var axes = netAxis || planRoom ? barAlignZero(planRoom && !barPlanOn() ? barPlanAdd(datasets, pd.aggList) : datasets, tariffLanes) : null;
   // Month order: shade each bar by its year (older lighter → newer darker) so
   // adjacent same-month bars from different years are distinguishable. No legend
   // is needed — the x-axis already carries the month and year.
@@ -4400,7 +5348,7 @@ function barRender() {
                .concat(pd.groups ? [barGroupSepPlugin(pd.groups, _majors)] : []),
     options: {
       responsive: true, maintainAspectRatio: false,
-      animation: barZoomDragging ? false : undefined,     // dragging the zoom redraws every frame
+      animation: barZoomDragging || barPlan.drawing ? false : undefined,     // dragging the zoom redraws every frame
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -4424,7 +5372,7 @@ function barRender() {
             if (barMetric === 'co2') return ' ' + c.dataset.label + ': ' + barCo2Fmt(v);
             var sym = barMetric==='cost' ? barCurrency : '';
             var unit = barMetric==='kwh' ? ' kWh' : '';
-            return ' ' + c.dataset.label + ': ' + (v<0?'-':'') + sym + Math.abs(v).toFixed(barMetric==='cost'?2:3) + unit;
+            return ' ' + c.dataset.label + ': ' + (c.dataset._plan ? '≈' : '') + (v<0?'-':'') + sym + Math.abs(v).toFixed(barMetric==='cost'?2:3) + unit;
           },
           footer: function(items) {
             if (items.length === 0) return '';
@@ -4433,6 +5381,7 @@ function barRender() {
             var agg = barGetDataForPeriod().aggList[idx];
             if (!agg) return '';
             if (barSolar()) return barSolarFoot(agg);
+            if (items[0].dataset._plan) return barPlanFoot(idx);
             if (barBrackets()) {
               return '\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n' + (barBrBoth()
                 ? barBrFootLine(agg, 'meter', 'Import') + '\n' + barBrFootLine(agg, 'export', 'Export')
@@ -4854,7 +5803,7 @@ function barBuildLegend() {
   barMeters.forEach(function(m) { el.innerHTML += dot(m.color, m.label + ' import'); });
   if (barMetric === 'cost' && barIncStanding()) { el.innerHTML += dot('#4b5563', 'Standing charge'); }
   el.innerHTML += dot(barExportColor, 'Export') +
-    (barMetric === 'cost' && barPeriod !== 'hh' && barCreditMode() ? dot(BAR_CREDIT_COL, 'Credits') : '') + net;
+    (barMetric === 'cost' && barPeriod !== 'hh' && barCreditMode() ? dot(BAR_CREDIT_COL, 'Credits') : '') + net + barPlanLegend();
 }
 
 // ── Year gradient (month-ordered monthly view) ──────────────────────────────
@@ -4985,7 +5934,7 @@ function barHHGetPeriods() {
   }
   if (barHHDate < earliest) earliest = barHHDate;
   var list = [], curIdx = -1;
-  var d = new Date(earliest + 'T00:00:00'), end = new Date(today + 'T00:00:00');
+  var d = new Date(earliest + 'T00:00:00'), end = new Date(barHHMax() + 'T00:00:00');
   while (d <= end) {
     var ds = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
     if (ds === barHHDate) curIdx = list.length;
@@ -4996,9 +5945,9 @@ function barHHGetPeriods() {
   list.reverse(); curIdx = list.length - 1 - curIdx;   // newest first (top of the wheel)
   return { list: list, curIdx: curIdx };
 }
-function barHHSelect(v) { if (v && v !== barHHDate) { barHHDate = v; barSaveState(); barLoadHH(); } }
+function barHHSelect(v) { barFavTomorrow = false; if (v && v !== barHHDate) { barHHDate = v; barSaveState(); barLoadHH(); } }
 function barMakeHHRolodex(lbl) { PeriodSpinner.attach(lbl, { getPeriods: barHHGetPeriods, onSelect: barHHSelect }); }
-// Step the HH day by ±delta days (clamped so we never view a future day).
+// Step the HH day by ±delta days (to today, or tomorrow while it has a plan: barHHMax).
 // The HH view's date panel, under the 📅 button: Go (or Enter) loads the day, Cancel, Escape or a
 // click outside closes it. A second click on the button closes it too.
 function barHHDatePanel(anchor, today) {
@@ -5045,8 +5994,8 @@ function barStepHH(delta) {
   var d = new Date(barHHDate + 'T00:00:00');
   d.setDate(d.getDate() + delta);
   var ns = d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
-  var today = barTodayStr();
-  if (ns > today) ns = today;
+  var last = barHHMax();
+  if (ns > last) ns = last;
   if (ns === barHHDate) return;
   barHHDate = ns; barSaveState(); barLoadHH();
 }
@@ -5062,6 +6011,7 @@ async function barLoadHH() {
     j = j.stats || {};
     barHHRows     = j.rows || [];
     barHHDataDate = barHHDate;
+    if (barPlanNext() && barHHRows.length) barHHRows[0].standing = barPlan.d.standing || 0;    // known ahead, as the plan is not
     if (j.currency) barCurrency = j.currency;
     if (j.block_minutes) barBlockMinutes = j.block_minutes;
     var _prevErr = document.getElementById('bar-load-error');
@@ -5409,7 +6359,7 @@ function barAccFmt(v, unit) {
 function barAccYearsApply(on) {
   if (!on) { barAccYearsWanted = null; return; }
   if (!barAccYearsWanted || barSpansPending()) return;
-  var have = barGetYears(), want = barAccYearsWanted.filter(function(y) { return have.indexOf(y) !== -1; });
+  var have = barGetYears(), want = barAccYearsWanted === 'all' ? have : barAccYearsWanted === 'latest' ? have.slice(-1) : barAccYearsWanted.filter(function(y) { return have.indexOf(y) !== -1; });
   if (want.length) barActiveYears = new Set(want);
   barAccYearsWanted = null;
 }
@@ -5603,7 +6553,7 @@ function barTrfSyncUI() {
   // Period | Span stays, as on the other views: Period is all of history, Span one span (design §3b)
   ['bar-res-seg', 'bar-cal-seg', 'bar-metric-seg', 'bar-order-seg', 'bar-standing-wrap',
    'bar-acc-standing-wrap', 'bar-credits-wrap', 'bar-net-wrap', 'bar-run-wrap', 'bar-sort-btn', 'bar-tariff-wrap', 'bar-eras-wrap',
-   'bar-car-seg', 'bar-solar-by', 'bar-solar-exp-wrap', 'bar-flow-head', 'bar-br-wrap', 'bar-br-series',
+   'bar-car-seg', 'bar-solar-by', 'bar-solar-exp-wrap', 'bar-solar-fc-wrap', 'bar-flow-head', 'bar-br-wrap', 'bar-br-series',
    'bar-br-note', 'bar-series-slot', 'bar-acc-wrap'].forEach(function(id) { vis(id, false); });
   vis('barChart', true, '');
   vis('bar-acc', false);
@@ -6356,7 +7306,7 @@ function barCmpSyncUI() {
   function vis(id, show, how) { var e = document.getElementById(id); if (e) e.style.display = show ? (how || '') : 'none'; }
   ['bar-period-seg', 'bar-res-seg', 'bar-cal-seg', 'bar-metric-seg', 'bar-order-seg', 'bar-standing-wrap',
    'bar-acc-standing-wrap', 'bar-credits-wrap', 'bar-net-wrap', 'bar-run-wrap', 'bar-sort-btn', 'bar-tariff-wrap', 'bar-eras-wrap',
-   'bar-solar-by', 'bar-solar-exp-wrap', 'bar-flow-head', 'bar-br-wrap', 'bar-br-series',
+   'bar-solar-by', 'bar-solar-exp-wrap', 'bar-solar-fc-wrap', 'bar-flow-head', 'bar-br-wrap', 'bar-br-series',
    'bar-br-note', 'bar-series-slot', 'bar-acc-wrap', 'bar-acc'].forEach(function(id) { vis(id, false); });
   vis('barChart', true, '');
   vis('bar-cmp-wrap', true, 'flex');
@@ -7344,13 +8294,13 @@ function barBuildSubBar() {
 
     var lbl = document.createElement('span');
     lbl.className = 'bar-period-label';
-    lbl.textContent = barHHLabel(barHHDate) + (barHHDate === today ? ' · today' : '');
+    lbl.textContent = barHHLabel(barHHDate) + (barHHDate === today ? ' · today' : barHHDate > today ? ' · tomorrow' : '');
     barMakeHHRolodex(lbl);
 
     var next = document.createElement('button');
     next.className = 'bar-nav-btn'; next.textContent = '→';
     next.title = 'Next day';
-    next.disabled = (barHHDate >= today);
+    next.disabled = (barHHDate >= barHHMax());
     next.onclick = function() { barStepHH(1); };
 
     // Calendar jump: a small panel of the page's own, a date field with Go and Cancel. The browser's
@@ -7372,6 +8322,14 @@ function barBuildSubBar() {
 
     bar.appendChild(prev); bar.appendChild(lbl); bar.appendChild(next); bar.appendChild(calWrap);
     bar.appendChild(todayBtn);
+    if (barHHMax() > today) {                                   // there while Plan, or Forecast, is on and has tomorrow
+      var tomBtn = document.createElement('button');
+      tomBtn.className = 'bar-nav-btn'; tomBtn.id = 'bar-hh-tomorrow'; tomBtn.textContent = 'Tomorrow';
+      tomBtn.title = barSolar() ? 'What is forecast for tomorrow' : 'What is planned for tomorrow';
+      tomBtn.disabled = (barHHDate > today);
+      tomBtn.onclick = function() { barHHSelect(barTomorrowStr()); };
+      bar.appendChild(tomBtn);
+    }
     return;
   }
   if (barPeriod === 'daily' && !barRunning()) {
@@ -7621,11 +8579,34 @@ function barBuildTable() {
   var colTotals = {};
   cols.forEach(function(c){ colTotals[c.key] = 0; });
   var grandTotal = 0;
+  var planOn = pd.isHH && barPlanOn(), planAt = Date.now(), planSum = {total: 0}, planTo = null, planAny = false, planNext = planOn && barPlanNext();
 
   rowIndices.forEach(function(i) {
     var lbl = labels[i];
     var agg = aggList[i];
     var rowTotal = 0;
+    var plan = planOn ? barPlanOf(agg.slot, planAt) : null;
+    if (planNext && !plan) {                                  // past the end of the plan: not known, rather than none
+      if (planTo == null || String(lbl) < planTo) planTo = String(lbl);
+      html += '<tr class="bar-planned" data-row="' + i + '"><td>' + barPeriodLabel(lbl, i, pd) + '</td>' +
+        cols.map(function() { return '<td>—</td>'; }).join('') + '<td class="col-total">—</td></tr>';
+      return;
+    }
+    if (plan) {
+      var pr = barPlanRow(plan, cols, barStandingVal(agg));
+      planAny = true;
+      if (pr.total == null) { if (planTo == null || String(lbl) < planTo) planTo = String(lbl); }
+      else Object.keys(pr).forEach(function(k) { planSum[k] = (planSum[k] || 0) + (pr[k] || 0); });
+      if (barMetric === 'cost' && barIncStanding()) {        // the day's charge is not a prediction: it stays in Totals
+        colTotals.standing = (colTotals.standing || 0) + barStandingVal(agg); grandTotal += barStandingVal(agg);
+        planSum.standing -= pr.total == null ? 0 : barStandingVal(agg); planSum.total -= pr.total == null ? 0 : barStandingVal(agg);
+      }
+      html += '<tr class="bar-planned" data-row="' + i + '"><td>' + barPeriodLabel(lbl, i, pd) + ' <span class="bar-planned-tag">' +
+        (Date.parse(agg.slot + 'Z') <= planAt ? 'under way' : 'planned') + '</span></td>' +
+        cols.map(function(c) { return '<td>' + barPlanCell(pr[c.key], c.key) + '</td>'; }).join('') +
+        '<td class="col-total">' + barPlanCell(pr.total, 'total') + '</td></tr>';
+      return;
+    }
     html += '<tr data-row="' + i + '"><td>' + barPeriodLabel(lbl, i, pd) + '</td>';
     var _rowHasVal = false;
     cols.forEach(function(c) {
@@ -7719,6 +8700,13 @@ function barBuildTable() {
   }
   _totalsHtml += '<td class="col-total">' + barFmt(grandTotalFmt) + '</td>';
   _totalsHtml += '</tr>';
+  if (planNext) _totalsHtml = '';                             // nothing of tomorrow has been used
+  if (planAny && barPlan.d.whole && !(planNext && planTo === String(labels[0]))) {
+    _totalsHtml += '<tr class="totals-row bar-planned" title="' + (planNext ? 'What is planned' : 'What was used so far, and what is planned') + '"><td>' + (planNext ? 'Planned' : 'With plan') +
+      (planTo == null ? '' : ' to ' + planTo) + '</td>' + cols.map(function(c) {
+        return '<td>' + barPlanCell((colTotals[c.key] || 0) + (planSum[c.key] || 0), c.key) + '</td>'; }).join('') +
+      '<td class="col-total">' + barPlanCell(grandTotal + planSum.total, 'total') + '</td></tr>';
+  }
 
   html += '</tbody>';
   // Insert totals row as second row in thead
@@ -7733,6 +8721,7 @@ function barToggleSort() {
   if (btn) btn.textContent = barSortDesc ? '↓ Latest first' : '↑ Oldest first';
   var arrow = document.getElementById('bar-sort-arrow');
   if (arrow) arrow.textContent = barSortDesc ? '↓' : '↑';
+  barSaveState();
   barBuildTable();
 }
 
@@ -7912,12 +8901,14 @@ document.addEventListener('DOMContentLoaded', function() {
     // ?tab= opens a tab once, over the remembered one (/corrections → the Billing tab).
     try { var q = new URLSearchParams(location.search).get('tab'); if (q) saved = q; } catch(e) {}
     var tabs = document.querySelectorAll('.chart-tab');
+    if (barFavFromUrl()) saved = 'bar';
     // BL-104 PR 5: the Spiral tab is retired — a remembered one, or ?tab=spiral, opens Usage Stats on
     // the Running total's spiral, its saved view carried over once (barFromSpiral)
     if (saved === 'spiral') { _barFromSpiral = true; saved = 'bar'; }
     if (saved === 'heatmap') { showChart('heatmap', tabs[1]); }
     else if (saved === 'bar') { showChart('bar', tabs[2]); _restoreUsagePlace(); }
     else { loadChartContent('daily'); updateToggleLabel('daily'); }
+    barFavNavSync();
   }, 350);
 });
 

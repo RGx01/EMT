@@ -135,7 +135,7 @@ class ThePage(unittest.TestCase):
         i = PAGE.index("function buildSocCard(")
         body = PAGE[i:PAGE.index("\n}\n", i)]
         self.assertIn("'<div class=\"battery-icon v\"", body)
-        self.assertIn("gaugeSection = '<div class=\"dev-gauges\">' + battSection + _invHtml + pvGauge + tempGauge + capSection + '</div>';", body)
+        self.assertIn("gaugeSection = '<div class=\"dev-gauges' + strings + '\">' + battSection + _invHtml + pvGauge + tempGauge + capSection + '</div>';", body)
         self.assertIn("fill.style.height = (pct !== null ? pctVal + '%' : '0%');", PAGE)
 
     def test_the_meter_card_is_titled_and_its_gauge_labelled_as_a_devices(self):
@@ -149,6 +149,12 @@ class ThePage(unittest.TestCase):
         self.assertIn('onclick="_expandPower(this)"', PAGE[i:i + 600])
         i = PAGE.index("function buildSocCard(")
         self.assertIn("onclick=\"_expandPower(this)\"", PAGE[i:PAGE.index("\n}\n", i)])
+
+    def test_the_gauges_sit_close_under_the_title_and_the_charts_have_the_room(self):
+        """29 Dec 2026, the user: the gap between a card's title and its gauges goes to its chart."""
+        self.assertIn(".ov-power-row .card-title { margin-bottom: 0; }", PAGE)
+        self.assertIn(".ov-power-row .dev-gauge-label { line-height: 15px; }", PAGE)
+        self.assertIn("min-height: 124px;", PAGE[PAGE.index("\n.td {"):PAGE.index("\n.td-head {")])
 
     def test_the_power_cards_can_be_gauges_only(self):
         self.assertIn('ov-power-row{% if overview_power_compact %} compact{% endif %}"', PAGE)

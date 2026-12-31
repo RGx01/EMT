@@ -90,7 +90,7 @@ class TheView(unittest.TestCase):
     def test_the_checkbox_on_until_turned_off_and_saved(self):
         self.assertIn('<input type="checkbox" id="bar-eras-cb"', PAGE)
         self.assertIn("if (ec) ec.checked = st.eras !== false;", _fn("barLoadState"))
-        self.assertIn("eras:     !!(document.getElementById('bar-eras-cb') || {}).checked,", _fn("barSaveState"))
+        self.assertIn("eras:     !!(document.getElementById('bar-eras-cb') || {}).checked,", _fn("barStateNow"))
 
     def test_the_eras_plugin_first(self):
         self.assertIn("plugins: (showEras ? [barErasPlugin(pd.bucketRanges, tariffLanes)] : [])\n"

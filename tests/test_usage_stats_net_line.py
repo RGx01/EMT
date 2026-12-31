@@ -132,7 +132,8 @@ class TheHalfHourView(unittest.TestCase):
         self.assertIn("yAxisID: isHH ? 'yNet' : 'y',", _fn("barGetDatasets"))
         render = _fn("barRender")
         self.assertIn("var netAxis = (!!pd.isHH && barShowNet()) || (!pd.isHH && barShowRun());", render)
-        self.assertIn("var axes = netAxis ? barAlignZero(datasets, tariffLanes) : null;", render)
+        self.assertIn("var axes = netAxis || planRoom ? barAlignZero(planRoom && !barPlanOn() ? "
+                      "barPlanAdd(datasets, pd.aggList) : datasets, tariffLanes) : null;", render)
         self.assertIn("yNet: Object.assign({ display: netAxis, position: 'right'", render)
         align = _fn("barAlignZero")
         self.assertIn("return { y: range(best.steps[0]), yNet: range(best.steps[1]) };", align)
@@ -249,7 +250,7 @@ class TheSavedState(unittest.TestCase):
     def test_it_is_saved_and_an_old_net_view_turns_it_on(self):
         # the box as ticked, not barShowNet(): that is off in Rate brackets and Solar yield, and saved from
         # there it turned the line off for the Devices view (the solar yield design, 29 Nov 2026)
-        self.assertIn("net:      !!(document.getElementById('bar-net-cb') || {}).checked,", _fn("barSaveState"))
+        self.assertIn("net:      !!(document.getElementById('bar-net-cb') || {}).checked,", _fn("barStateNow"))
         self.assertIn("nc.checked = st.net === true || (st.net === undefined && st.view === 'net');",
                       _fn("barLoadState"))
 

@@ -37,6 +37,17 @@ each power card today against yesterday, as cumulative [minute, value] points si
 each day's local midnight (`overview_days.py`):
 
 - **Live Power**: the main meter's half-hours, plus the half-hour in progress from its register reads.
+- **What is planned** (`/api/overview/plan`; [design](../design/EMT-v5_predbat_plan_design.md)), from now to midnight,
+  never stored. `predbat_plan.py`: the charge, the battery's energy, import and export from Predbat's entities, as Home
+  Assistant pushes them; `/api/power`'s `plan_stamp` changes when Predbat publishes, and the page fetches the plan then.
+  `car_plan.py`: the car's planned dispatches, EMT's own record of them, else BottlecapDave's sensor; added to the
+  planned import unless Predbat's plan already takes that energy in the car's windows. The page joins it to the lines
+  above at now (`_tdWithPlan`); `overview_hide_plan` is the user's choice not to draw it. A route of its own, so a slow
+  Home Assistant does not hold up the cards. `power`: the import and export in average kW a half-hour, to the end of Predbat's plan, which the
+  Agile cards draw as far as their prices go.
+- **What is planned, by the half-hour** (`/api/plan/half-hours`, `plan_hh.py`): today's half-hours still to come and
+  tomorrow's (from `next`) for Usage Stats' HH view (on Solar yield, the export alone), each the car, the battery's grid charging, the rest and the export, in kWh and at the tariff's prices
+  (`engine.planned_rates`), a cost None where there is no price yet; `now`, the one under way, counted and planned. Never stored.
 - **A device**: its power sensor's samples (`sub_meter_history`, kept 50 hours), trapezoid-summed in SQLite into
   5-minute steps (`BlockStore.get_sample_energy_steps`). A gap over 5 minutes adds nothing. The route keeps a
   day's finished steps and sums only the samples from the first unfinished one (`_ov_day_steps`; a restore
@@ -136,7 +147,7 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
 
 | Family | For |
 |---|---|
-| `/api/power*`, `/api/carbon*`, `/api/charge-sessions`, `/api/agile-prices`, `/api/overview/days` | the Overview: live power, carbon, the smart-charging card, Agile in your region, the cards' today against yesterday |
+| `/api/power*`, `/api/carbon*`, `/api/charge-sessions`, `/api/agile-prices`, `/api/overview/days`, `/api/overview/plan` | the Overview: live power, carbon, the smart-charging card, Agile in your region, the cards' today against yesterday, what is planned |
 | `/api/blocks/settlement`, `/api/data-health`, `/api/settlement/*` (re-fetch, the asker's state, parity) | Data Management: a half-hour's details, the health strip, the re-fetch |
 | `/api/gaps/*`, `/api/backfill/*`, `/api/historical/*` | filling gaps; importing from Octopus, a CSV or PDF bills |
 | `/api/blocks/delete*` | deletes |
@@ -145,6 +156,7 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
 | `/api/tariff-agreements*` | the account's agreements and their prices (display only); accepting a changed answer |
 | `/api/home-eras`, `/api/battery-sensor/*`, `/api/update-check` | home eras; the battery-sensor flag; whether a newer release is out |
 | `/api/customisations`, `/api/customisations/import` | the eras and chart colours as a file, from this database or a kept backup; a file applied (a preview without `apply`) |
+| `/api/favourite-charts` | Usage Stats' favourites (`favourites.py`), one list for everyone on this EMT: `{favourites: [{id, name, when, state}], menu: [id or {id, name, ids}]}` (`menu`, the order and the folders), or with `?file=1` the file to download. A POST is one change, `{op: "save", favourite, folder?}`, `{op: "delete", id}`, `{op: "move", id, folder, before}`, `{op: "folder", name, id?}`, `{op: "unfolder", id}` or `{op: "import", file}`, and answers with both as they then are. `/charts?fav=<id>` opens one |
 | `/api/help/index` | the help's search: each help page's cards and subheadings as plain text, with the anchor a result opens at (`help_search.py`; built once a process) |
 
 The retired sub-pages (`/bill-rounding`, `/delete-blocks`, `/corrections`, `/historical-probe`)

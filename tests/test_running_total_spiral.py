@@ -89,7 +89,7 @@ class TheView(unittest.TestCase):
     def test_line_or_spiral(self):
         self.assertIn("""onclick="barSetAccView('spiral',this)">Spiral</button>""", PAGE)
         self.assertIn("if (st.accView === 'line' || st.accView === 'spiral') barAccView = st.accView;", _fn("barLoadState"))
-        self.assertIn("accView:     barAccView,", _fn("barSaveState"))
+        self.assertIn("accView:     barAccView,", _fn("barStateNow"))
 
     def test_the_spiral_card_draws_and_expands(self):
         r = _fn("barAccRender")
