@@ -409,6 +409,11 @@
   .era-form .wide { grid-column:1 / -1; }
   .era-form input, .era-form select, .era-form textarea { font-size:13px; padding:5px 7px; background:var(--bg); color:var(--text);
                     border:1px solid var(--border); border-radius:5px; }
+  .era-emoji { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px 12px; }
+  .era-form .era-emoji input { width:90px; font-size:16px; text-align:center; }
+  .era-picks { display:flex; flex-wrap:wrap; gap:4px; }
+  .era-picks button { font-size:17px; line-height:1; padding:5px 6px; background:var(--bg); border:1px solid var(--border);
+                      border-radius:6px; cursor:pointer; }
   .era-error { color:#e05252; font-size:12px; grid-column:1 / -1; }
   @media (max-width:480px) { .era-form { grid-template-columns:1fr; } }
   /* BL-104: the Running total view's cards */
@@ -1211,8 +1216,14 @@ var ERA_KINDS = {
   insulation:   {icon: '🧱', name: 'Insulation'},
   house_move:   {icon: '🏠', name: 'House move',     site: true},
   meter_change: {icon: '🔌', name: 'Meter change'},
-  other:        {icon: '•',       name: 'Other'}
+  other:        {icon: '•',       name: 'Other', emoji: true}
 };
+// An era's icon: its kind's, or the emoji chosen for an Other one (31 Dec 2026, the user)
+function eraIcon(e) {
+  var k = ERA_KINDS[e.kind] || ERA_KINDS.other;
+  return (k.emoji && e.emoji) || k.icon;
+}
+var ERA_EMOJI = ['🪟', '🌡️', '💡', '🏗️', '🍳', '🧺', '❄️', '🛁', '🏊', '💻', '👶', '🐶'];     // a few to click; any other can be typed
 var _eras = [], _erasSite = '';
 function _eraEsc(v) { return String(v == null ? '' : v).replace(/[&<>"]/g, function(c) {
   return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]; }); }
@@ -1290,7 +1301,7 @@ function erasRenderList() {
 }
 function erasRow(e) {
   var k = ERA_KINDS[e.kind] || ERA_KINDS.other;
-  return '<div class="era-row"><div class="era-icon" title="' + _eraEsc(k.name) + '">' + k.icon + '</div>' +
+  return '<div class="era-row"><div class="era-icon" title="' + _eraEsc(k.name) + '">' + _eraEsc(eraIcon(e)) + '</div>' +
     '<div class="era-main"><div class="era-label">' + _eraEsc(e.label) + '</div><div class="era-meta">' + _eraMeta(e) + '</div></div>' +
     '<div class="era-actions"><button class="btn btn-secondary btn-sm" onclick="erasEdit(\'' + _eraEsc(e.id) + '\')">Edit</button>' +
     '<button class="btn btn-secondary btn-sm" onclick="erasDelete(\'' + _eraEsc(e.id) + '\')" aria-label="Delete ' +
@@ -1311,6 +1322,10 @@ function erasEdit(id) {
     '<label>End (if it ended)<input type="date" name="end" value="' + _eraEsc(e.end || '') + '"></label>' +
     '<label data-f="site" class="wide">Site name<input name="site" maxlength="60" value="' + _eraEsc(e.site || (id ? '' : _erasSite)) +
       '" placeholder="The site’s name, not its address"></label>' +
+    '<div data-f="emoji" class="wide era-emoji"><label>Icon: pick one, or type any emoji<input name="emoji" maxlength="20" autocomplete="off" value="' +
+      _eraEsc(e.emoji || '') + '" placeholder="•"></label><div class="era-picks">' + ERA_EMOJI.map(function(x) {
+        return '<button type="button" onclick="erasEmoji(this.textContent)" aria-label="Use ' + x + '">' + x + '</button>'; }).join('') +
+      '</div></div>' +
     '<label>Manufacturer<input name="manufacturer" maxlength="60" value="' + _eraEsc(e.manufacturer || '') + '"></label>' +
     '<label>Model<input name="model" maxlength="60" value="' + _eraEsc(e.model || '') + '"></label>' +
     '<label data-f="kw"><span></span><input type="number" name="kw" min="0" max="1000" step="0.01" value="' + _eraEsc(e.kw != null ? e.kw : '') + '"></label>' +
@@ -1328,12 +1343,14 @@ function erasKind(kind) {
   var k = ERA_KINDS[kind] || ERA_KINDS.other, f = document.getElementById('era-form');
   if (!f) return;
   f.querySelector('[data-f=site]').style.display = k.site ? '' : 'none';
+  f.querySelector('[data-f=emoji]').style.display = k.emoji ? '' : 'none';
   ['kw', 'kwh'].forEach(function(n) {
     var l = f.querySelector('[data-f=' + n + ']');
     l.style.display = k[n] ? '' : 'none';
     l.querySelector('span').textContent = k[n] || '';
   });
 }
+function erasEmoji(x) { document.getElementById('era-form').emoji.value = x; }
 function erasCancel() {
   document.getElementById('eras-form-wrap').innerHTML = '';
   document.getElementById('eras-add-btn').style.display = '';
@@ -1353,6 +1370,7 @@ function erasSave(ev) {
   var e = {id: f.era_id.value || undefined, kind: f.kind.value, label: f.label.value.trim(), start: f.start.value,
            end: f.end.value || undefined, manufacturer: f.manufacturer.value, model: f.model.value, notes: f.notes.value};
   if (k.site) e.site = f.site.value;
+  if (k.emoji && f.emoji.value.trim()) e.emoji = f.emoji.value.trim();
   if (k.kw && f.kw.value !== '') e.kw = f.kw.value;
   if (k.kwh && f.kwh.value !== '') e.kwh = f.kwh.value;
   if (f.dataset.found) { e.found = true; if (f.dataset.foundKey) e.found_key = f.dataset.foundKey; }   // kept through an edit
@@ -3457,14 +3475,14 @@ function barErasPlugin(ranges, lanes, xOf) {
       c.textAlign = 'center'; c.textBaseline = 'middle';
       marks.forEach(function(m) {
         if (m.x == null || m.x < ca.left - 1 || m.x > ca.right + 1) return;
-        var k = (typeof ERA_KINDS !== 'undefined' && ERA_KINDS[m.e.kind]) || {icon: '•'}, h = BAR_ERA_CHIP;
+        var h = BAR_ERA_CHIP;
         c.fillStyle = dark ? '#1a1d27' : '#ffffff';
         c.strokeStyle = th.tooltipTitle; c.lineWidth = 1;
         c.beginPath();
         if (c.roundRect) c.roundRect(m.x - h / 2, m.cy - h / 2, h, h, 4); else c.rect(m.x - h / 2, m.cy - h / 2, h, h);
         c.fill(); c.stroke();
         c.fillStyle = th.tooltipTitle;
-        c.fillText(k.icon, m.x, m.cy + 0.5);
+        c.fillText(eraIcon(m.e), m.x, m.cy + 0.5);
       });
       c.restore();
     },
@@ -3484,10 +3502,10 @@ function barErasPlugin(ranges, lanes, xOf) {
 // The hover: the tariffs' tip, holding the era — its name, kind, dates and fields
 function barEraShow(era, ev) {
   var tip = barTipEl();
-  var k = (typeof ERA_KINDS !== 'undefined' && ERA_KINDS[era.kind]) || {icon: '•', name: 'Other'};
+  var k = (typeof ERA_KINDS !== 'undefined' && ERA_KINDS[era.kind]) || {name: 'Other'};
   var head = document.createElement('div');
   head.style.fontWeight = '600';
-  head.textContent = k.icon + ' ' + era.label;
+  head.textContent = eraIcon(era) + ' ' + era.label;
   var sub = document.createElement('div');
   sub.style.cssText = 'color:var(--muted);margin-top:2px;';
   sub.textContent = k.name + ' · ' + _eraDate(era.start) + (era.end ? ' – ' + _eraDate(era.end) : ' onwards');
@@ -3913,7 +3931,7 @@ function barSpans() {
   return out.filter(function(o) { return o.from < o.to; });
 }
 // An era as both pickers name it: its kind's icon and its name
-function barEraLabel(e) { return (ERA_KINDS[e.kind] || ERA_KINDS.other).icon + ' ' + e.label; }
+function barEraLabel(e) { return eraIcon(e) + ' ' + e.label; }
 // What Span's picker lists: the chapters of the span last compared, then the spans
 function barSpanList() { return barCmpSpans().concat(barSpans()); }
 function barSpanCurrent() {
@@ -6948,14 +6966,14 @@ function barCmpChanges(win, eras, tariffs, today) {
   var out = [];
   function inside(d) { return !!d && d > win.from && d < win.to; }
   (eras || []).forEach(function(e) {
-    var k = ERA_KINDS[e.kind] || ERA_KINDS.other, same = (eras || []).filter(function(o) { return o !== e && o.kind === e.kind; });
+    var same = (eras || []).filter(function(o) { return o !== e && o.kind === e.kind; });
     if (inside(e.start)) {
       var old = same.filter(function(o) { return o.end === e.start; }).map(function(o) { return o.label; });
-      out.push({key: 'e:' + e.id, date: e.start, type: 'start', icon: k.icon, name: e.label,
+      out.push({key: 'e:' + e.id, date: e.start, type: 'start', icon: eraIcon(e), name: e.label,
                 note: old.length ? 'in place of ' + old.join(' and ') : '', on: e.kind !== 'meter_change'});
     }
     if (inside(e.end) && !same.some(function(o) { return o.start === e.end; })) {
-      out.push({key: 'e:' + e.id + ':end', date: e.end, type: 'end', icon: k.icon, name: e.label, note: 'ended',
+      out.push({key: 'e:' + e.id + ':end', date: e.end, type: 'end', icon: eraIcon(e), name: e.label, note: 'ended',
                 on: e.kind !== 'meter_change'});
     }
   });
@@ -7005,7 +7023,7 @@ function barCmpChapters(win, changes, label) {
 function barCmpInPlace(eras, tariffs, day) {
   function on(from, to) { return !!from && from <= day && !(to && to <= day); }
   return (eras || []).filter(function(e) { return e.kind !== 'meter_change' && on(e.start, e.end); })
-    .map(function(e) { return (ERA_KINDS[e.kind] || ERA_KINDS.other).icon + ' ' + e.label; })
+    .map(function(e) { return eraIcon(e) + ' ' + e.label; })
     .concat((tariffs || []).filter(function(a) { return on(a.from, a.to); })
       .map(function(a) { return (a.direction === 'export' ? '↑ ' : '↓ ') + a.name; }));
 }
@@ -8056,11 +8074,11 @@ function barAccOverlayPlugin(ov) {
         });
         c.setLineDash([]); c.globalAlpha = 1;
         if (x < ca.left - 1 || x > ca.right + 1) return;
-        var k = ERA_KINDS[m.e.kind] || ERA_KINDS.other, h = BAR_ERA_CHIP;
+        var h = BAR_ERA_CHIP;
         c.fillStyle = dark ? '#1a1d27' : '#ffffff'; c.strokeStyle = col;
         c.beginPath(); if (c.roundRect) c.roundRect(x - h / 2, cy - h / 2, h, h, 4); else c.rect(x - h / 2, cy - h / 2, h, h);
         c.fill(); c.stroke();
-        c.fillStyle = th.tooltipTitle; c.textAlign = 'center'; c.fillText(k.icon, x, cy + 0.5); c.textAlign = 'start';
+        c.fillStyle = th.tooltipTitle; c.textAlign = 'center'; c.fillText(eraIcon(m.e), x, cy + 0.5); c.textAlign = 'start';
         marks.push({e: m.e, x: x, cy: cy});
       });
       var ys = chart.scales.y, dots = [];
@@ -8191,11 +8209,11 @@ function barAccSpiral(host, rows, k, years) {
       var ms = Date.parse(e.start + 'T00:00:00Z');
       var p = pts.filter(function(q) { return barAccMs(q.r) >= ms && years.indexOf(q.yr) >= 0; })[0];
       if (!p || barAccMs(p.r) - ms > 7 * 864e5) return;            // not drawn: outside the days shown
-      var kk = ERA_KINDS[e.kind] || ERA_KINDS.other, g = _spEl('g', {'class': 'bar-acc-era'});
-      var tt = _spEl('title', {}); tt.textContent = kk.icon + ' ' + e.label + ' \u00b7 ' + _eraDate(e.start); g.appendChild(tt);
+      var g = _spEl('g', {'class': 'bar-acc-era'});
+      var tt = _spEl('title', {}); tt.textContent = eraIcon(e) + ' ' + e.label + ' \u00b7 ' + _eraDate(e.start); g.appendChild(tt);
       g.appendChild(_spEl('circle', {cx: p.x, cy: p.y, r: 11, style: 'fill:var(--surface);stroke:var(--text);stroke-width:1'}));
       var it = _spEl('text', {x: p.x, y: p.y + 0.5, 'text-anchor': 'middle', 'dominant-baseline': 'middle', 'font-size': 12});
-      it.textContent = kk.icon; g.appendChild(it);
+      it.textContent = eraIcon(e); g.appendChild(it);
       svg.appendChild(g);
     });
   }

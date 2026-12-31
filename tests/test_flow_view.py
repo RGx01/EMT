@@ -324,7 +324,7 @@ class TheSpans(unittest.TestCase):
 
     def _js(self, tail, eras=(), tariffs=(), flow=False, res=None, order="date"):
         rows = [{"year": int(d[:4]), "month": int(d[5:7]), "day": int(d[8:]), "imp_kwh": 1.0} for d in self.DAYS]
-        kinds = PAGE[PAGE.index("var ERA_KINDS = {"):PAGE.index("\n};\n", PAGE.index("var ERA_KINDS = {")) + 3]
+        kinds = PAGE[PAGE.index("var ERA_KINDS = {"):PAGE.index("\n}\n", PAGE.index("function eraIcon(")) + 3]
         js = (kinds + "var BAR_ACC_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];\n"
               "var barEras = %s, barTariffs = %s, barData = %s, FLOW_SPAN_DAILY_MAX = 62;\n" % (
                   json.dumps(list(eras)), json.dumps(list(tariffs)), json.dumps(rows)) +
