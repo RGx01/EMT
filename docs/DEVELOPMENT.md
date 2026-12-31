@@ -195,6 +195,19 @@ guard on the caller's path — put the containment check (resolved path, `starts
 function that uses the path; for a redirect, build the target on a constant (`"/" + path[1:]`). Dismiss an
 alert only with a reason (Security → Code scanning → the alert → *Dismiss alert*).
 
+## A contributor's PR
+
+Merge it into `dev` with **Squash and merge**. `main` takes signed commits only and `dev` does not ask for
+them, so an ordinary merge can put a contributor's unsigned commit into `dev` unnoticed, and it then stands
+in the way of the next `dev` → `main` PR. A squash makes one new commit, which GitHub signs, and keeps the
+contributor as its author. If the PR was opened against `main`, retarget it to `dev` first (*Edit* next to
+its title).
+
+If an unsigned commit is already in `dev`, only that commit reaching `main` clears it: squashing the
+release instead leaves it between the two branches, in the way of every later release. On 31 Dec 2026
+(#444) the commit sat directly on `main`'s tip, so a PR of it alone went into `main` as a merge commit,
+with *Require signed commits* off in `main`'s ruleset for the merge and back on straight after (#450).
+
 ## Dependabot
 
 Two kinds of PR, and they arrive on different branches:
