@@ -110,7 +110,8 @@ repository and its whole history are public. Placeholders: MPANs 2600000000001/2
 regression test — label it as such. Check new tests fail on the unpatched tree.
 
 **Heals** (v4 only) are marker-gated, self-marking, idempotent, retire under BL-33, and raise the
-import floor. v5 has none of its own.
+import floor. v5 has none of its own; `_put_standing_days_right` (1 Jan 2027, the user's decision) corrects stored
+standing charges, and is not one: it runs again whenever the prices known change.
 
 ## Invariants worth knowing
 

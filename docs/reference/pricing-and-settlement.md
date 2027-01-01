@@ -92,7 +92,11 @@ half-hour you corrected is skipped.
   stored prices (`tariff_prices`), before it. A tariff is on sale before an account joins it, so the published
   charge alone also covered the old tariff's last days, and a half-hour settling just after a switch took the
   new charge. No request is made for it. Where no price is stored the half-hour keeps the charge it has.
-  A day already stored wrong is not changed by this; the re-fetch corrects it.
+  Days already stored wrong are put right by themselves (`_put_standing_days_right`): each poll cycle, once per
+  schedule (`standing_checked`), every stored day is compared with its own tariff's charge, and corrected
+  where what it holds is another of the account's own tariffs' charges or two days' added together
+  (`_standing_mistaken`). Any other figure, and a day with none, is left for the re-fetch. What was corrected
+  is kept in `kraken_state` (`standing_corrected`: day, old, new).
 - **Fetching an agreement's rates** (`kraken_rates.agreement_schedules`): a closed agreement is cached
   for the process once fetched, and so is one Octopus **refuses** with a 4xx (not 401/403 or 429) — an
   empty schedule, not asked again until a restart. The running agreement
