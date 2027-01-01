@@ -1978,8 +1978,8 @@ function barCreditVal(agg) {
   return Math.round(barCreditSum(agg.credits, barCreditMode()) * 100) / 100;
 }
 // A bar's credits for its hover: a line a title, with how many
-function barCreditLines(agg) {
-  var mode = barCreditMode(), by = {}, order = [];
+function barCreditLines(agg, as) {
+  var mode = as || barCreditMode(), by = {}, order = [];
   (agg.credits || []).forEach(function(c) {
     if (mode !== 'all' && !c.free) return;
     if (!by[c.title]) { by[c.title] = [0, 0]; order.push(c.title); }
@@ -2186,7 +2186,8 @@ function barFavPick(st, keys) { return keys.reduce(function(a, k) { a[k] = st[k]
 function barFavState(st, years) {
   var show = st.show, keys = ['show'], out;
   if (show === 'compare') {
-    out = barFavPick(st, ['show', 'cmpBy', 'cmpMeasure', 'cmpAll', 'cmpOf'].concat(st.cmpAll === true ? [] : ['span']));
+    out = barFavPick(st, ['show', 'cmpBy', 'cmpMeasure', 'cmpAll', 'cmpOf'].concat(st.cmpAll === true ? [] : ['span'])
+      .concat(barCmpNets(st.cmpMeasure) && st.credits === true ? ['credits', 'creditKind'] : st.cmpMeasure === 'cr' ? ['creditKind'] : []));
     out.cmpTicks = {};
     if (st.cmpOf && (st.cmpTicks || {})[st.cmpOf]) out.cmpTicks[st.cmpOf] = st.cmpTicks[st.cmpOf];
     return out;
@@ -2250,6 +2251,7 @@ function barFavOpenState(f, cur) {
     delete st.cmpTicks[s.cmpOf];
     Object.assign(st.cmpTicks, s.cmpTicks);
   }
+  if (s.show === 'compare' && barCmpNets(s.cmpMeasure) && !s.credits) st.credits = false;    // it names them only where ticked
   if (f.when !== 'fixed') {
     st.hhDate = f.when === 'yesterday' ? barFavYesterday() : barTodayStr();
     st.bKey = s.calendar ? barTodayStr().slice(0, 8) + '01' : null;
@@ -7039,8 +7041,9 @@ function barCmpInPlace(eras, tariffs, day) {
 // month's is its £ over its kWh and never an average of days' prices. Null where the day holds none: no carbon, no
 // yield, a device before its first use (`first`, {device: its first day}). Pure.
 function barCmpVal(r, id, first) {
-  var ic = r.imp_cost || 0, ec = r.exp_cost || 0, net = ic + (r.standing || 0) - ec, M = r.meters || {};
+  var ic = r.imp_cost || 0, ec = r.exp_cost || 0, net = ic + (r.standing || 0) - ec - (r.credit || 0), M = r.meters || {};
   if (id === 'net') return [net, 1];
+  if (id === 'cr') return [r.credit || 0, 1];
   if (id === 'imp') return [ic, 1];
   if (id === 'exp') return [ec, 1];
   if (id === 'ik') return [r.imp_kwh || 0, 1];
@@ -7052,6 +7055,17 @@ function barCmpVal(r, id, first) {
   if (!first || !first[mid] || barFlowYmd(r) < first[mid]) return null;
   if (kind === 'dko:') return (M.electricity_main || {}).carbon_g_imp == null ? null : [((d && d.carbon_g) || 0) / 1000, 1];
   return [d ? (kind === 'dkc:' ? d.imp_cost : d.imp_kwh) || 0 : 0, 1];
+}
+// The supplier's credits in Compare (1 Jan 2027, the user: "credits should impact how much you paid per day"). The net
+// cost and the net p/kWh take them off with Inc. credits ticked, and they are a measure of their own; nothing else here
+// holds one. Which count: '' (none), 'free' or 'all'.
+function barCmpNets(id) { return !id || id === 'net' || id === 'pk'; }
+function barCmpCreditMode(id) { return id === 'cr' ? barCreditChoice() : barCmpNets(id) ? barCreditMode() : ''; }
+// The day rows, each with its credits in £ (`credit`) where any count: on the day barCreditsByDay gave them. Pure.
+function barCmpCredited(rows, days, mode) {
+  return !mode ? rows : rows.map(function(r) {
+    return Object.assign({}, r, {credit: barCreditSum(days[barBrDayKey(r)], mode)});
+  });
 }
 // The measure over some day rows: its sum, the days with one, and the figure (null with none, or under half a kWh
 // imported in p/kWh). Pure.
@@ -7126,16 +7140,18 @@ function barCmpModel(win, rows, eras, tariffs, ticks, id, today, by) {
     var mine = rows.filter(function(r) { var d = barFlowYmd(r); return d >= c.from && d < c.to; });
     c.days = mine.length;
     c.tot = barTrfSum(barTrfDays(mine), c.from, c.to);
+    c.tot.cr = mine.reduce(function(a, r) { return a + (r.credit || 0); }, 0);
+    c.tot.net -= c.tot.cr;
     c.all = barCmpSum(mine, id, first);
     c.months = barCmpMonths(mine, id, first);
     c.place = barCmpInPlace(eras, tariffs, c.at);
     c.vs = i ? barCmpShared(list[i - 1].months, c.months) : null;
   }
   chs.forEach(fill);
-  if (by !== 'years') return {win: win, changes: changes, chapters: chs, lines: chs};
+  if (by !== 'years') return {win: win, changes: changes, chapters: chs, lines: chs, rows: rows};
   var years = barCmpYears(win, rows);
   years.forEach(fill);
-  return {win: win, changes: changes, chapters: chs, lines: years};
+  return {win: win, changes: changes, chapters: chs, lines: years, rows: rows};
 }
 // The window's calendar years with data, oldest first, as parts of it: its first and last clipped to it. Pure.
 function barCmpYears(win, rows) {
@@ -7180,6 +7196,7 @@ function barCmpMeasures() {
   var co2 = has(function(r) { return r.carbon_g_net != null; });
   if (co2) home.push({id: 'co2', label: 'Net CO₂'});
   if (barHasSolar && has(function(r) { return r.solar_kwh != null; })) home.push({id: 'solar', label: 'Solar yield'});
+  if (barCredits.length) home.push({id: 'cr', label: 'Credits'});
   var out = [{group: 'The whole home', list: home}];
   barMeters.filter(function(m) { return m.is_sub; }).forEach(function(m) {
     out.push({group: m.label, list: [{id: 'dku:' + m.id, label: m.label + ' kWh'}, {id: 'dkc:' + m.id, label: m.label + ' ' + cur}]
@@ -7193,13 +7210,17 @@ function barCmpMeasureNow() {
 }
 function barCmpFmt(v, id) {
   if (v == null) return '—';
-  if (id === 'net' || id === 'imp' || id === 'exp' || id.slice(0, 4) === 'dkc:') return barTrfMoney(v);
+  if (id === 'net' || id === 'imp' || id === 'exp' || id === 'cr' || id.slice(0, 4) === 'dkc:') return barTrfMoney(v);
   var t = (Math.abs(v) < 0.005 ? 0 : v).toFixed(2);
   return t + (id === 'pk' ? 'p' : id === 'co2' || id.slice(0, 4) === 'dko:' ? ' kg' : ' kWh');
 }
 function barCmpPer(id) { return id === 'pk' ? 'a kWh imported' : 'a day'; }
 // The measure in full, for the axis, the table's column and the PDF
-function barCmpWhat() { var o = barCmpMeasureNow(); return o.label + (o.id === 'pk' ? ' imported' : ' a day'); }
+function barCmpWhat() {
+  var o = barCmpMeasureNow(), mode = barCmpCreditMode(o.id);
+  return (o.id === 'cr' && mode === 'free' ? 'Free electricity credits' : o.label) + (o.id === 'pk' ? ' imported' : ' a day') +
+    (o.id === 'cr' || !mode ? '' : mode === 'free' ? ', after free electricity credits' : ', after credits');
+}
 
 // Everything held, as a span of its own: the only one an account with tariffs and no eras could compare them in
 function barCmpEverything() {
@@ -7339,6 +7360,7 @@ function barCmpSyncUI() {
   document.querySelectorAll('#bar-cmp-by .bar-seg-btn').forEach(function(b) { b.classList.toggle('active', b.getAttribute('data-v') === barCmpBy); });
   var now = barCmpMeasureNow(), sel = document.getElementById('bar-cmp-measure');
   vis('bar-car-seg', !!EMT.hasEvMeter && now.id.slice(0, 2) === 'dk', 'inline-flex');    // the car's share moves the devices alone
+  barCreditsUI(barCmpNets(now.id) || now.id === 'cr', now.id === 'cr');
   if (sel) sel.innerHTML = barCmpMeasures().map(function(g) {
     return '<optgroup label="' + _eraEsc(g.group) + '">' + g.list.map(function(o) {
       return '<option value="' + _eraEsc(o.id) + '"' + (o.id === now.id ? ' selected' : '') + '>' + _eraEsc(o.label) + '</option>';
@@ -7482,7 +7504,7 @@ function barCmpRender() {
   if (!win) return;
   if (barCmpOf !== win.id) { barCmpOf = win.id; barSaveState(); }
   var id = barCmpMeasureNow().id;
-  var m = _barCmpModel = barCmpModel(win, barData, barEras, barTariffs, barCmpTicks[win.id], id, barTodayStr(), barCmpBy);
+  var m = _barCmpModel = barCmpModel(win, barCmpCredited(barData, barCreditDays, barCmpCreditMode(id)), barEras, barTariffs, barCmpTicks[win.id], id, barTodayStr(), barCmpBy);
   var off = m.changes.some(function(c) { return !c.ticked; });
   if (sub) sub.insertAdjacentHTML('beforeend', barCmpCutsHtml(m) + '<span style="font-size:12px;color:var(--muted);">' +
     (m.chapters.length > 1 ? m.chapters.length + ' chapters' :
@@ -7497,6 +7519,14 @@ function barCmpRender() {
 function barCmpAt(evt) {
   var ch = barChartInstance, hit = ch && evt.native ? ch.getElementsAtEventForMode(evt.native, 'nearest', {intersect: true}, false)[0] : null;
   return hit ? ch.data.datasets[hit.datasetIndex].cmp : null;
+}
+// The credits in a dot, for its hover: what they came to over its days, then a line a title
+function barCmpCreditLines(m, c, i, id) {
+  var mode = barCmpCreditMode(id);
+  if (!mode) return [];
+  var list = barCmpUsedRows(m.rows, c, [i]).reduce(function(a, r) { return a.concat(barCreditDays[barBrDayKey(r)] || []); }, []);
+  var lines = barCreditLines({credits: list}, mode);
+  return lines.length ? ['Credits in those days: ' + barTrfMoney(barCreditSum(list, mode))].concat(lines) : [];
 }
 function barCmpChart(m, id) {
   var ctx = document.getElementById('barChart'), th = barGetTheme(), n = m.lines.length, yr = m.lines !== m.chapters;
@@ -7542,6 +7572,7 @@ function barCmpChart(m, id) {
                         if (o.years.length > 1 || q.n < q.of) out.push(q.y + ': ' + barCmpFmt(q.v, id) +
                           (q.n < q.of ? ', ' + q.n + ' of ' + q.of + ' days' + (q.used ? '' : ', left out') : ''));
                       });
+                      out = out.concat(barCmpCreditLines(m, p.c, p.x, id));
                       if (yr) return out.concat(m.chapters.length < 2 ? [] : barCmpHolding(m.chapters, p.c.year, p.x + 1).map(function(x) {
                         return (p.st.indexOf(x) === -1 ? '' : 'From ' + barFmtDate(x.from) + ': ') + x.n + '  ' + x.name; }));
                       return out.concat(p.c.place.length ? ['In place: ' + p.c.place.slice(0, 3).join(', ')].concat(
@@ -7566,9 +7597,10 @@ function barCmpTable(m, id) {
   var tbl = document.getElementById('bar-table');
   if (!tbl) return;
   tbl.classList.add('trf');
-  var what = barCmpWhat(), T = {days: 0, ik: 0, ic: 0, sc: 0, ek: 0, ec: 0, net: 0}, all = {num: 0, den: 0, n: 0};
+  var what = barCmpWhat(), T = {days: 0, ik: 0, ic: 0, sc: 0, ek: 0, ec: 0, cr: 0, net: 0}, all = {num: 0, den: 0, n: 0};
+  var mode = barCmpCreditMode(id);
   m.lines.forEach(function(c) {
-    ['days', 'ik', 'ic', 'sc', 'ek', 'ec', 'net'].forEach(function(k) { T[k] += c.tot[k]; });
+    ['days', 'ik', 'ic', 'sc', 'ek', 'ec', 'cr', 'net'].forEach(function(k) { T[k] += c.tot[k]; });
     ['num', 'den', 'n'].forEach(function(k) { all[k] += c.all[k]; });
   });
   all.v = all.n && all.den >= (id === 'pk' ? BAR_TRF_MIN_KWH : 1) ? all.num / all.den : null;
@@ -7578,7 +7610,7 @@ function barCmpTable(m, id) {
   }
   function cells(t, v) {
     return '<td>' + t.days + '</td><td>' + t.ik.toFixed(1) + ' kWh</td><td>' + barTrfMoney(t.ic) + '</td><td>' + barTrfMoney(t.sc) +
-      '</td><td>' + t.ek.toFixed(1) + ' kWh</td><td>' + barTrfMoney(t.ec) + '</td><td class="col-total">' + barTrfMoney(t.net) +
+      '</td><td>' + t.ek.toFixed(1) + ' kWh</td><td>' + barTrfMoney(t.ec) + (mode ? '</td><td>' + barTrfMoney(t.cr) : '') + '</td><td class="col-total">' + barTrfMoney(t.net) +
       '</td><td>' + barCmpFmt(v, id) + '</td>';
   }
   function against(c) {
@@ -7591,8 +7623,8 @@ function barCmpTable(m, id) {
       '" onclick="barCmpSplitToggle(' + c.n + ', event)">' + (_barCmpSplit === barCmpKey(c) ? '▾' : '▸') + ' Where from</button></td>';
   }
   var yr = m.lines !== m.chapters;
-  tbl.innerHTML = '<thead><tr>' + [yr ? 'Year' : 'Chapter', 'Dates', 'Days', 'Import', 'Import £', 'Standing', 'Export', 'Export £', 'Net £', what, yr ? 'Against the year before' : 'Against the one before']
-      .map(function(h, i) { return '<th' + (i === 8 ? ' class="col-total"' : '') + (i > 8 ? ' style="white-space:normal;"' : '') + '>' + _eraEsc(h.replace('£', barCurrency)) + '</th>'; }).join('') +
+  tbl.innerHTML = '<thead><tr>' + [yr ? 'Year' : 'Chapter', 'Dates', 'Days', 'Import', 'Import £', 'Standing', 'Export', 'Export £'].concat(mode ? [mode === 'free' ? 'Free elec. credits' : 'Credits'] : [], ['Net £', what, yr ? 'Against the year before' : 'Against the one before'])
+      .map(function(h, i) { return '<th' + (h === 'Net £' ? ' class="col-total"' : '') + (i > 8 || h === 'Free elec. credits' ? ' style="white-space:normal;"' : '') + '>' + _eraEsc(h.replace('£', barCurrency)) + '</th>'; }).join('') +
     '</tr><tr class="totals-row"><td style="font-weight:600;white-space:normal;min-width:120px;max-width:240px;">' + _eraEsc(m.win.label) + '</td>' + when(m.win.from, m.win.to) +
     cells(T, all.v) + '<td></td></tr></thead><tbody>' +
     m.lines.slice().reverse().map(function(c) {
@@ -7600,7 +7632,7 @@ function barCmpTable(m, id) {
         '><td style="white-space:normal;min-width:120px;max-width:240px;font-weight:600;"><span class="bar-legend-dot" style="background:' +
         barCmpLineColor(m, c) + ';margin-right:5px;"></span>' + (yr ? '' : c.n + '&nbsp; ') + _eraEsc(c.name) + '</td>' +
         when(c.from, c.to) + cells(c.tot, c.all.v) + against(c) + '</tr>' +
-        (_barCmpSplit === barCmpKey(c) && c.vs ? '<tr class="bar-cmp-split-row"><td colspan="11">' + barCmpSplitHtml(m, c) + '</td></tr>' : '');
+        (_barCmpSplit === barCmpKey(c) && c.vs ? '<tr class="bar-cmp-split-row"><td colspan="' + (mode ? 12 : 11) + '">' + barCmpSplitHtml(m, c) + '</td></tr>' : '');
     }).join('') + '</tbody>';
 }
 
@@ -7627,15 +7659,15 @@ function barCmpRatesOn(tariffs, day) {
 }
 // One line's months, from its day rows and the day brackets: per month (0–11) its days, import kWh and £ at each rate
 // (C cheap, S standard, all S on a day with no cheap rate), the published rates' sums, the days with none, the standing
-// charge and the export. A bracket's price is its £ over its kWh. Pure.
+// charge, the export and the credits, where they count (barCmpCredited). A bracket's price is its £ over its kWh. Pure.
 function barCmpSplitSide(rows, br, tariffs, width) {
   var out = [];
   rows.forEach(function(r) {
     var d = barFlowYmd(r), i = r.month - 1, o = out[i] || (out[i] = {n: 0, of: 0, q: {C: 0, S: 0}, c: {C: 0, S: 0}, lo: 0, hi: 0,
-                                                                      split: 0, one: 0, sc: 0, ek: 0, ec: 0});
+                                                                      split: 0, one: 0, sc: 0, ek: 0, ec: 0, cr: 0});
     var rates = barCmpRatesOn(tariffs, d), b = ((br || {})[d] || {}).meter || {};
     o.n++; o.of += new Date(Date.UTC(r.year, r.month, 0)).getUTCDate();
-    o.sc += r.standing || 0; o.ek += r.exp_kwh || 0; o.ec += r.exp_cost || 0;
+    o.sc += r.standing || 0; o.ek += r.exp_kwh || 0; o.ec += r.exp_cost || 0; o.cr += r.credit || 0;
     if (rates) { o.split++; o.lo += rates.lo; o.hi += rates.hi; } else o.one++;
     Object.keys(b).forEach(function(n) {
       var k = b[n][0] || 0, c = b[n][1] || 0, p = k > 1e-9 ? c / k * 100 : (+n + 0.5) * width;
@@ -7645,10 +7677,10 @@ function barCmpSplitSide(rows, br, tariffs, width) {
   });
   return out;
 }
-// The parts, £ over the months (each at its length), from two lines' sides: {usage, when, price, paid, sc, exa, exr,
+// The parts, £ over the months (each at its length), from two lines' sides: {usage, when, price, paid, sc, exa, exr, cr,
 // net1, net2, months, mixed}. They add up to net2 − net1. Pure.
 function barCmpSplit(A, B, months) {
-  var T = {usage: 0, when: 0, price: 0, paid: 0, sc: 0, exa: 0, exr: 0, net1: 0, net2: 0, months: [], split: 0, one: 0,
+  var T = {usage: 0, when: 0, price: 0, paid: 0, sc: 0, exa: 0, exr: 0, cr: 0, net1: 0, net2: 0, months: [], split: 0, one: 0,
            at: {C: [0, 0, 0, 0], S: [0, 0, 0, 0], P: [0, 0, 0, 0], E: [0, 0, 0, 0]}};   // kWh and £ each side, for the prices shown
   function add(k, q1, c1, q2, c2) { var a = T.at[k]; a[0] += q1; a[1] += c1; a[2] += q2; a[3] += c2; }
   months.forEach(function(i) {
@@ -7675,22 +7707,23 @@ function barCmpSplit(A, B, months) {
       });
     } else { T.one++; T.paid += Qm * (p2 - p1); add('P', Qm, Qm * p1, Qm, Qm * p2); }
     T.sc += y.sc * k2 - x.sc * k1;
+    T.cr -= y.cr * k2 - x.cr * k1;
     var E1 = x.ek * k1, E2 = y.ek * k2, e1 = E1 > 1e-9 ? x.ec / x.ek : null, e2 = E2 > 1e-9 ? y.ec / y.ek : null;
     if (e1 === null) e1 = e2 === null ? 0 : e2;
     if (e2 === null) e2 = e1;
     T.exa -= (E2 - E1) * (e1 + e2) / 2;
     T.exr -= (E1 + E2) / 2 * (e2 - e1);
     add('E', (E1 + E2) / 2, (E1 + E2) / 2 * e1, (E1 + E2) / 2, (E1 + E2) / 2 * e2);
-    T.net1 += C1 + x.sc * k1 - x.ec * k1;
-    T.net2 += C2 + y.sc * k2 - y.ec * k2;
+    T.net1 += C1 + x.sc * k1 - x.ec * k1 - x.cr * k1;
+    T.net2 += C2 + y.sc * k2 - y.ec * k2 - y.cr * k2;
   });
   return T;
 }
 // A line's day rows that count in its months: the days of the years each month is whole in
-function barCmpUsedRows(c, months) {
+function barCmpUsedRows(rows, c, months) {
   var keep = {};
   months.forEach(function(i) { (c.months[i].years || []).forEach(function(q) { if (q.used) keep[q.y + '-' + (i + 1)] = true; }); });
-  return (barData || []).filter(function(r) { var d = barFlowYmd(r); return d >= c.from && d < c.to && keep[r.year + '-' + r.month]; });
+  return rows.filter(function(r) { var d = barFlowYmd(r); return d >= c.from && d < c.to && keep[r.year + '-' + r.month]; });
 }
 // The day brackets, read once per data version: true when in hand, else asked for and drawn when they land
 function barCmpBrReady() {
@@ -7747,8 +7780,8 @@ function barCmpSplitHtml(m, c) {
   if (!prev || !c.vs) return '';
   if (!barCmpBrReady()) return '<div style="color:var(--muted);">' + (barBrError ? 'The prices could not be read: ' + _eraEsc(barBrError) : 'Reading the prices…') + '</div>';
   var mo = c.vs.months, w = barBrWidth;
-  var T = barCmpSplit(barCmpSplitSide(barCmpUsedRows(prev, mo), barBrDays, barTariffs, w),
-                      barCmpSplitSide(barCmpUsedRows(c, mo), barBrDays, barTariffs, w), mo);
+  var T = barCmpSplit(barCmpSplitSide(barCmpUsedRows(m.rows, prev, mo), barBrDays, barTariffs, w),
+                      barCmpSplitSide(barCmpUsedRows(m.rows, c, mo), barBrDays, barTariffs, w), mo);
   // [what, £, its prices, what it means]
   var rows = [['Used more or less from the grid', T.usage, '', 'the kWh imported, more or less, at the average price of the two']];
   if (T.split) rows.push(['Bought at the cheap rate', T.when, '', 'more, or less, of the import at the cheap rate: a car charged by Octopus in the day counts here'],
@@ -7757,7 +7790,8 @@ function barCmpSplitHtml(m, c) {
   if (T.one) rows.push(['The price paid', T.paid, barCmpPriceMove(T.at, 'P', ''),
                         (T.split ? 'months on a tariff with no cheap rate, such as Agile' : 'no cheap rate, such as Agile') + ': the rate and the mix together']);
   rows.push(['Standing charge', T.sc, '', ''], ['Exported more or less', T.exa, '', 'the kWh exported, more or less, at the average export price of the two'],
-            ['The export rate changed', T.exr, barCmpPriceMove(T.at, 'E', ''), 'the same export paid more, or less']);
+            ['The export rate changed', T.exr, barCmpPriceMove(T.at, 'E', ''), 'the same export paid more, or less'],
+            ['Credits', T.cr, '', 'what your supplier credited to your account, more or less']);
   rows = rows.filter(function(r, i) { return !i || Math.abs(r[1]) >= 0.005; });      // a part that moved nothing is left out
   var B = barCmpBridge(T.net1, rows.map(function(r) { return r[1]; })), d = T.net2 - T.net1;
   var dark = barIsDark(), up = BAR_CMP_HUES[dark ? 'dark' : 'light'][1], down = BAR_CMP_HUES[dark ? 'dark' : 'light'][0];
@@ -7770,11 +7804,12 @@ function barCmpSplitHtml(m, c) {
   function end(v) { return '<i class="bar-cmp-bridge-end" style="left:' + x(v) + ';"></i>'; }
   var wrap = document.getElementById('bar-table-wrap'), wide = wrap ? Math.max(280, wrap.clientWidth - 48) : 760;
   var a = barCmpMonthsOf(prev, T.months), b = barCmpMonthsOf(c, T.months);
+  var came = ': what they came to, net of export' + (barCmpCreditMode(barCmpMeasureNow().id) ? ' and credits' : '');
   function who(l) { return yr ? l.name : l.n + '&nbsp; ' + _eraEsc(l.name); }
   return '<div class="bar-cmp-split" style="width:' + Math.min(wide, 1400) + 'px;"><div><b>Where the difference came from</b>, ' + b +
     ' against ' + a + (yr ? '' : ' (' + who(prev) + ')') + ', each month at its average day.</div>' +
     '<div class="bar-cmp-bridge">' +
-    line('Net, ' + who(prev), '', barTrfMoney(T.net1), end(T.net1), a + ': what they came to, net of export', 'bar-cmp-bridge-total') +
+    line('Net, ' + who(prev), '', barTrfMoney(T.net1), end(T.net1), a + came, 'bar-cmp-bridge-total') +
     rows.map(function(r, i) {
       var s = B.steps[i], l = Math.min(s.a, s.b), v = r[1];
       return line(r[0], r[2], money(v), '<i class="bar-cmp-bridge-join" style="left:' + x(s.a) + ';"></i>' +
@@ -7782,7 +7817,7 @@ function barCmpSplitHtml(m, c) {
         r[3] + (Math.abs(v) < 0.005 ? '' : v < 0 ? ': saved ' : ': added ') + (Math.abs(v) < 0.005 ? '' : barTrfMoney(Math.abs(v))));
     }).join('') +
     line('Net, ' + who(c), '', barTrfMoney(T.net2) + ' <small>' + money(d) + '</small>',
-         '<i class="bar-cmp-bridge-join" style="left:' + x(B.end) + ';"></i>' + end(T.net2), b + ': what they came to, net of export', 'bar-cmp-bridge-total') +
+         '<i class="bar-cmp-bridge-join" style="left:' + x(B.end) + ';"></i>' + end(T.net2), b + came, 'bar-cmp-bridge-total') +
     '</div><div>Orange added to the net cost, blue saved. It says what moved, not why: more from the grid could be the car, the battery ' +
     'or a cold winter. Hover a line for what it means.</div></div>';
 }
