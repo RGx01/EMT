@@ -5426,9 +5426,26 @@ def poll_in_progress() -> bool:
     return _poll_active
 
 
+def _carbon_range_pieces(from_iso: str, to_iso: str) -> list:
+    """[(from, to)] to ask for [from_iso, to_iso] in, "YYYY-MM-DDTHH:MMZ". A request that runs into the next
+    year is answered only up to 31 December 23:00, without an error, and that day's 23:30 comes only with
+    one that starts on 1 January: an answer begins a half-hour before its start (1 Jan 2027). Pure."""
+    if from_iso[:4] == to_iso[:4]:
+        return [(from_iso, to_iso)]
+    new_year = to_iso[:4] + "-01-01T00:"
+    return [(from_iso, from_iso[:4] + "-12-31T23:59Z"),
+            (new_year + "00Z", max(to_iso, new_year + "30Z"))]         # a request of no length is refused
+
+
 def _fetch_carbon_range_entries(postcode: str, from_iso: str, to_iso: str) -> list:
     """The Carbon Intensity API's own entries for a region over [from_iso, to_iso]: the intensity
-    and the generation mix of each half-hour. At most 14 days a request. Raises on HTTP/network error."""
+    and the generation mix of each half-hour, over a new year too. At most 14 days a request. Raises on
+    HTTP/network error."""
+    return [e for f, t in _carbon_range_pieces(from_iso, to_iso) for e in _ask_carbon_range(postcode, f, t)]
+
+
+def _ask_carbon_range(postcode: str, from_iso: str, to_iso: str) -> list:
+    """One request of the above, inside one year."""
     import urllib.request
     import json as _json
 
@@ -5903,7 +5920,8 @@ def _maybe_backfill_historical_carbon() -> None:
 # gives the past: this asks for the half-hours with import and no mix, newest first, a few requests a carbon
 # tick, so it never holds the loop or the card for long. What the API has no mix for is left: `left` counts
 # it, and the history is gone over again only when a day's check finds another number.
-_MIX_BACKFILL_KEY = "mix_backfill_state"             # store_meta: {"from", "before"} sweeping, {"left", "checked"} done
+_MIX_BACKFILL_KEY = "mix_backfill"                   # store_meta: {"from", "before"} sweeping, {"left", "checked"} done. The betas'
+                                                     # "mix_backfill_state" is not read: what they left is asked for again
 _MIX_WINDOW_DAYS = 13                                # the API's limit is 14, exclusive (the carbon backfill)
 _MIX_WINDOWS_A_TICK = 4
 _mix_backfill_running = False
@@ -5986,17 +6004,22 @@ def _ci_slot_plausible(mix, intensity, ci_index) -> bool:
     inferred, not metered) and for a small region it occasionally emits a degenerate slot —
     one fuel ~100% with the rest ~0, and a collapsed 0 gCO2/kWh — e.g. 'solar 97% at 21:30'.
     Stored verbatim it corrupts the donut, the 48h chart AND (via intensity) the block carbon.
-    Reject the glitch signature so the previous good slot stands; genuine mixes never trip it
-    (real single-fuel maxima sit ~70-80%; GB intensity is never 0). Never rejects on a parse
+    Reject the glitch signature so the previous good slot stands. Never rejects on a parse
     error (returns True). Pure — unit-tested.
+
+    A region is not Great Britain (1 Jan 2027): North Scotland is nearly all wind at 0 g for weeks on end, South
+    Scotland and North East England reach 0 g on wind and nuclear, and South Wales is often 95% gas or more.
+    So one fuel at 95% is a glitch only where it is not wind, hydro, nuclear or gas; and 0 g only where the
+    mix does not bear it out: none given, solar the largest, or over 5% from what burns.
     """
     try:
-        if mix:
-            top = max((float(f.get("perc") or 0.0) for f in mix), default=0.0)
-            if top >= 95.0:
-                return False
-        if intensity is not None and float(intensity) <= 0.0:
+        perc = {f.get("fuel"): float(f.get("perc") or 0.0) for f in mix or []}
+        top = max(perc, key=perc.get) if perc else None
+        if top is not None and perc[top] >= 95.0 and top not in ("wind", "hydro", "nuclear", "gas"):
             return False
+        if intensity is not None and float(intensity) <= 0.0:
+            burnt = sum(perc.get(k, 0.0) for k in ("gas", "coal", "biomass", "other"))
+            return float(intensity) == 0.0 and top is not None and perc[top] > 0 and top != "solar" and burnt <= 5.0
     except Exception:
         return True
     return True
@@ -6030,8 +6053,7 @@ async def _tick_carbon_intensity() -> float | None:
             None, _fetch_carbon_intensity, postcode)
         good = []
         for slot in slots:
-            # BL-38: drop an implausible regional-model glitch slot (one fuel ~100% /
-            # 0 gCO2/kWh) so it never reaches the donut, the 48h chart or block carbon —
+            # BL-38: drop an implausible regional-model glitch slot (_ci_slot_plausible) so it never reaches the donut, the 48h chart or block carbon —
             # the previous good slot stands (get_nearest_carbon_intensity falls back).
             if not _ci_slot_plausible(slot.get("generationmix"),
                                       slot.get("intensity_forecast"),

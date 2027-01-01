@@ -7,11 +7,18 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **Carbon figures for very windy regions.** EMT took a half-hour at 0 gCO₂, or with 95% of one fuel, for a mistake in
+  National Grid's data and ignored it. In North Scotland that is most of the time, so a home there had no carbon
+  reading or generation mix of its own. South Scotland, North East England, South Wales and South West England lost some
+  half-hours too. These now count. A figure that can't be right, such as 97% solar at night, is still ignored.
 - **Insights' grid generation mix is the period's.** "Grid generation mix this period" showed only about the last day,
   the same for a month as for a year, and nothing for an earlier period: each half-hour lost its mix when its settled
   reading came. The mix is now kept, and EMT fetches it for your past half-hours from National Grid's public service,
   newest first, over some hours after the update. Until a period is filled, a line says how much of its import the bar
   covers. **vs Last Year** and the month comparisons show the other period's mix below it.
+- **No gap at New Year.** When EMT fetches past carbon data, National Grid's service stops at 31 December if asked for days
+  either side of it, so the first days of a January could have no generation mix. EMT now asks for each year
+  separately, and fetches what was missed.
 - **The period compared has its mix in figures too.** On Insights, the second generation mix bar lists each fuel's
   percentage, as the first does.
 - **Where from says when a price is an average.** In Compare, a rate that changed in the months compared is now marked

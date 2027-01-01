@@ -3708,7 +3708,7 @@ function processCarbonData(d) {
       bar.style.height = h + 'px';
       bar.style.background = colour;
       bar.title = fromDt.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})
-                + ' — ' + (slot.intensity || '?') + ' gCO₂/kWh (' + (slot.index || '?') + ')';
+                + ' — ' + (slot.intensity != null ? slot.intensity : '?') + ' gCO₂/kWh (' + (slot.index || '?') + ')';
       forecastEl.appendChild(bar);
     });
   }

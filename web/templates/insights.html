@@ -1665,7 +1665,7 @@ function renderComparison(d, c) {
   if (_batCur && _batCmp && Math.abs((_batCur.carbon_g||0) - (_batCmp.carbon_g||0)) > 100) {
     var batKgDelta  = ((_batCur.carbon_g||0) - (_batCmp.carbon_g||0)) / 1000;
     var batKwhDelta = (_batCur.imp_kwh||0) - (_batCmp.imp_kwh||0);
-    var batIntDelta = (_batCur.avg_charge_intensity && _batCmp.avg_charge_intensity)
+    var batIntDelta = (_batCur.avg_charge_intensity != null && _batCmp.avg_charge_intensity != null)
                       ? _batCur.avg_charge_intensity - _batCmp.avg_charge_intensity : null;
     var batMsg = 'Battery charging: ' + (batKwhDelta > 0 ? '+' : '') + batKwhDelta.toFixed(0) + ' kWh';
     if (batIntDelta !== null && Math.abs(batIntDelta) > 5) {

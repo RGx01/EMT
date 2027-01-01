@@ -119,14 +119,14 @@ class ThePastIsFetched(_Store):
                              timedelta(days=13))
         self.tick()
         self.assertEqual(len(self.asked), 6)
-        self.assertEqual(self.st.get_meta("mix_backfill_state")["left"], 0)
+        self.assertEqual(self.st.get_meta("mix_backfill")["left"], 0)
 
     def test_what_the_source_lacks_is_left_and_not_asked_for_again(self):
         self.block("2026-12-20T10:00:00")
         self.block("2026-12-20T10:30:00")
         self.have = lambda key: None if key == "2026-12-20T10:00" else A
         self.assertEqual(self.tick(), 1)
-        self.assertEqual(self.st.get_meta("mix_backfill_state")["left"], 1)
+        self.assertEqual(self.st.get_meta("mix_backfill")["left"], 1)
         for h in (1, 30, 60):
             self.tick(NOW + timedelta(hours=h))
         self.assertEqual(len(self.asked), 1)
@@ -156,12 +156,18 @@ class ThePastIsFetched(_Store):
             return self.fetch(*a)
         with mock.patch.object(engine, "_fetch_generation_mix_range", swap):
             self.assertEqual(self.tick(), 0)
-        self.assertEqual(other.get_meta("mix_backfill_state", {}), {})
+        self.assertEqual(other.get_meta("mix_backfill", {}), {})
 
     def test_a_new_region_looks_again(self):
-        self.st.set_meta("mix_backfill_state", {"left": 5, "checked": NOW.isoformat()})
+        self.st.set_meta("mix_backfill", {"left": 5, "checked": NOW.isoformat()})
         self.st.rearm_carbon_backfill()
-        self.assertEqual(self.st.get_meta("mix_backfill_state"), {})
+        self.assertEqual(self.st.get_meta("mix_backfill"), {})
+
+    def test_what_a_beta_left_is_asked_for_again(self):
+        """2027.1.1-b5 to b7 took a new year's half-hours as missing at the source, and were done with them."""
+        self.block("2025-01-01T10:00:00")
+        self.st.set_meta("mix_backfill_state", {"left": 1, "checked": NOW.isoformat()})
+        self.assertEqual(self.tick(), 1)
 
 
 class TheAnswerRead(unittest.TestCase):
@@ -173,6 +179,50 @@ class TheAnswerRead(unittest.TestCase):
                {"from": "2023-06-10T01:00Z", "intensity": {"forecast": 80, "index": "low"}, "generationmix": []}]
         with mock.patch.object(engine, "_fetch_carbon_range_entries", return_value=raw):
             self.assertEqual(engine._fetch_generation_mix_range("SW1A", "a", "b"), {"2023-06-10T00:00": A})
+
+
+class OverANewYear(unittest.TestCase):
+    """The API answers a request that runs into the next year only up to 31 December 23:00, and begins an answer a
+    half-hour before its start: both seen on 1 Jan 2027, and stood in for here."""
+
+    def api(self, postcode, frm, to):
+        self.asked.append((frm, to))
+        a, b = (datetime.strptime(x, "%Y-%m-%dT%H:%MZ") for x in (frm, to))
+        if a == b:
+            raise OSError("HTTP 400")
+        b = min(b, datetime(a.year, 12, 31, 23, 29))
+        t, out = a - timedelta(minutes=30), []
+        while t <= b:
+            out.append({"from": t.strftime("%Y-%m-%dT%H:%MZ"), "intensity": {"forecast": 80, "actual": 80}, "generationmix": A})
+            t += timedelta(minutes=30)
+        return out
+
+    def ask(self, frm, to, fetch=None):
+        self.asked = []
+        import io
+        import json
+
+        def urlopen(req, timeout=0):
+            p = req.full_url.split("/regional/intensity/")[1].split("/")
+            return io.BytesIO(json.dumps({"data": {"data": self.api(p[3], p[0], p[1])}}).encode())
+        with mock.patch("urllib.request.urlopen", urlopen):
+            return (fetch or engine._fetch_generation_mix_range)("SW1A", frm, to)
+
+    def test_every_half_hour_either_side(self):
+        for fetch in (engine._fetch_generation_mix_range, engine._fetch_carbon_intensity_range):
+            got = self.ask("2024-12-20T00:00Z", "2025-01-02T00:00Z", fetch)
+            t = datetime(2024, 12, 20)
+            while t < datetime(2025, 1, 2):
+                self.assertIn(t.strftime("%Y-%m-%dT%H:%M"), got)
+                t += timedelta(minutes=30)
+
+    def test_the_last_half_hour_of_a_year(self):
+        self.assertIn("2025-12-31T23:30", self.ask("2025-12-19T00:00Z", "2026-01-01T00:00Z"))
+
+    def test_one_request_inside_a_year(self):
+        """GUARD: as before."""
+        self.ask("2024-06-01T00:00Z", "2024-06-14T00:00Z")
+        self.assertEqual(self.asked, [("2024-06-01T00:00Z", "2024-06-14T00:00Z")])
 
 
 class ThePage(unittest.TestCase):

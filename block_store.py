@@ -2143,7 +2143,7 @@ class BlockStore:
         region-unknown imported blocks eligible for carbon — and for the generation mix, which
         is looked for again too."""
         self.set_meta("carbon_backfill_state", {})
-        self.set_meta("mix_backfill_state", {})
+        self.set_meta("mix_backfill", {})
 
     def prune_carbon_intensity(self, days: int = 4) -> int:
         """Delete carbon_intensity rows older than `days` days. Returns rows deleted."""

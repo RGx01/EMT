@@ -127,7 +127,7 @@ def _slots(n=6, bad_at=None):
     for i in range(n):
         mix = [{"fuel": "gas", "perc": 40.0}, {"fuel": "wind", "perc": 60.0}]
         if i == bad_at:                       # BL-38: a regional-model glitch slot
-            mix = [{"fuel": "wind", "perc": 100.0}]
+            mix = [{"fuel": "solar", "perc": 100.0}]
         out.append({"captured_at": _at(i), "intensity_forecast":
                     0.0 if i == bad_at else 150.0 + i, "ci_index": "moderate",
                     "intensity_actual": None, "generationmix": mix})
