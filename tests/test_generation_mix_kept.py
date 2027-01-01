@@ -191,6 +191,10 @@ class ThePage(unittest.TestCase):
     def test_a_part_filled_period_is_not_compared_in_words(self):
         self.assertIn("Math.min(d.mix_coverage_pct || 0, c.mix_coverage_pct || 0) >= 90", self.page)
 
+    def test_the_period_compared_has_its_figures(self):
+        self.assertIn("_renderMixBar(cmpData.generation_mix, 'mix-bar-cmp', 'mix-bar-cmp-legend');", self.page)
+        self.assertIn('id="mix-bar-cmp-legend"', self.page)
+
 
 if __name__ == "__main__":
     unittest.main()
