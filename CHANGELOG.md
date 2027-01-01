@@ -15,9 +15,10 @@ internal name for everything before the first public release and never appears i
   the Usage tab does, for the percentages, the list and the second generation mix bar, and says which days they are.
 - **Import p/kWh in Compare.** What you paid for each kWh you imported, with no standing charge, export or credits in it:
   the same figure as **Avg import rate** in Insights. Net p/kWh is still there, for what each cost once those are counted.
-- **Compare and Tariffs give the same net cost as everywhere else.** They added up each day's cost before rounding it,
-  so a year could be some pence away from Billing, Insights and the other Usage Stats views, which round each day to the
-  penny as your bill does. They now do the same. **Where from** shows the pennies as a **Rounding** step.
+- **Net cost is rounded once, as your bill is.** Usage Stats, Insights, the Overview's **This Year** and Billing's period
+  list rounded each day to the penny before adding the days up, so a month could be up to 3p away from its bill, and a year some
+  pence out. They now add up the full figures and round the total once. **Compare** and **Tariffs** give the same
+  figure as the rest. Each day is still shown to the penny, so adding up the days you see can differ by a few pence.
 - **Insights says where a difference in cost came from.** On the Usage tab, comparing a month or year now shows the
   steps from the earlier net cost to this one, as Compare does in Usage Stats: using more or less from the grid, the
   cheap rate's share, the rates, the standing charge, your export and its price. They add up to the difference. Below

@@ -223,10 +223,10 @@ class TheCard(unittest.TestCase):
         {"kind": "unit", "band": "off_peak", "from": "2025-01-01", "to": None, "inc": 7.0},
         {"kind": "unit", "band": "peak", "from": "2025-01-01", "to": None, "inc": 27.0}]}]
 
-    def side(self, year, cheap, peak, exp, months, sc, credit, off=0.0):
+    def side(self, year, cheap, peak, exp, months, sc, credit):
         rows = [{"day": "%d-%02d-05" % (year, m), "b": {"meter": {"2": [cheap, cheap * .07], "10": [peak, peak * .27]},
                                                         "export": {"4": [exp, exp * .12]}}} for m in months]
-        net = sum(cheap * .07 + peak * .27 - exp * .12 for _ in months) + sc + off
+        net = sum(cheap * .07 + peak * .27 - exp * .12 for _ in months) + sc
         return {"d": {"net_cost": net, "standing_charge": sc}, "br": {"rows": rows, "width_p": 2.5}, "credit": credit,
                 "name": str(year), "tip": "t"}
 
@@ -296,10 +296,6 @@ class TheCard(unittest.TestCase):
         a, b = self.side(2026, 100, 10, 0, (11,), 0, 0), self.side(2026, 80, 10, 0, (12,), 0, 0)
         s = self.steps(a, b, by_month=False)
         self.assertAlmostEqual(sum(v for _, v in s[1:-1]), -1.4, delta=0.02)
-
-    def test_the_bills_pennies_are_a_step_of_their_own(self):
-        a, b = self.side(2025, 100, 10, 5, (1,), 0, 0), self.side(2026, 100, 10, 5, (1,), 0, 0, off=0.04)
-        self.assertEqual(dict(self.steps(a, b))["Rounding"], 0.04)
 
     def test_the_devices_and_the_house_make_the_import(self):
         then = {"imp_kwh": 100, "imp_cost": 10, "sub_meters": {"ev": {"imp_kwh": 60, "imp_cost": 4, "label": "Car", "meter_type": "ev"}}}

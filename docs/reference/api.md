@@ -139,10 +139,10 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   `line_block` `after-credits`); none where the period has neither. The change token
   (`_blocks_data_version`) carries the credits' (`credits_token`), so a credit fetched redraws the card.
 - `/api/periods` lists the periods to choose from (`kind` = billing, month, quarter, year, live).
-  With `include=net_cost`, each period's total is each local day's net to the penny, summed — except
+  With `include=net_cost`, each period's total is its local days' net, summed in full and rounded to the penny once — except
   `kind=live`'s *This Bill*, which is the Billing card's Total Bill (`bill_card.bill_total`): the
   statement's rounding, import and standing rounded once less the export credit. The two can differ by
-  pennies; the Overview card matches the Billing tab (22 Nov 2026). On Agile the Billing tab's cards take
+  a penny; the Overview card matches the Billing tab (22 Nov 2026). On Agile the Billing tab's cards take
   each half-hour at the statement's kWh (`statement_kwh`), so for every kind but `live` each day's net takes
   what that moves it by (`agile_bill.statement_day_adjustments`), and a label stays within pennies of its
   card; Today and This Year stay what was used. This Bill carries `statement_rounded` — its period has

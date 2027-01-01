@@ -3,14 +3,12 @@ C acceptance 7 — billing totals reconcile with v4 to the penny.
 
 `.build/reconcile_v4.py` runs the real check: v4.5.16's own `compute_period_net`
 (the Billing card), loaded from a v4 checkout, against v5's surfaces on a real
-database. First run, 30 Sep 2026, 80 periods over three years: the card and the
-local-day client path matched to the penny everywhere; /api/energy's period
-`net_cost` — `_aggregate_usage` rounding once over the period — was up to 3p out in
-49 of 80. It now comes from the same day rule, and all 80 match.
+database. v4 rounded each day to the penny; since 1 Jan 2027 v5 rounds a period once,
+so the tool takes v5's figures a day at a time, v4's way.
 
 The suite cannot hold a real database or a v4 checkout, so it pins the PROPERTY on
-synthetic data: the day rule over local-day rollups equals compute_period_net, in a
-BST month and across a clock change, where once-over-the-period rounding does not.
+synthetic data: the net over local-day rollups equals compute_period_net, in a
+BST month and across a clock change, and each is rounded once.
 """
 import ast
 import os
@@ -77,9 +75,9 @@ class TheDayRuleIsTheBill(unittest.TestCase):
             b = a + timedelta(days=rnd.randint(1, 19))
             self._check(st, a.isoformat(), b.isoformat())
 
-    def test_once_over_the_period_rounding_is_what_it_replaces(self):
-        """GUARD on the fixture: rounding once over the period really does differ
-        here, so the tests above discriminate between the two rules."""
+    def test_a_period_is_rounded_once(self):
+        """1 Jan 2027, the user: a supplier's bill is rounded once. Each day rounded to the penny first put a bill up
+        to 3p off; both totals did."""
         st = _store(60, seed=11)
         base = datetime(2026, 10, 10, 23, 0)
         rnd = random.Random(3)
@@ -89,16 +87,35 @@ class TheDayRuleIsTheBill(unittest.TestCase):
             b = (a + timedelta(days=rnd.randint(1, 19))).isoformat()
             a = a.isoformat()
             rows = [r for r in st.get_day_rollups(a, b, TZ) if r["meter_id"] == "electricity_main"]
-            once = round(sum(r["imp_cost"] + r["standing_charge"] - r["exp_cost"] for r in rows), 2)
-            differs += round(once * 100) != round(st.compute_period_net(a, b, TZ) * 100)
-        self.assertGreater(differs, 0)
+            nets = [r["imp_cost"] + r["standing_charge"] - r["exp_cost"] for r in rows]
+            self.assertAlmostEqual(st.compute_period_net(a, b, TZ), sum(nets), delta=0.00501)
+            self.assertAlmostEqual(billing.bill_net_from_day_rollups(rows), sum(nets), delta=0.00501)
+            differs += round(sum(nets) * 100) != round(sum(round(n, 2) for n in nets) * 100)
+        self.assertGreater(differs, 10)          # the fixture does tell the two rules apart
+
+    def test_a_standing_charge_is_not_rounded_by_the_day(self):
+        """£0.12345 a day is £0.1235 to four places: 1.5p over 300 days, always the same way."""
+        st = _store(300)
+        st._conn.execute("UPDATE blocks SET imp_cost = 0, exp_cost = 0, standing_charge = 0.12345 "
+                         "WHERE meter_id = 'electricity_main'")
+        st._conn.commit()
+        s, e = "2026-10-10T23:00:00", "2027-08-05T23:00:00"           # 299 local days
+        rows = st.get_day_rollups(s, e, TZ)
+        self.assertEqual(len([r for r in rows if r["meter_id"] == "electricity_main"]), 299)
+        self.assertEqual(st.compute_period_net(s, e, TZ), 36.91)      # 299 × 0.12345 = 36.9116; to 4 dp, 36.93
+        self.assertEqual(billing.bill_net_from_day_rollups(rows), 36.91)
+
+    def test_what_is_added_is_rounded_with_it(self):
+        """The Agile adjustment on a period's label: one rounding for both."""
+        rows = [{"meter_id": "electricity_main", "imp_cost": 1.004, "exp_cost": 0, "standing_charge": 0}]
+        self.assertEqual(billing.bill_net_from_day_rollups(rows), 1.0)
+        self.assertEqual(billing.bill_net_from_day_rollups(rows, 0.004), 1.01)
 
 
 class TheRouteUsesTheDayRule(unittest.TestCase):
 
     def test_period_net_cost_comes_from_the_day_rule(self):
-        """REGRESSION: /api/energy?resolution=period returned _aggregate_usage's
-        once-rounded net_cost (up to 3p from v4 in 49 of 80 real periods)."""
+        """One derivation for the period's net and for what a client makes of its days."""
         tree = ast.parse(open(os.path.join(_ROOT, "web", "server.py"), encoding="utf-8").read())
         fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_usage_facet")
         src = ast.unparse(fn)
@@ -107,15 +124,18 @@ class TheRouteUsesTheDayRule(unittest.TestCase):
 
 
 class TheTool(unittest.TestCase):
-    """GUARD: the reconciliation tool runs end to end. v5's own tree stands in for
-    the v4 checkout, so this proves the plumbing, not agreement with v4."""
+    """GUARD: the reconciliation tool runs end to end, against a stand-in with v4's rule, so this
+    proves the plumbing, not agreement with v4."""
 
     def test_it_runs_and_prints_no_money_by_default(self):
         import reconcile_v4
         st = _store(35)
         path = st._path
         st._conn.close()
-        report, ok = reconcile_v4.run(_ROOT, path)
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "block_store.py"), "w") as f:
+            f.write(_V4_STANDIN % 0.0)
+        report, ok = reconcile_v4.run(d, path)
         self.assertTrue(ok, report)
         self.assertIn("verdict: PASS", report)
         self.assertNotRegex(report, r"v4 \d+\.\d\d")

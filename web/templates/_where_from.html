@@ -76,9 +76,9 @@ function barCmpRatesOn(tariffs, day) {
   var lo = Math.min.apply(null, inc), hi = Math.max.apply(null, inc);
   return hi - lo > 0.5 ? {lo: lo, hi: hi} : null;
 }
-// A day's net as the bill has it: rounded to the penny, so that days add up to what Billing, Insights and the other views
-// say. Adding the unrounded £ put a year of Compare and Tariffs up to some pence off them (1 Jan 2027, the user). Pure.
-function barBillNet(r) { return r.net_cost != null ? r.net_cost : (r.imp_cost || 0) + (r.standing || 0) - (r.exp_cost || 0); }
+// A day's net, in full: the days are added and the sum is rounded to the penny once, as a bill is and as every other view
+// does (1 Jan 2027, the user). Pure.
+function barDayNet(r) { return r.net_cost != null ? r.net_cost : (r.imp_cost || 0) + (r.standing || 0) - (r.exp_cost || 0); }
 // One line's months, from its day rows and the day brackets: per month (0–11) its days, import kWh and £ at each rate
 // (C cheap, S standard, all S on a day with no cheap rate), the published rates' sums, the days with none, the standing
 // charge, the export and the credits, where they count (barCmpCredited). A bracket's price is its £ over its kWh.
@@ -87,10 +87,10 @@ function barCmpSplitSide(rows, br, tariffs, width, one) {
   var out = [];
   rows.forEach(function(r) {
     var d = barFlowYmd(r), i = one ? 0 : r.month - 1, o = out[i] || (out[i] = {n: 0, of: 0, q: {C: 0, S: 0}, c: {C: 0, S: 0}, lo: 0, hi: 0,
-                                                                      split: 0, one: 0, sc: 0, ek: 0, ec: 0, cr: 0, net: 0});
+                                                                      split: 0, one: 0, sc: 0, ek: 0, ec: 0, cr: 0});
     var rates = barCmpRatesOn(tariffs, d), b = ((br || {})[d] || {}).meter || {};
     o.n++; o.of += new Date(Date.UTC(r.year, r.month, 0)).getUTCDate();
-    o.sc += r.standing || 0; o.ek += r.exp_kwh || 0; o.ec += r.exp_cost || 0; o.cr += r.credit || 0; o.net += barBillNet(r);
+    o.sc += r.standing || 0; o.ek += r.exp_kwh || 0; o.ec += r.exp_cost || 0; o.cr += r.credit || 0;
     if (rates) { o.split++; o.lo += rates.lo; o.hi += rates.hi; } else o.one++;
     Object.keys(b).forEach(function(n) {
       var k = b[n][0] || 0, c = b[n][1] || 0, p = k > 1e-9 ? c / k * 100 : (+n + 0.5) * width;
@@ -101,12 +101,11 @@ function barCmpSplitSide(rows, br, tariffs, width, one) {
   return out;
 }
 // The parts, £ over the months (each at its length), from two lines' sides: {usage, when, price, paid, sc, exa, exr, cr,
-// net1, net2, months, mixed}. They add up to net2 − net1. bill1 and bill2 are
-// those two as the bill has them (barBillNet); Insights has the card's instead. `whole` (Insights): each side as it was,
-// not at its average day, and a month only one of them holds counts. Pure.
+// net1, net2, months, mixed}. They add up to net2 − net1. `whole` (Insights): each side as it was, not at its average
+// day, and a month only one of them holds counts. Pure.
 function barCmpSplit(A, B, months, whole) {
-  var none = {n: 0, of: 0, q: {C: 0, S: 0}, c: {C: 0, S: 0}, lo: 0, hi: 0, split: 1, one: 0, sc: 0, ek: 0, ec: 0, cr: 0, net: 0};
-  var T = {usage: 0, when: 0, price: 0, paid: 0, sc: 0, exa: 0, exr: 0, cr: 0, net1: 0, net2: 0, bill1: 0, bill2: 0, months: [], split: 0, one: 0, by: {C: [], S: [], P: [], E: []},
+  var none = {n: 0, of: 0, q: {C: 0, S: 0}, c: {C: 0, S: 0}, lo: 0, hi: 0, split: 1, one: 0, sc: 0, ek: 0, ec: 0, cr: 0};
+  var T = {usage: 0, when: 0, price: 0, paid: 0, sc: 0, exa: 0, exr: 0, cr: 0, net1: 0, net2: 0, months: [], split: 0, one: 0, by: {C: [], S: [], P: [], E: []},
            at: {C: [0, 0, 0, 0], S: [0, 0, 0, 0], P: [0, 0, 0, 0], E: [0, 0, 0, 0]}};   // kWh and £ each side, for the prices shown
   function add(k, q1, c1, q2, c2) { var a = T.at[k]; a[0] += q1; a[1] += c1; a[2] += q2; a[3] += c2; }
   months.forEach(function(i) {
@@ -143,7 +142,6 @@ function barCmpSplit(A, B, months, whole) {
     add('E', (E1 + E2) / 2, (E1 + E2) / 2 * e1, (E1 + E2) / 2, (E1 + E2) / 2 * e2);
     T.net1 += C1 + x.sc * k1 - x.ec * k1 - x.cr * k1;
     T.net2 += C2 + y.sc * k2 - y.ec * k2 - y.cr * k2;
-    T.bill1 += (x.net - x.cr) * k1; T.bill2 += (y.net - y.cr) * k2;
   });
   return T;
 }
@@ -199,9 +197,8 @@ function barCmpBridge(net1, vals) {
 }
 // The parts to draw, from barCmpSplit's `T`: {rows: [[what, £, its prices, what it means, the prices behind them]],
 // averaged}, a part that moved nothing left out. `used(side, months)`: a side's day rows in those months, `names` what
-// the two are called. `net`: the two nets shown, the bill's, each day rounded to the penny; what that comes to is the last
-// step, where it shows. Pure.
-function barCmpParts(T, tariffs, used, names, net) {
+// the two are called. Pure.
+function barCmpParts(T, tariffs, used, names) {
   var averaged = false;
   function prices(k, what, name) {                       // [the prices each side, the hover's lines: what was behind them]
     var runs = [0, 1].map(function(l) { return barCmpPricesBehind(tariffs, used(l, T.by[k]), k); });
@@ -222,7 +219,6 @@ function barCmpParts(T, tariffs, used, names, net) {
   rows.push(['Standing charge', T.sc, '', ''], ['Exported more or less', T.exa, '', 'the kWh exported, more or less, at the average export price of the two'],
             ['The export rate changed', T.exr, PE[0], 'the same export paid more, or less', PE[1]],
             ['Credits', T.cr, '', 'what your supplier credited to your account, more or less']);
-  rows.push(['Rounding', (net[1] - net[0]) - (T.net2 - T.net1), '', 'each day is rounded to the penny, as on your bill']);
   return {rows: rows.filter(function(r, i) { return !i || Math.abs(r[1]) >= 0.005; }), averaged: averaged};
 }
 // The bridge: from the earlier net to the later, a step a part. `o`: {names: [html, html], tips, net: [£, £], money(v),

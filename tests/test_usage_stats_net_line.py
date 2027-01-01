@@ -195,15 +195,13 @@ class TheHalfHourTable(unittest.TestCase):
 
 
 class TheBillsNet(unittest.TestCase):
-    """In cost, a day or longer's Net line and hover are the bill's net: each day rounded to the penny,
-    then summed (billing.bill_net_from_day_rollups), as the table, the Billing tab, Insights and the
-    spiral say it. Summing the unrounded pounds put the line a penny or so off them (staging, the
-    period from 3 Oct: £9.16 on the line, £9.15 everywhere else)."""
+    """In cost, a day or longer's Net line and hover are the day rows' net in full, rounded only to be shown, as
+    the table, the Billing tab, Insights and the spiral add it up (1 Jan 2027: until then each day to the penny)."""
 
     def test_the_line_is_the_bills_net(self):
         raw = _fn("barNetRaw")
         self.assertIn("if (barMetric === 'cost' && barPeriod !== 'hh' && agg.net_cost != null)", raw)
-        self.assertIn("return Math.round((agg.net_cost - (barIncStanding() ? 0 : (agg.standing || 0)) - barCreditVal(agg)) * 100) / 100;", raw)
+        self.assertIn("return agg.net_cost - (barIncStanding() ? 0 : (agg.standing || 0)) - barCreditVal(agg);", raw)
 
     def test_the_hover_says_the_lines_figure(self):
         self.assertIn("var net = barNetVal(agg);", _fn("barRender"))

@@ -12,21 +12,16 @@ from v4's tree, under its own name.
 
 WHAT IS CHECKED against it, per billing period and per calendar month:
 
-    v5 card     v5's compute_period_net — the same Billing card, after A's changes
-    v5 client   /api/energy?resolution=day as a client will use it: the local-day
-                rollups (`get_day_rollups`, exactly what the route serves) folded
-                with the bill's per-day rule, round(imp + standing - export, 2) on
-                the MAIN meter. This is the new derivation, and the one the new
-                Charts page will make.
-    v5 period   /api/energy?resolution=period&include=usage — its `net_cost`. Until
-                30 Sep 2026 that was `_aggregate_usage`'s once-rounded total, up to
-                3p from v4 in 49 of 80 real periods; it now comes from the day rule.
-                `--legacy-period` measures the old figure (the six legacy routes
-                still serve it).
+    days    v5's local-day rollups (`get_day_rollups`, exactly what /api/energy?resolution=day
+            serves), put together by v4's rule: each day's import + standing - export on the
+            MAIN meter to the penny, summed. v5 itself rounds a period once, as a supplier's
+            bill is (1 Jan 2027), so this proves the figures under its total, not the total.
+    once    the pence between v5's two totals: the card's `compute_period_net`, and
+            `bill_net_from_day_rollups`, which every other surface uses.
 
-A period PASSES when all three equal v4 to the penny.
+A period PASSES when `days` equals v4 to the penny and `once` is 0.
 
-A period that differs is EXPLAINED when all three equal v4's own code run on a copy
+A period that differs is EXPLAINED when `days` equals v4's own code run on a copy
 with the sub-meter rows removed. v4 bills a day's import as round(direct, 4) +
 Σ round(sub, 4), with direct clamped at zero; v5 bills round(main, 4), the main meter's
 cost (the clamp overstated a 4.5.14 bill by 90%, so v5 dropped it). With no sub-meters
@@ -79,18 +74,11 @@ def _load(path, name):
     return mod
 
 
-def client_net_from_days(rows):
-    """What a client makes of `resolution=day` — `billing.bill_net_from_day_rollups`,
-    the one rule the period payload now uses too."""
-    import billing
-    return billing.bill_net_from_day_rollups(rows)
-
-
-def _period_net(server, store, cfg, s, e, tz_name):
-    """What /api/energy?resolution=period&include=usage returns as `net_cost`:
-    `_aggregate_usage`, with the bill total from the day rule (see api_energy)."""
-    import billing
-    return billing.bill_net_from_day_rollups(store.get_day_rollups(s, e, tz_name))
+def _v4_way(rows):
+    """v4's rule on v5's day rollups: each part to 4 dp, each day to the penny, summed."""
+    return round(sum(round(round(r.get("imp_cost") or 0.0, 4) + round(r.get("standing_charge") or 0.0, 4)
+                           - round(r.get("exp_cost") or 0.0, 4), 2)
+                     for r in rows if r.get("meter_id") == "electricity_main"), 2)
 
 
 def periods(v5store, billing, tz):
@@ -123,7 +111,7 @@ def periods(v5store, billing, tz):
     return res
 
 
-def run(v4_root, db, show=False, limit=None, legacy=False):
+def run(v4_root, db, show=False, limit=None):
     sys.path.insert(0, ROOT)
     with tempfile.TemporaryDirectory() as d:
         v4db, v5db = _copy(db, d, "v4.db"), _copy(db, d, "v5.db")
@@ -131,7 +119,6 @@ def run(v4_root, db, show=False, limit=None, legacy=False):
         v4bs = _load(os.path.join(v4_root, "block_store.py"), "v4_block_store")
         import block_store as v5bs
         import billing
-        server = _load(os.path.join(ROOT, "web", "server.py"), "emt_server_reconcile")
         v4 = v4bs.BlockStore(v4db)
         v4m = v4bs.BlockStore(v4mdb)       # v4's code, v5's import rule
         v5 = v5bs.BlockStore(v5db)
@@ -145,23 +132,23 @@ def run(v4_root, db, show=False, limit=None, legacy=False):
         if limit:
             todo = todo[-limit:]
         lines, fails, explained = ["timezone %s; %d periods" % (tz_name, len(todo))], 0, 0
-        worst = {"card": 0, "client": 0, "period": 0}
+        worst = {"days": 0, "once": 0}
         for label, s, e in todo:
             ref = round(v4.compute_period_net(s, e, tz_name), 2)
+            rows = v5.get_day_rollups(s, e, tz_name)
             got = {
-                "card": round(v5.compute_period_net(s, e, tz_name), 2),
-                "client": client_net_from_days(v5.get_day_rollups(s, e, tz_name)),
-                "period": (round(server._aggregate_usage(v5, cfg, s, e, tz_name)["net_cost"], 2)
-                           if legacy else _period_net(server, v5, cfg, s, e, tz_name)),
+                "days": _v4_way(rows),
             }
             pence = {k: round((v - ref) * 100) for k, v in got.items()}
+            once = round((billing.bill_net_from_day_rollups(rows) - v5.compute_period_net(s, e, tz_name)) * 100)
+            pence["once"] = once
             for k, p in pence.items():
                 worst[k] = max(worst[k], abs(p))
             bad = {k: p for k, p in pence.items() if p}
             why = ""
             if bad:
                 ref_m = round(v4m.compute_period_net(s, e, tz_name), 2)
-                if all(round((v - ref_m) * 100) == 0 for v in got.values()):
+                if not once and all(round((v - ref_m) * 100) == 0 for v in got.values()):
                     explained += 1
                     why = "  (explained: v4 rebuilds the import from sub-meters)"
                 else:
@@ -189,10 +176,8 @@ def main(argv=None):
     ap.add_argument("--show-figures", action="store_true",
                     help="print the money (do not paste the output anywhere public)")
     ap.add_argument("--last", type=int, help="only the last N periods")
-    ap.add_argument("--legacy-period", action="store_true",
-                    help="measure _aggregate_usage's own net_cost (the six legacy routes)")
     a = ap.parse_args(argv)
-    report, ok = run(a.v4, a.db, a.show_figures, a.last, a.legacy_period)
+    report, ok = run(a.v4, a.db, a.show_figures, a.last)
     print(report)
     return 0 if ok else 1
 

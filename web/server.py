@@ -7842,10 +7842,8 @@ def _usage_facet(store, cfg, utc_start, utc_end, tz_name, first_day, last_day) -
     import usage_view
     from billing import bill_net_from_day_rollups
     out = _aggregate_usage(store, cfg, utc_start, utc_end, tz_name)
-    # The period's bill total is the SAME derivation a client makes from
-    # resolution=day — per local day, penny-rounded — not
-    # _aggregate_usage's once-over-the-period rounding, which was up to 3p
-    # from v4's Billing card in 49 of 80 real periods (C acceptance 7).
+    # The SAME derivation a client makes from resolution=day: the local days' net in
+    # full, the sum rounded once.
     out["net_cost"] = bill_net_from_day_rollups(store.get_day_rollups(utc_start, utc_end, tz_name))
     credits = usage_view.credits_between(store, tz_name, first_day, last_day)
     if credits is not None:
@@ -8208,8 +8206,7 @@ def api_periods():
         # `include=net_cost`: each period's bill total and whether it holds any data,
         # for a picker that labels every period with its total (the Billing tab's).
         # ONE rollup query over the whole span, folded per period by local day with
-        # the bill's own per-day rule — the rule the Billing card's Total Bill is
-        # reconciled against (80 of 80 periods to the penny, .build/reconcile_v4.py).
+        # billing.bill_net_from_day_rollups: summed in full, and rounded to the penny once.
         include = {x.strip() for x in (request.args.get("include") or "").split(",") if x.strip()}
         if include - {"net_cost", "carbon", "rows"}:
             return jsonify({"error": "include: unknown facet(s) %s"
@@ -8243,17 +8240,14 @@ def api_periods():
                 lo = _bisect.bisect_left(days, p["start"])
                 hi = _bisect.bisect_left(days, p["end"])
                 rs = [r for d in days[lo:hi] for r in by_day[d]]
-                p["net_cost"] = _billing.bill_net_from_day_rollups(rs)
-                if _adj:
-                    _a = sum(v for d, v in _adj.items() if p["start"] <= d < p["end"])
-                    if _a:
-                        p["net_cost"] = round(p["net_cost"] + _a, 2)
+                p["net_cost"] = _billing.bill_net_from_day_rollups(
+                    rs, sum(v for d, v in _adj.items() if p["start"] <= d < p["end"]))
                 p["net_cost_text"] = _money(p["net_cost"], currency)   # as the picker prints it
                 p["has_data"] = bool(rs)
             if kind == "live":
                 # This Bill shows the Billing card's Total Bill — the statement's rounding (import
-                # and standing rounded once, less the export credit), not the per-day rule, which
-                # can sit pennies away (22 Nov 2026, the user: 2p apart). One bill summary, the
+                # and standing rounded once, less the export credit), not the sum of its days, which
+                # can sit a penny away (22 Nov 2026, the user). One bill summary, the
                 # Billing tab's own (billing_view.period_summary_raw → bill_card.bill_total).
                 import billing_view as _bv
                 import bill_card as _bc_t
@@ -8280,8 +8274,8 @@ def api_periods():
         if "rows" in include and out:
             # Live Power's card rows per window, folded from ONE per-day pass
             # (get_day_live_rollups) — the rows /api/billing built with six queries per
-            # window. The window's total is `net_cost` (include it): the bill's per-day
-            # rule, which the rows, each rounded on its own, can miss by a penny.
+            # window. The window's total is `net_cost` (include it): the days
+            # summed, which the rows, each rounded on its own, can miss by a penny.
             import bill_card as _bc
             import usage_view as _uv
             _cfg = load_config()
