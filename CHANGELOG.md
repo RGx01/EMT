@@ -7,6 +7,9 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **Compare and Tariffs give the same net cost as everywhere else.** They added up each day's cost before rounding it,
+  so a year could be some pence away from Billing, Insights and the other Usage Stats views, which round each day to the
+  penny as your bill does. They now do the same. **Where from** shows the pennies as a **Rounding** step.
 - **Insights says where a difference in cost came from.** On the Usage tab, comparing a month or year now shows the
   steps from the earlier net cost to this one, as Compare does in Usage Stats: using more or less from the grid, the
   cheap rate's share, the rates, the standing charge, your export and its price. They add up to the difference. Below

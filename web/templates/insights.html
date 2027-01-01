@@ -2443,12 +2443,10 @@ function insDiffHtml(a, b, tariffs, byMonth, dark) {
   var rows = [a, b].map(function(s) { return insDiffRows(s.br, s.d, s.credit); });
   var sides = [a, b].map(function(s, i) { return barCmpSplitSide(rows[i], insDiffBrackets(s.br), tariffs, s.br.width_p || 2.5, !byMonth); });
   var T = barCmpSplit(sides[0], sides[1], months, true);
+  var net = [a, b].map(function(s) { return s.d.net_cost - s.credit; });             // the card's, which are the bill's
   var P = barCmpParts(T, tariffs, function(i, mo) {
     return rows[i].filter(function(r) { return !byMonth || mo.indexOf(r.month - 1) !== -1; });
-  }, [a.name, b.name]);
-  // the card's nets are the bill's, each day rounded to the penny; what that comes to, where it shows
-  var net = [a, b].map(function(s) { return s.d.net_cost - s.credit; }), off = (net[1] - net[0]) - (T.net2 - T.net1);
-  if (Math.abs(off) >= 0.005) P.rows.push(['Rounding', off, '', 'each day is rounded to the penny, as on your bill', '']);
+  }, [a.name, b.name], net);
   return barCmpBridgeHtml(P.rows, {names: [escHtml(a.name), escHtml(b.name)], tips: [a.tip, b.tip], net: net,
                                    money: _insMoney, esc: escHtml, dark: dark}) +
     '<div class="insight-footnote">' + barCmpBridgeNote(P.averaged, 'those days') + '</div>';

@@ -6369,23 +6369,22 @@ var _barTrfRow = null;                 // the row the table was last scrolled to
 var barTrfMetric = 'day';              // 'day': £ a day | 'kwh': pence a kWh imported
 function barTrf() { return barShow === 'tariffs'; }
 
-// The day rows as the view reads them, sorted by day: [{d, ik, ic, ek, ec, sc}]. The standing charge is the
+// The day rows as the view reads them, sorted by day: [{d, ik, ic, ek, ec, sc, net}]. The standing charge is the
 // row's own, as the bill counts it — not barStandingVal, which follows "Inc. standing charge" (design §7). Pure.
 function barTrfDays(rows) {
   return (rows || []).map(function(r) {
     return {d: barFlowYmd(r), ik: r.imp_kwh || 0, ic: r.imp_cost || 0, ek: r.exp_kwh || 0,
-            ec: r.exp_cost || 0, sc: r.standing || 0};
+            ec: r.exp_cost || 0, sc: r.standing || 0, net: barBillNet(r)};
   }).sort(function(a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
 }
 // The figures of the days in [from, to): their count, import kWh and £, standing, export kWh and £, and the
-// net (import + standing − export, the bill's) and net a day. Pure.
+// net (the bill's: import + standing − export, each day to the penny) and net a day. Pure.
 function barTrfSum(days, from, to) {
-  var o = {days: 0, ik: 0, ic: 0, ek: 0, ec: 0, sc: 0};
+  var o = {days: 0, ik: 0, ic: 0, ek: 0, ec: 0, sc: 0, net: 0};
   days.forEach(function(r) {
     if (r.d < from || r.d >= to) return;
-    o.days++; o.ik += r.ik; o.ic += r.ic; o.ek += r.ek; o.ec += r.ec; o.sc += r.sc;
+    o.days++; o.ik += r.ik; o.ic += r.ic; o.ek += r.ek; o.ec += r.ec; o.sc += r.sc; o.net += r.net;
   });
-  o.net = o.ic + o.sc - o.ec;
   o.perDay = o.days ? o.net / o.days : null;
   return o;
 }
@@ -6510,7 +6509,7 @@ function barTrfRowKeys(m, from, to, lane) {
   return keys;
 }
 // A bar's or a month's figures in the measure shown (design §3): £ a day, or pence a kWh imported — import,
-// standing and export each over the same kWh, so the three still add up to the net. None where under half a kWh
+// standing and export each over the same kWh, so the three still add up to the net, but for its days' rounding. None where under half a kWh
 // came in: a price a kWh of nothing says nothing. {imp, sc, exp, net} or null. Pure.
 var BAR_TRF_MIN_KWH = 0.5;
 function barTrfPer(o, metric) {
@@ -7002,7 +7001,7 @@ function barCmpInPlace(eras, tariffs, day) {
 // month's is its £ over its kWh and never an average of days' prices. Null where the day holds none: no carbon, no
 // yield, a device before its first use (`first`, {device: its first day}). Pure.
 function barCmpVal(r, id, first) {
-  var ic = r.imp_cost || 0, ec = r.exp_cost || 0, net = ic + (r.standing || 0) - ec - (r.credit || 0), M = r.meters || {};
+  var ic = r.imp_cost || 0, ec = r.exp_cost || 0, net = barBillNet(r) - (r.credit || 0), M = r.meters || {};
   if (id === 'net') return [net, 1];
   if (id === 'cr') return [r.credit || 0, 1];
   if (id === 'imp') return [ic, 1];
@@ -7653,14 +7652,14 @@ function barCmpSplitHtml(m, c) {
   var mo = c.vs.months, w = barBrWidth;
   var T = barCmpSplit(barCmpSplitSide(barCmpUsedRows(m.rows, prev, mo), barBrDays, barTariffs, w),
                       barCmpSplitSide(barCmpUsedRows(m.rows, c, mo), barBrDays, barTariffs, w), mo);
-  var P = barCmpParts(T, barTariffs, function(l, months) { return barCmpUsedRows(m.rows, [prev, c][l], months); }, [prev.name, c.name]);
+  var P = barCmpParts(T, barTariffs, function(l, months) { return barCmpUsedRows(m.rows, [prev, c][l], months); }, [prev.name, c.name], [T.bill1, T.bill2]);
   var wrap = document.getElementById('bar-table-wrap'), wide = wrap ? Math.max(280, wrap.clientWidth - 48) : 760;
   var a = barCmpMonthsOf(prev, T.months), b = barCmpMonthsOf(c, T.months);
   var came = ': what they came to, net of export' + (barCmpCreditMode(barCmpMeasureNow().id) ? ' and credits' : '');
   function who(l) { return yr ? l.name : l.n + '&nbsp; ' + _eraEsc(l.name); }
   return '<div class="bar-cmp-split" style="width:' + Math.min(wide, 1400) + 'px;"><div><b>Where the difference came from</b>, ' + b +
     ' against ' + a + (yr ? '' : ' (' + who(prev) + ')') + ', each month at its average day.</div>' +
-    barCmpBridgeHtml(P.rows, {names: [who(prev), who(c)], tips: [a + came, b + came], net: [T.net1, T.net2], money: barTrfMoney,
+    barCmpBridgeHtml(P.rows, {names: [who(prev), who(c)], tips: [a + came, b + came], net: [T.bill1, T.bill2], money: barTrfMoney,
                               esc: _eraEsc, dark: barIsDark()}) +
     '<div>' + barCmpBridgeNote(P.averaged, 'those months') + '</div></div>';
 }
