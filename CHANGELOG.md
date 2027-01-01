@@ -14,6 +14,8 @@ internal name for everything before the first public release and never appears i
   covers. **vs Last Year** and the month comparisons show the other period's mix below it.
 - **The period compared has its mix in figures too.** On Insights, the second generation mix bar lists each fuel's
   percentage, as the first does.
+- **Where from says when a price is an average.** In Compare, a rate that changed in the months compared is now marked
+  "on average", as it may be a price you never paid. Hover the line for each price and the dates it applied.
 - **Credits in Compare.** Usage Stats' **Compare** now has the **Inc. credits** box, for the net cost and the net p/kWh:
   what you paid a day, after what your supplier credited to you. Choose **Free electricity** or **All credits**, as on
   the other charts. The table gains a Credits column, **Where from** shows how much of a difference they made, and
