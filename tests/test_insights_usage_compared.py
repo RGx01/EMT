@@ -211,7 +211,7 @@ class TheCarbon(unittest.TestCase):
 class TheCard(unittest.TestCase):
 
     def js(self, expr, pre=""):
-        names = ["insCreditMode", "insCreditOf", "_insMoney", "insDiffSpan", "insDiffDays", "insDiffRows", "insDiffBrackets", "insDiffHtml",
+        names = ["insCreditMode", "insCreditOf", "insNetRate", "insPence", "_insMoney", "insDiffSpan", "insDiffDays", "insDiffRows", "insDiffBrackets", "insDiffHtml",
                  "insDiffUses", "insDiffUsesHtml", "uDeviceMeta", "escHtml", "insCreditChoice", "insCreditSave"]
         src = "\n".join([WF[WF.index("<script>") + len("<script>"):WF.index("</script>")]] + [_fn(INS, n) for n in names] +
                         [pre, "console.log(JSON.stringify(%s));" % expr])
@@ -239,6 +239,29 @@ class TheCard(unittest.TestCase):
             v = re.sub(r"<small>.*", "", amt).replace("−", "-").replace("£", "").replace("+", "")
             out.append((re.sub(r" <small>.*", "", what), float(v)))
         return out
+
+    def test_the_net_rate_is_compares_net_p_a_kwh(self):
+        """1 Jan 2027, the user: what a kWh cost all told, beside the average import rate. Compare's own sum, on the
+        same days, has to come to it."""
+        charts = _page("charts.html")
+        days = [{"imp_kwh": 10.0, "imp_cost": 1.004, "standing": 0.5, "exp_cost": 0.3, "net_cost": 1.2, "credit": c} for c in (0, 5.0)]
+        d = {"imp_kwh": 20.0, "net_cost": 2.4}
+        pre = ("var BAR_TRF_MIN_KWH = %s;" % re.search(r"var BAR_TRF_MIN_KWH = ([\d.]+);", charts).group(1) +
+               "\n".join(_fn(charts, n) for n in ("barCmpPkwh", "barCmpVal", "barCmpSum")))
+        for credit, rows in ((0, [dict(r, credit=0) for r in days]), (5.0, days)):
+            ours, compares = self.js("[insNetRate(%s, %s), barCmpSum(%s, 'pk', {}).v]" % (json.dumps(d), credit, json.dumps(rows)), pre)
+            self.assertAlmostEqual(ours, compares, places=9)
+            self.assertAlmostEqual(ours, (2.4 - credit) * 5, places=9)          # 12p, then -13p
+
+    def test_no_net_rate_on_next_to_nothing(self):
+        self.assertEqual(self.js("[insNetRate({imp_kwh: 0.1, net_cost: 1}, 0), insPence(null), insPence(-0.001), insPence(-0.226)]"),
+                         [None, "—", "0.00", "-0.23"])
+
+    def test_the_net_rate_is_on_the_card(self):
+        self.assertIn('id="u-net-rate"', INS)
+        r = _fn(INS, "renderUsage")
+        self.assertIn("var netRate = insNetRate(d, credit);", r)
+        self.assertIn("insNetRate(cmpData, insCreditOf(cmpData, creditMode))", r)
 
     def test_the_days_compared_are_said_unless_both_are_whole(self):
         m = {"now": {"start": "2027-01-01", "end": "2027-01-01", "until": "14:00"},
