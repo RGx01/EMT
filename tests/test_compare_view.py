@@ -22,6 +22,8 @@ from datetime import date, timedelta
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 with open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8") as _f:
     CHARTS = _f.read()
+with open(os.path.join(_ROOT, "web", "templates", "_where_from.html"), encoding="utf-8") as _f:      # Compare's working, shared with Insights
+    CHARTS += _f.read()
 
 
 def _js_fn(src, name):
@@ -629,11 +631,12 @@ console.log(JSON.stringify(barPdfRules(/bar-cmp-(split|bridge)/)));
         f = _js_fn(CHARTS, "barCmpSplitHtml")
         self.assertIn("a = barCmpMonthsOf(prev, T.months), b = barCmpMonthsOf(c, T.months)", f)
         self.assertIn("came from</b>, ' + b +\n    ' against ' + a +", f)
-        self.assertIn("['The export rate changed', T.exr, PE[0]", f)
+        self.assertIn("['The export rate changed', T.exr, PE[0]", _js_fn(CHARTS, "barCmpParts"))
 
     def test_where_from_is_a_bridge_as_wide_as_the_table_shows(self):
         f = _js_fn(CHARTS, "barCmpSplitHtml")
-        self.assertIn("barCmpBridge(T.net1, rows.map(", f)
+        self.assertIn("barCmpBridgeHtml(P.rows, {", f)
+        self.assertIn("barCmpBridge(o.net[0], rows.map(", _js_fn(CHARTS, "barCmpBridgeHtml"))
         self.assertIn("wrap.clientWidth - 48", f)
         self.assertNotIn("<table>", f)                             # the rows were a table 760 px wide
 

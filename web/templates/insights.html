@@ -591,11 +591,16 @@
 <!-- ── Usage tab ──────────────────────────────────────────────────────────── -->
 <div id="tab-usage" style="display:none;">
 
-  <!-- Narrative comparison card — only shown when a comparison period is active -->
+  <!-- Compared with an earlier period, over the days both have — only shown when one is chosen -->
   <div class="insight-card" id="ucard-narrative" style="display:none;">
     <div class="insight-card-title" id="u-narrative-title">Compared to…</div>
-    <div id="u-narrative-headline" class="insight-headline" style="font-size:1.1rem;margin-bottom:8px;"></div>
-    <div id="u-narrative-bullets" style="margin-top:4px;"></div>
+    <div id="u-narrative-headline" class="insight-headline" style="font-size:1.1rem;margin-bottom:4px;"></div>
+    <div id="u-diff-span" class="insight-sub"></div>
+    <div class="u-diff-head">Where the difference came from</div>
+    <div id="u-diff-bridge"></div>
+    <div class="u-diff-head">What used more or less from the grid</div>
+    <div id="u-diff-uses"></div>
+    <div class="insight-footnote no-print"><a id="u-diff-link" href="#">Set your tariffs and home changes side by side in Compare →</a></div>
   </div>
 
   <!-- Cost & Earnings card -->
@@ -619,6 +624,11 @@
         <span class="insight-metric-value" id="u-standing">—</span>
         <span class="insight-metric-unit" id="u-currency-sc"></span>
       </div>
+      <div class="insight-metric" id="u-credits-box" style="display:none;">
+        <div class="insight-metric-label" id="u-credits-label">Credits</div>
+        <span class="insight-metric-value" id="u-credits">—</span>
+        <span class="insight-metric-unit" id="u-currency-cr"></span>
+      </div>
       <div class="insight-metric">
         <div class="insight-metric-label">Avg Import Rate</div>
         <span class="insight-metric-value" id="u-avg-rate">—</span>
@@ -626,14 +636,27 @@
       </div>
     </div>
     <div id="u-sc-note" class="insight-footnote" style="display:none;"></div>
+    <!-- only where the account holds credits; the same choice as Usage Stats' (insCreditSave) -->
+    <div id="u-credits-wrap" class="insight-footnote no-print" style="display:none;align-items:center;gap:8px;flex-wrap:wrap;"
+         title="What your supplier credited to your account. Each counts on the day it was credited, not the day it was earned">
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0;text-transform:none;letter-spacing:normal;font-size:12px;">
+        <input type="checkbox" id="u-credits-cb" onchange="insCreditSave()" style="width:14px;height:14px;accent-color:var(--accent);cursor:pointer;">
+        Inc. credits</label>
+      <select id="u-credits-kind" onchange="insCreditSave()" aria-label="Which credits" style="width:auto;padding:2px 6px;font-size:12px;">
+        <option value="free">Free electricity</option><option value="all">All credits</option></select>
+    </div>
   </div>
 
-  <!-- Rate brackets card (BL-98) — only shown when the import fell in more than one bracket -->
+  <!-- Rate brackets card (BL-98) — shown when the import fell in more than one bracket, or there was export -->
   <div class="insight-card" id="ucard-rates" style="display:none;">
     <div class="insight-card-title">📊 Rate Brackets</div>
     <div class="insight-sub" id="u-rates-sub">Your grid import by the price it was charged, in 2.5p brackets (inc VAT).</div>
     <div id="u-rate-bars"></div>
-    <div class="insight-footnote">Each half-hour's import at the rate it was charged: a half-hour billed at two rates counts in both brackets. Percentages are shares of grid import kWh.
+    <div id="u-exp-rates" style="display:none;">
+      <div class="insight-sub" style="margin-top:18px;">Your export by the price you were paid for it.</div>
+      <div id="u-exp-rate-bars"></div>
+    </div>
+    <div class="insight-footnote">Each half-hour's import at the rate it was charged: a half-hour billed at two rates counts in both brackets. Percentages are shares of the kWh imported<span id="u-exp-rates-note"></span>.
       <a id="u-rates-link" href="#">See it month by month in Usage Stats →</a></div>
   </div>
 
@@ -684,6 +707,22 @@
 
 
 {% include '_period_spinner.html' %}
+{% include '_where_from.html' %}
+<style id="u-diff-style">
+  .u-diff-head { font-size:12px; font-weight:600; color:var(--text); margin:16px 0 6px; }
+  #u-diff-bridge { font-size:12px; color:var(--text); }
+  #u-diff-bridge small { color:var(--muted); font-size:11px; }
+  .u-uses { font-size:12px; color:var(--text); }
+  .u-uses-row { display:grid; grid-template-columns:minmax(120px, 1.4fr) 1.5fr 1fr 1.5fr 0.8fr; gap:12px; align-items:baseline; padding:4px 0;
+                font-variant-numeric:tabular-nums; }
+  .u-uses-row > span:nth-child(n+2) { text-align:right; white-space:nowrap; }
+  .u-uses-was { color:var(--muted); }
+  .u-uses-all { border-top:1px solid var(--border); font-weight:600; margin-top:2px; }
+  @media (max-width: 720px) {                                    /* the changes alone: the two figures are on the cards */
+    .u-uses-row { grid-template-columns:minmax(0, 1fr) auto 70px; }
+    .u-uses-was { display:none; }
+  }
+</style>
 <script>
 var _periods    = [];
 var _insMode    = 'month';   // 'month' | 'year'
@@ -707,7 +746,9 @@ function _insSaveState() {
       mode:    _insMode,
       year:    _calYear,
       month:   _calMonth,
-      compare: _insCompare
+      compare: _insCompare,
+      credits: !!(_insCredit || insCreditChoice()).on,
+      creditKind: (_insCredit || insCreditChoice()).kind
     }));
   } catch(e) {}
 }
@@ -1953,7 +1994,7 @@ async function _insFetchPeriod(url, facet) {
   var j = await r.json();
   if (j.error) throw new Error(j.error);
   var p = j.period || {};
-  return Object.assign({}, j[facet] || {}, {period_start: p.period_start,
+  return Object.assign({}, j[facet] || {}, {period_start: p.period_start, against: j.against,
                        period_end: p.period_end, period_label: p.period_label});
 }
 // A newer navigation supersedes an older one: only the latest load may render. Without it a
@@ -1993,6 +2034,9 @@ async function loadPeriod() {
       }
     }
 
+    // Usage's comparison comes in the one answer, over the days both periods have (match_periods)
+    if (isUsage && cmpUrl) { url += '&against=' + (compareMode === 'prev' ? 'prev' : 'year'); cmpUrl = null; }
+
     // The period and its comparison together — they were fetched one after the other.
     // A comparison that fails is just not shown, as before.
     var both = await Promise.all([
@@ -2001,10 +2045,11 @@ async function loadPeriod() {
     ]);
     if (seq !== _insLoadSeq) return;            // superseded by a newer navigation
     var d = both[0], cmpData = both[1];
+    _insBrAsked = {};
 
     document.getElementById('insights-loading').style.display = 'none';
     if (isUsage) {
-      renderUsage(d, cmpData);
+      renderUsage(d);
     } else {
       renderInsights(d, cmpData);
     }
@@ -2162,43 +2207,65 @@ function _insBrPence(v) { var s = (Math.abs(v)).toFixed(1).replace(/\.0$/, ''); 
 function _insBrLabel(n, w) { return _insBrPence(n * w) + (n < 0 ? ' to ' : '\u2013') + _insBrPence((n + 1) * w) + 'p'; }
 // Usage Stats' colours (charts.html barBrColor): green to red by price across the brackets shown,
 // neighbours alternately lighter; a negative price blue
-function _insBrColor(n, ns) {
+// Export's blue to purple, a price below nothing red: it costs you
+function _insBrColor(n, ns, exp) {
   var dark = document.documentElement.getAttribute('data-theme') !== 'light';
   var i = ns.indexOf(n), alt = i % 2 ? (dark ? 14 : 13) : 0;
+  if (n < 0 && exp) return 'hsl(0, ' + (dark ? 62 : 68) + '%, ' + ((dark ? 48 : 40) + alt) + '%)';
   if (n < 0) return 'hsl(215, 70%, ' + ((dark ? 50 : 40) + alt) + '%)';
   var pos = ns.filter(function(x) { return x >= 0; });
   var lo = pos[0], hi = pos[pos.length - 1], t = hi > lo ? (n - lo) / (hi - lo) : 0;
+  if (exp) return 'hsl(' + Math.round(205 + 70 * t) + ', 62%, ' + ((dark ? 54 : 46) + alt - 8 * t) + '%)';
   return 'hsl(' + Math.round(130 * (1 - t)) + ', ' + (dark ? 62 : 68) + '%, ' + ((dark ? 48 : 40) + alt) + '%)';
+}
+// The brackets of `q`'s days, asked for once a load of the page's period: the card and the comparison read the same
+var _insBrAsked = {};
+function _insBrackets(q) {
+  return _insBrAsked[q] || (_insBrAsked[q] = fetch(apiUrl('/api/energy?resolution=day&fields=brackets&' + q))
+    .then(function(r) { return r.json(); })
+    .then(function(j) { if (j.error) throw new Error(j.error); return j.brackets || {}; }));
+}
+function _insPeriodQuery() {
+  return 'kind=' + _insMode + '&year=' + _calYear + (_insMode === 'month' ? '&month=' + _calMonth : '');
+}
+// {n: [kWh, £]} of one series over the days
+function _insBrSum(br, series) {
+  var sum = {};
+  (br.rows || []).forEach(function(r) {
+    var b = (r.b || {})[series] || {};
+    Object.keys(b).forEach(function(n) {
+      var a = sum[n] || (sum[n] = [0, 0]);
+      a[0] += b[n][0]; a[1] += b[n][1];
+    });
+  });
+  return sum;
+}
+function _insBrHeld(sum) {
+  return Object.keys(sum).map(Number).filter(function(n) { return sum[n][0] > 1e-6; }).sort(function(a, b) { return a - b; });
 }
 async function loadUsageBrackets(currency) {
   var card = document.getElementById('ucard-rates');
   var seq = ++_insBrSeq;
-  var url = apiUrl('/api/energy?resolution=day&fields=brackets&kind=' + _insMode + '&year=' + _calYear +
-                   (_insMode === 'month' ? '&month=' + _calMonth : ''));
   var link = document.getElementById('u-rates-link');
   if (link) link.href = BASE_PATH + '/charts?tab=bar&show=brackets';
   try {
-    var j = await fetch(url).then(function(r) { return r.json(); });
+    var br = await _insBrackets(_insPeriodQuery());
     if (seq !== _insBrSeq) return;             // a newer period asked meanwhile
-    var br = j.brackets || {}, sr = br.meter_series || 'meter', sum = {};
-    (br.rows || []).forEach(function(r) {
-      var b = (r.b || {})[sr] || {};
-      Object.keys(b).forEach(function(n) {
-        var a = sum[n] || (sum[n] = [0, 0]);
-        a[0] += b[n][0]; a[1] += b[n][1];
-      });
-    });
-    var ns = Object.keys(sum).map(Number).filter(function(n) { return sum[n][0] > 1e-6; })
-                 .sort(function(a, b) { return a - b; });
-    if (ns.length < 2) { card.style.display = 'none'; return; }   // one bracket says nothing
-    renderUsageBrackets(ns, sum, br.width_p || 2.5, currency);
+    var sum = _insBrSum(br, br.meter_series || 'meter'), exp = _insBrSum(br, br.export_series || 'export');
+    var ns = _insBrHeld(sum), ne = _insBrHeld(exp), w = br.width_p || 2.5;
+    // one bracket of import says nothing; export's price is said nowhere else on the page, so one of it does
+    if (ns.length < 2 && !ne.length) { card.style.display = 'none'; return; }
+    renderUsageBrackets(ns, sum, w, currency);
+    document.getElementById('u-exp-rates').style.display = ne.length ? '' : 'none';
+    document.getElementById('u-exp-rates-note').textContent = ne.length ? ', and of those exported' : '';
+    if (ne.length) renderUsageBrackets(ne, exp, w, currency, true);
     card.style.display = 'block';
   } catch (e) {
     if (seq === _insBrSeq) card.style.display = 'none';
   }
 }
-function renderUsageBrackets(ns, sum, w, currency) {
-  var el = document.getElementById('u-rate-bars');
+function renderUsageBrackets(ns, sum, w, currency, exp) {
+  var el = document.getElementById(exp ? 'u-exp-rate-bars' : 'u-rate-bars');
   if (!el) return;
   var total = ns.reduce(function(s, n) { return s + sum[n][0]; }, 0), cur = currency || '£';
   el.innerHTML = ns.map(function(n) {
@@ -2216,7 +2283,7 @@ function renderUsageBrackets(ns, sum, w, currency) {
           '</span>' +
         '</div>' +
         '<div style="height:5px;background:var(--bg);border-radius:3px;overflow:visible;">' +
-          '<div style="height:100%;width:' + Math.max(pct, 0.3) + '%;min-width:3px;background:' + _insBrColor(n, ns) +
+          '<div style="height:100%;width:' + Math.max(pct, 0.3) + '%;min-width:3px;background:' + _insBrColor(n, ns, exp) +
             ';border-radius:3px;transition:width 0.4s;"></div>' +
         '</div>' +
       '</div>';
@@ -2320,183 +2387,129 @@ function renderSubDeviceRates(tiers, totalKwh, containerId, currency) {
   el.style.display = '';
 }
 
-function generateUsageNarrative(cur, prev, cmpLabel) {
-  // Returns {headline, bullets[]} explaining what drove the cost difference
-  var deltas = [];
-  var currency = '£';
+// ── Credits ─────────────────────────────────────────────────────────────────
+// Whether the net cost is after the supplier's credits, and which: Usage Stats' own "Inc. credits" and its list, so the
+// two pages say the same. Kept in Usage Stats' state where this browser has one, and in this page's own as well.
+function insCreditChoice() {
+  var own = {}, bar = null;
+  try { own = JSON.parse(localStorage.getItem('emt_insights_state') || '{}') || {}; } catch (e) {}
+  try { bar = JSON.parse(localStorage.getItem(EMT.lsKey('emt_bar_state')) || 'null'); } catch (e) {}
+  var st = bar || own;
+  return {on: st.credits === true, kind: st.creditKind === 'all' ? 'all' : 'free'};
+}
+function insCreditSave() {
+  _insCredit = {on: document.getElementById('u-credits-cb').checked, kind: document.getElementById('u-credits-kind').value};
+  try {
+    var k = EMT.lsKey('emt_bar_state'), bar = JSON.parse(localStorage.getItem(k) || 'null');
+    if (bar) { bar.credits = _insCredit.on; bar.creditKind = _insCredit.kind; localStorage.setItem(k, JSON.stringify(bar)); }
+  } catch (e) {}
+  _insSaveState();
+  if (_insUsage) renderUsage(_insUsage);
+}
+var _insCredit = null, _insUsage = null;
+// 'all' | 'free' | '' as Usage Stats' barCreditMode; `c`: the period's credits from the server, absent where none are held
+function insCreditMode(c) { return !c || !_insCredit || !_insCredit.on ? '' : c.kinds && _insCredit.kind !== 'all' ? 'free' : 'all'; }
+function insCreditOf(d, mode) { return mode && d && d.credits ? d.credits[mode] || 0 : 0; }
 
-  var costDelta = cur.net_cost - prev.net_cost;  // positive = worse
-
-  function fmtCostAbs(v) { return currency + Math.abs(v).toFixed(2); }
-
-  // ── Import cost ───────────────────────────────────────────────────────────
-  var impDelta = cur.imp_cost - prev.imp_cost;
-  if (Math.abs(impDelta) > 0.50) {
-    var kwhDelta   = cur.imp_kwh - prev.imp_kwh;
-    var rateChanged = cur.weighted_rate && prev.weighted_rate &&
-                      Math.abs(cur.weighted_rate - prev.weighted_rate) > 0.002;
-    var kwhMoved    = Math.abs(kwhDelta) >= 10;
-    var kwhSign     = kwhDelta > 0 ? '+' : '';
-    var msg;
-
-    if (rateChanged && !kwhMoved) {
-      // Rate changed, volume similar
-      var rateDir = cur.weighted_rate < prev.weighted_rate ? 'cheaper' : 'more expensive';
-      msg = 'Your average import rate was approximately ' +
-            Math.abs(fmtRate(cur.weighted_rate) - fmtRate(prev.weighted_rate)).toFixed(0) +
-            'p/kWh ' + rateDir + ' on average' +
-            (impDelta > 0 ? ', increasing' : ', reducing') + ' import cost by ' +
-            fmtCostAbs(impDelta) + '.';
-    } else if (rateChanged && kwhMoved && Math.sign(kwhDelta) !== Math.sign(impDelta)) {
-      // Volume up but cost down (or vice versa) — rate change dominant
-      var rateDir2 = cur.weighted_rate < prev.weighted_rate ? 'cheaper' : 'more expensive';
-      msg = 'Grid import ' + (kwhDelta > 0 ? 'increased' : 'decreased') + ' by ' +
-            Math.abs(kwhDelta).toFixed(0) + ' kWh' +
-            ' but rates were approximately ' +
-            Math.abs(fmtRate(cur.weighted_rate) - fmtRate(prev.weighted_rate)).toFixed(0) +
-            'p/kWh ' + rateDir2 + ' on average' +
-            ', so import cost ' + (impDelta < 0 ? 'fell' : 'rose') +
-            ' by ' + fmtCostAbs(impDelta) + '.';
-    } else if (rateChanged && kwhMoved) {
-      // Both moved in same direction
-      var rateDir3 = cur.weighted_rate < prev.weighted_rate ? 'cheaper' : 'more expensive';
-      msg = 'Grid import ' + (kwhDelta > 0 ? 'increased' : 'decreased') + ' by ' +
-            Math.abs(kwhDelta).toFixed(0) + ' kWh, with rates approximately ' +
-            Math.abs(fmtRate(cur.weighted_rate) - fmtRate(prev.weighted_rate)).toFixed(0) +
-            'p/kWh ' + rateDir3 + ' on average, ' +
-            (impDelta > 0 ? 'adding ' : 'saving ') + fmtCostAbs(impDelta) + '.';
-    } else {
-      // Volume drove cost, rate stable
-      msg = 'Grid import ' + (kwhDelta > 0 ? 'increased' : 'decreased') + ' by ' +
-            Math.abs(kwhDelta).toFixed(0) + ' kWh, ' +
-            (impDelta > 0 ? 'adding ' : 'saving ') + fmtCostAbs(impDelta) + ' in import cost.';
-    }
-    deltas.push({ magnitude: Math.abs(impDelta), text: msg });
-  }
-
-  // ── Export earnings ───────────────────────────────────────────────────────
-  var expDelta    = cur.exp_cost - prev.exp_cost;  // positive = earned more
-  var expKwhDelta = cur.exp_kwh  - prev.exp_kwh;
-  if (Math.abs(expDelta) > 0.50) {
-    deltas.push({
-      magnitude: Math.abs(expDelta),
-      text: 'Export earnings ' + (expDelta > 0 ? 'increased' : 'decreased') + ' by ' +
-            fmtCostAbs(expDelta) +
-            ' (' + (expKwhDelta > 0 ? '+' : '') + expKwhDelta.toFixed(0) + ' kWh exported)' +
-            (expDelta < 0 && expKwhDelta < 0 ? ' — likely less solar generation.' : '.')
-    });
-  }
-
-  // ── Standing charge ───────────────────────────────────────────────────────
-  var scDelta = cur.standing_charge - prev.standing_charge;
-  if (Math.abs(scDelta) > 0.20) {
-    var daysDiff = Math.abs((cur.total_days || 0) - (prev.total_days || 0));
-    deltas.push({
-      magnitude: Math.abs(scDelta),
-      text: 'Standing charge ' + (scDelta > 0 ? 'increased' : 'decreased') + ' by ' +
-            fmtCostAbs(scDelta) +
-            (daysDiff > 1
-              ? ' (' + (cur.total_days || '?') + ' days vs ' + (prev.total_days || '?') + ' days).'
-              : '.')
-    });
-  }
-
-  // ── Sub-meter devices ────────────────────────────────────────────────────
-  var curSubs  = cur.sub_meters  || {};
-  var prevSubs = prev.sub_meters || {};
-  var allMids  = Object.keys(curSubs).concat(
-    Object.keys(prevSubs).filter(function(m){ return !curSubs[m]; })
-  );
-  allMids.forEach(function(mid) {
-    var cs = curSubs[mid]  || { imp_kwh: 0, imp_cost: 0, label: mid, meter_type: '', rate_tiers: [] };
-    var ps = prevSubs[mid] || { imp_kwh: 0, imp_cost: 0, label: mid, meter_type: '', rate_tiers: [] };
-    var subCostDelta = (cs.imp_cost || 0) - (ps.imp_cost || 0);
-    var subKwhDelta  = (cs.imp_kwh  || 0) - (ps.imp_kwh  || 0);
-    if (Math.abs(subCostDelta) < 0.50 && Math.abs(subKwhDelta) < 10) return;
-    var label    = cs.label || ps.label || mid;
-    var type     = (cs.meter_type || ps.meter_type || '').toLowerCase();
-    var typeHint = type === 'ev' || type === 'ev_charger' ? ' — EV charging' :
-                   type === 'battery' || type === 'inverter' ? ' — battery charging' :
-                   type === 'heat_pump' ? ' — heat pump' :
-                   type === 'water_heater' ? ' — water heater' : '';
-    var kwhSign  = subKwhDelta > 0 ? '+' : '';
-
-    // Detect rate change by comparing effective avg rate (cost/kwh) — this is a weighted
-    // average across tiers, so we express it as "approx Xp/kWh cheaper/more expensive"
-    // rather than implying a specific rate changed.
-    var curRate  = cs.imp_kwh  > 0.1 ? cs.imp_cost  / cs.imp_kwh  : null;
-    var prevRate = ps.imp_kwh  > 0.1 ? ps.imp_cost  / ps.imp_kwh  : null;
-    var devRateDiff = (curRate && prevRate) ? curRate - prevRate : null;  // negative = cheaper
-    var devRateChanged = devRateDiff !== null && Math.abs(devRateDiff) > 0.002;
-    var kwhMoved = Math.abs(subKwhDelta) >= 5;
-    var subMsg;
-
-    // Rate description: "approximately Xp/kWh cheaper/more expensive on average"
-    function fmtRateDiff(diff) {
-      var dir = diff < 0 ? 'cheaper' : 'more expensive';
-      return 'approximately ' + Math.abs(diff * 100).toFixed(0) + 'p/kWh ' + dir + ' on average';
-    }
-
-    var costDiverged = kwhMoved && Math.sign(subKwhDelta) !== Math.sign(subCostDelta);
-    if (!kwhMoved && Math.abs(subCostDelta) >= 0.50) {
-      // Cost changed without significant volume change — rate driven
-      subMsg = label + typeHint + ' cost ' + (subCostDelta > 0 ? 'increased' : 'decreased') +
-               ' by ' + fmtCostAbs(subCostDelta) + ' despite similar usage' +
-               (devRateChanged ? ' (' + fmtRateDiff(devRateDiff) + ').' : '.');
-    } else if (costDiverged || (devRateChanged && kwhMoved)) {
-      // Volume moved with a rate change — always state cost outcome regardless of size
-      var ratePart = devRateChanged
-                     ? ' (' + fmtRateDiff(devRateDiff) + ')'
-                     : ' (rate changed between periods)';
-      subMsg = label + typeHint + ' used ' + kwhSign + subKwhDelta.toFixed(0) + ' kWh' +
-               ' but cost ' + (subCostDelta > 0 ? fmtCostAbs(subCostDelta) + ' more' :
-                                                   fmtCostAbs(subCostDelta) + ' less') +
-               ratePart + '.';
-    } else {
-      subMsg = label + typeHint + ' used ' + kwhSign + subKwhDelta.toFixed(0) + ' kWh, ' +
-               (subCostDelta > 0 ? 'adding ' : 'saving ') + fmtCostAbs(subCostDelta) + '.';
-    }
-    deltas.push({ magnitude: Math.abs(subCostDelta) || Math.abs(subKwhDelta * 0.1), text: subMsg });
+// ── Compared with an earlier period (1 Jan 2027, the user) ──────────────────
+// Over the days both have (the server's `against`). The steps are Compare's own (_where_from.html) and add up to the
+// difference in net cost; what used more or less is a list apart, adding up to the import. The bullets these replaced
+// gave the import's difference and each device's beside it, so the same pounds twice.
+function _insMoney(v) { var a = Math.abs(v || 0).toFixed(2); return (v < 0 && +a ? '-' : '') + '£' + a; }
+function insDiffSpan(s) {
+  return (s.start === s.end ? barFmtDate(s.start) : barFmtDate(s.start) + ' – ' + barFmtDate(s.end)) +
+    (s.until ? ' up to ' + s.until : '');
+}
+// The brackets' days as Compare's day rows: the export from its own series; the standing charge and the credits, which
+// are only wanted whole, on the first. Pure.
+function insDiffRows(br, d, credit) {
+  var rows = (br.rows || []).map(function(r) {
+    var e = (r.b || {})[br.export_series || 'export'] || {}, p = r.day.split('-');
+    return Object.keys(e).reduce(function(o, n) { o.exp_kwh += e[n][0]; o.exp_cost += e[n][1]; return o; },
+      {year: +p[0], month: +p[1], day: +p[2], exp_kwh: 0, exp_cost: 0, standing: 0, credit: 0});
   });
-
-  // ── House direct import ──────────────────────────────────────────────────
-  // Must be after curSubs/prevSubs are defined above
-  var houseKwhDelta = (cur.house_imp_kwh || 0) - (prev.house_imp_kwh || 0);
-  if (Math.abs(houseKwhDelta) >= 10) {
-    // Estimate house cost delta: total imp_cost minus sub-meter costs
-    var curHouseCost  = (cur.imp_cost  || 0) - Object.values(curSubs).reduce(function(s,m){ return s+(m.imp_cost||0); }, 0);
-    var prevHouseCost = (prev.imp_cost || 0) - Object.values(prevSubs).reduce(function(s,m){ return s+(m.imp_cost||0); }, 0);
-    var houseCostDelta = curHouseCost - prevHouseCost;
-    var houseText = 'Direct house import ' + (houseKwhDelta > 0 ? 'increased' : 'decreased') +
-                    ' by ' + Math.abs(houseKwhDelta).toFixed(0) + ' kWh';
-    if (Math.abs(houseCostDelta) >= 0.50) {
-      houseText += ', ' + (houseCostDelta > 0 ? 'adding ' : 'saving ') + currency + Math.abs(houseCostDelta).toFixed(2) + '.';
-    } else {
-      houseText += ' — similar overall cost.';
-    }
-    deltas.push({
-      magnitude: Math.abs(houseKwhDelta) * 0.05,  // weight below cost items
-      text: houseText
-    });
+  if (rows.length) { rows[0].standing = d.standing_charge || 0; rows[0].credit = credit; }
+  return rows;
+}
+function insDiffBrackets(br) {
+  var out = {};
+  (br.rows || []).forEach(function(r) { out[r.day] = {meter: (r.b || {})[br.meter_series || 'meter'] || {}}; });
+  return out;
+}
+// The steps from the earlier net to this one. `a`, `b`: {d, br, credit, name, tip}. A year goes month by month, so a
+// winter is set against a winter; a month is one lot of days. Pure.
+function insDiffHtml(a, b, tariffs, byMonth, dark) {
+  var months = byMonth ? [0,1,2,3,4,5,6,7,8,9,10,11] : [0];
+  var rows = [a, b].map(function(s) { return insDiffRows(s.br, s.d, s.credit); });
+  var sides = [a, b].map(function(s, i) { return barCmpSplitSide(rows[i], insDiffBrackets(s.br), tariffs, s.br.width_p || 2.5, !byMonth); });
+  var T = barCmpSplit(sides[0], sides[1], months, true);
+  var P = barCmpParts(T, tariffs, function(i, mo) {
+    return rows[i].filter(function(r) { return !byMonth || mo.indexOf(r.month - 1) !== -1; });
+  }, [a.name, b.name]);
+  // the card's nets are the bill's, each day rounded to the penny; what that comes to, where it shows
+  var net = [a, b].map(function(s) { return s.d.net_cost - s.credit; }), off = (net[1] - net[0]) - (T.net2 - T.net1);
+  if (Math.abs(off) >= 0.005) P.rows.push(['Rounding', off, '', 'each day is rounded to the penny, as on your bill', '']);
+  return barCmpBridgeHtml(P.rows, {names: [escHtml(a.name), escHtml(b.name)], tips: [a.tip, b.tip], net: net,
+                                   money: _insMoney, esc: escHtml, dark: dark}) +
+    '<div class="insight-footnote">' + barCmpBridgeNote(P.averaged, 'those days') + '</div>';
+}
+// Each device, and the house as what is left, each side: [{name, k: [then, now], c: [then, now]}], the biggest change in £
+// first, and the import they add up to last. Pure.
+function insDiffUses(then, now) {
+  var both = [then, now], ids = {};
+  both.forEach(function(d) { Object.keys(d.sub_meters || {}).forEach(function(m) { ids[m] = true; }); });
+  function of(d, m, key) { return ((d.sub_meters || {})[m] || {})[key] || 0; }
+  var out = Object.keys(ids).map(function(m) {
+    var s = (now.sub_meters || {})[m] || (then.sub_meters || {})[m];
+    return {name: uDeviceMeta(s).icon + ' ' + (s.label || m), k: both.map(function(d) { return of(d, m, 'imp_kwh'); }),
+            c: both.map(function(d) { return of(d, m, 'imp_cost'); })};
+  });
+  if (out.length) out.push({name: '🏠 Direct to house', k: both.map(function(d, i) {
+    return (d.imp_kwh || 0) - out.reduce(function(s, o) { return s + o.k[i]; }, 0); }), c: both.map(function(d, i) {
+    return (d.imp_cost || 0) - out.reduce(function(s, o) { return s + o.c[i]; }, 0); })});
+  out = out.filter(function(o) { return o.k.concat(o.c).some(function(v) { return Math.abs(v) >= 0.005; }); })
+    .sort(function(x, y) { return Math.abs(y.c[1] - y.c[0]) - Math.abs(x.c[1] - x.c[0]); });
+  return out.concat([{name: 'All grid import', all: true, k: both.map(function(d) { return d.imp_kwh || 0; }),
+                      c: both.map(function(d) { return d.imp_cost || 0; })}]);
+}
+function insDiffUsesHtml(uses) {
+  function kwh(v) { return Math.abs(v) < 0.05 ? '0.0' : (v < 0 ? '−' : '') + Math.abs(v).toFixed(1); }
+  function move(v, text) { return Math.abs(v) < 0.005 ? '—' : (v < 0 ? '−' : '+') + text; }
+  return '<div class="u-uses">' + uses.map(function(o) {
+    var dk = o.k[1] - o.k[0], dc = o.c[1] - o.c[0];
+    return '<div class="u-uses-row' + (o.all ? ' u-uses-all' : '') + '"><span>' + escHtml(o.name) + '</span>' +
+      '<span class="u-uses-was">' + kwh(o.k[0]) + ' → ' + kwh(o.k[1]) + ' kWh</span>' +
+      '<span>' + move(Math.abs(dk) < 0.05 ? 0 : dk, Math.abs(dk).toFixed(1) + ' kWh') + '</span>' +
+      '<span class="u-uses-was">' + _insMoney(o.c[0]) + ' → ' + _insMoney(o.c[1]) + '</span>' +
+      '<span>' + move(dc, '£' + Math.abs(dc).toFixed(2)) + '</span></div>';
+  }).join('') + '</div>';
+}
+var _insTariffs = null, _insDiffSeq = 0;
+async function loadUsageDiff(d, ag, mode) {
+  var seq = ++_insDiffSeq, load = _insLoadSeq, el = document.getElementById('u-diff-bridge');
+  el.innerHTML = '<div class="insight-sub">Reading the prices…</div>';
+  function q(s) { return 'kind=range&start=' + s.start + '&end=' + s.end + (s.until ? '&until=' + encodeURIComponent(s.until) : ''); }
+  try {
+    if (!_insTariffs) _insTariffs = (await fetch(apiUrl('/api/tariff-agreements')).then(function(r) { return r.json(); })).agreements || [];
+    var br = await Promise.all([_insBrackets(q(ag.match.then)), _insBrackets(ag.match.cut ? q(ag.match.now) : _insPeriodQuery())]);
+    if (seq !== _insDiffSeq || load !== _insLoadSeq) return;
+    var came = ': what they came to, net of export' + (mode ? ' and credits' : '');
+    el.innerHTML = insDiffHtml(
+      {d: ag.then, br: br[0], credit: insCreditOf(ag.then, mode), name: ag.label, tip: insDiffSpan(ag.match.then) + came},
+      {d: ag.now || d, br: br[1], credit: insCreditOf(ag.now || d, mode), name: d.period_label, tip: insDiffSpan(ag.match.now) + came},
+      _insTariffs, _insMode === 'year', document.documentElement.getAttribute('data-theme') !== 'light');
+  } catch (e) {
+    if (seq === _insDiffSeq && load === _insLoadSeq)
+      el.innerHTML = '<div class="insight-sub">The prices could not be read: ' + escHtml(e.message || e) + '</div>';
   }
-
-  // ── Headline ─────────────────────────────────────────────────────────────
-  var headline;
-  var absDelta = Math.abs(costDelta);
-  if (absDelta < 0.50) {
-    headline = 'Cost was similar to ' + cmpLabel + '.';
-  } else if (costDelta > 0) {
-    headline = currency + absDelta.toFixed(2) + ' more than ' + cmpLabel + '.';
-  } else {
-    headline = currency + absDelta.toFixed(2) + ' less than ' + cmpLabel + '.';
-  }
-
-  // Sort by magnitude, take top 5 — covers export, import, battery, EV, house
-  deltas.sort(function(a, b) { return b.magnitude - a.magnitude; });
-  return { headline: headline, bullets: deltas.slice(0, 5).map(function(d){ return d.text; }) };
 }
 
-function renderUsage(d, cmpData) {
+function renderUsage(d) {
+  _insUsage = d;
+  // the earlier period over the days both have; `base`, this period over them: itself, unless the history starts later
+  var ag = d.against || null, cmpData = ag && ag.then, base = (ag && ag.now) || d;
+  if (!_insCredit) _insCredit = insCreditChoice();
+  var creditMode = insCreditMode(d.credits), credit = insCreditOf(d, creditMode), net = d.net_cost - credit;
   document.getElementById('tab-usage').style.display = 'block';
   // Clear device cards first — they are rebuilt per meter id below (#450)
   var _dw = document.getElementById('ucard-devices');
@@ -2509,18 +2522,26 @@ function renderUsage(d, cmpData) {
   var currency = '£';  // default — could be passed from config if needed
 
   // ── Cost & Earnings ───────────────────────────────────────────────────────
-  var netPositive = d.net_cost >= 0;
-  var netAbs = Math.abs(d.net_cost);
+  var netPositive = net >= 0;
+  var netAbs = Math.abs(net);
   document.getElementById('u-net-headline').textContent =
     (netPositive ? '' : '−') + currency + netAbs.toFixed(2);
   document.getElementById('u-net-headline').style.color =
     netPositive ? 'var(--text)' : 'var(--success)';
   document.getElementById('u-net-sub').textContent =
     (netPositive
-      ? 'Net cost this period — import + standing charge minus export earnings.'
+      ? 'Net cost this period — import + standing charge minus export earnings' + (creditMode ? ' and credits.' : '.')
+      : creditMode ? 'In credit this period — your export and credits came to more than your import and standing charge.'
       : 'Net earnings this period — you exported more than you spent on import.');
+  document.getElementById('u-credits-wrap').style.display = d.credits ? 'flex' : 'none';
+  document.getElementById('u-credits-cb').checked = _insCredit.on;
+  document.getElementById('u-credits-kind').value = _insCredit.kind;
+  document.getElementById('u-credits-kind').style.display = d.credits && d.credits.kinds && _insCredit.on ? '' : 'none';
+  document.getElementById('u-credits-box').style.display = creditMode ? '' : 'none';
+  document.getElementById('u-credits-label').textContent = creditMode === 'free' ? 'Free Electricity Credits' : 'Credits';
+  document.getElementById('u-credits').textContent = fmtCost(credit);
 
-  ['u-currency-imp','u-currency-exp','u-currency-sc'].forEach(function(id) {
+  ['u-currency-imp','u-currency-exp','u-currency-sc','u-currency-cr'].forEach(function(id) {
     document.getElementById(id).textContent = currency;
   });
   document.getElementById('u-imp-cost').textContent = fmtCost(d.imp_cost);
@@ -2652,43 +2673,39 @@ function renderUsage(d, cmpData) {
   if (cmpData && !cmpData.error) {
     var cmpSubs = cmpData.sub_meters || {};
     // Cost & Earnings — cost is directional, standing charge is fixed so neutral
-    uBadge('u-net-headline', d.net_cost,        cmpData.net_cost,        true);
-    uBadge('u-imp-cost',     d.imp_cost,        cmpData.imp_cost,        true);
-    uBadge('u-exp-cost',     d.exp_cost,        cmpData.exp_cost,        false);
-    uBadge('u-standing',     d.standing_charge, cmpData.standing_charge, null);
+    // none between a credit and a cost: a percentage across nothing says nothing, and the card above has the £
+    var netNow = base.net_cost - insCreditOf(base, creditMode), netWas = cmpData.net_cost - insCreditOf(cmpData, creditMode);
+    if (netNow * netWas > 0) uBadge('u-net-headline', netNow, netWas, true);
+    uBadge('u-imp-cost',     base.imp_cost,        cmpData.imp_cost,        true);
+    uBadge('u-exp-cost',     base.exp_cost,        cmpData.exp_cost,        false);
+    uBadge('u-standing',     base.standing_charge, cmpData.standing_charge, null);
     // Grid position — all volume
-    uBadge('u-imp-kwh',      d.imp_kwh,         cmpData.imp_kwh,         null);
-    uBadge('u-exp-kwh',      d.exp_kwh,         cmpData.exp_kwh,         null);
-    uBadge('u-house-kwh',    d.house_imp_kwh,   cmpData.house_imp_kwh,   null);
+    uBadge('u-imp-kwh',      base.imp_kwh,         cmpData.imp_kwh,         null);
+    uBadge('u-exp-kwh',      base.exp_kwh,         cmpData.exp_kwh,         null);
+    uBadge('u-house-kwh',    base.house_imp_kwh,   cmpData.house_imp_kwh,   null);
     // Device cards — kWh neutral, cost directional
     Object.keys(subs).forEach(function(mid) {
-      var sm  = subs[mid];
+      var sm  = (base.sub_meters || {})[mid];
       var cmp = cmpSubs[mid];
-      if (!cmp) return;                      // no like-for-like device last period
+      if (!sm || !cmp) return;                      // no like-for-like device last period
       var eid = uDeviceElId(mid);
       uBadge('u-dev-' + eid + '-kwh',  sm.imp_kwh,  cmp.imp_kwh,  null);
       uBadge('u-dev-' + eid + '-cost', sm.imp_cost, cmp.imp_cost, true);
     });
   }
 
-  // ── Narrative comparison ──────────────────────────────────────────────────
+  // ── Compared with an earlier period ───────────────────────────────────────
   if (cmpData && !cmpData.error) {
-    // Use actual period name (e.g. "March 2026") for consistency with Carbon tab
-    var cmpLabel = cmpData.period_label ||
-                   (_insCompare === 'prev' ? 'last month' :
-                    _insCompare === 'year' ? 'same month last year' :
-                    _insCompare === 'lastyear' ? 'last year' : 'previous period');
-    var narrative = generateUsageNarrative(d, cmpData, cmpLabel);
-    document.getElementById('u-narrative-title').textContent = 'Compared to ' + cmpLabel;
-    document.getElementById('u-narrative-headline').textContent = narrative.headline;
-    var bulletsHtml = narrative.bullets.map(function(b) {
-      return '<div style="display:flex;gap:8px;margin-bottom:6px;">' +
-             '<span style="color:var(--accent);flex-shrink:0;">→</span>' +
-             '<span style="color:var(--muted);font-size:13px;">' + b + '</span>' +
-             '</div>';
-    }).join('');
-    document.getElementById('u-narrative-bullets').innerHTML = bulletsHtml;
+    var diff = netNow - netWas;
+    document.getElementById('u-narrative-title').textContent = 'Compared to ' + ag.label;
+    document.getElementById('u-narrative-headline').textContent = Math.abs(diff) < 0.005 ? 'The same net cost as ' + ag.label + '.'
+      : currency + Math.abs(diff).toFixed(2) + (diff > 0 ? ' more than ' : ' less than ') + ag.label + '.';
+    document.getElementById('u-diff-span').textContent = ag.match.whole ? ''
+      : 'Over the days both have: ' + insDiffSpan(ag.match.now) + ', against ' + insDiffSpan(ag.match.then) + '.';
+    document.getElementById('u-diff-uses').innerHTML = insDiffUsesHtml(insDiffUses(cmpData, base));
+    document.getElementById('u-diff-link').href = BASE_PATH + '/charts?tab=bar&show=compare';
     document.getElementById('ucard-narrative').style.display = 'block';
+    loadUsageDiff(d, ag, creditMode);
   }
 }
 
@@ -2765,6 +2782,8 @@ function insExportPdf() {
     '  .ucard-metric-value{font-size:13px;font-weight:700;color:#111;font-family:ui-monospace,monospace;}' +
     '  .rate-bar-wrap,.rate-bar-row{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:11px;}' +
     '  .rate-bar{height:8px;border-radius:4px;background:#00d4aa;}' +
+    // the comparison's own rules, the page's
+    ['wf-style', 'u-diff-style'].map(function(id) { return document.getElementById(id).textContent; }).join('') +
     '  @media print{@page{margin:12mm;size:A4;}body{padding:0;}}' +
     '</style>' +
     '</head><body>' +

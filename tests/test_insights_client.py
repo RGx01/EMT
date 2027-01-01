@@ -62,7 +62,7 @@ class TheLoadIsOrdered(unittest.TestCase):
     def test_a_superseded_load_does_not_render(self):
         lp = _fn("loadPeriod")
         self.assertIn("var seq = ++_insLoadSeq;", lp)
-        self.assertLess(lp.index("if (seq !== _insLoadSeq) return;"), lp.index("renderUsage(d, cmpData)"))
+        self.assertLess(lp.index("if (seq !== _insLoadSeq) return;"), lp.index("renderUsage(d)"))
 
 
 class TheRestoredViewIsWhole(unittest.TestCase):

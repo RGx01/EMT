@@ -20,7 +20,7 @@ def _read(*p):
 
 
 BASE = _read("web", "templates", "base.html")
-CHARTS = _read("web", "templates", "charts.html")
+CHARTS = _read("web", "templates", "charts.html") + _read("web", "templates", "_where_from.html")
 BILLING = _read("web", "templates", "billing_module.html")
 LIVE = _read("web", "templates", "live_power.html")
 
