@@ -37,7 +37,7 @@ def _js_fn(src, name):
 
 
 FNS = ["barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly",
-       "barTariffPricesMove", "barTariffPricesAt", "barTariffMoves", "barTariffMoveText", "barBillNet", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal", "barCmpNets", "barCmpCredited", "barCreditSum", "barBrDayKey",
+       "barTariffPricesMove", "barTariffPricesAt", "barTariffMoves", "barTariffMoveText", "barBillNet", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal", "barCmpPkwh", "barCmpNets", "barCmpCredited", "barCreditSum", "barBrDayKey",
        "barCmpSum", "barCmpMonths", "barCmpShared", "barCmpMonthNames", "barCmpCut", "barCmpYears", "barCmpStarts", "barCmpHolding", "barTrfLastDay", "barTrfIso", "barCmpModel", "barCmpColor"]
 
 
@@ -703,6 +703,23 @@ class TheBillsNet(unittest.TestCase):
         got = _run("M({}, 'pk', 'years').lines.map(function(c) { return c.all.v; })", rows=self.ROWS)
         for v in got:
             self.assertAlmostEqual(v, 12.0, places=6)
+
+    def test_import_p_a_kwh(self):
+        """1 Jan 2027, the user: Insights' average import rate, which the net p/kWh is not. No standing charge, export
+        or credits in it."""
+        rows = [dict(r, credit=0.1) for r in self.ROWS]
+        got = _run("M({}, 'ip', 'years').lines.map(function(c) { return [c.all.v, c.months[0].v]; })", rows=rows)
+        for v, want in zip(got, (10.03, 10.04)):
+            self.assertAlmostEqual(v[0], want, places=6)
+            self.assertAlmostEqual(v[1], want, places=6)
+        self.assertEqual(_run("[barCmpNets('pk'), barCmpNets('ip'), barCmpPkwh('ip'), barCmpPkwh('net')]"), [True, False, True, False])
+        # under half a kWh: no price, as the net has none
+        self.assertEqual(_run("barCmpSum([{imp_kwh: 0.1, imp_cost: 1}], 'ip', {}).v"), None)
+
+    def test_import_p_a_kwh_is_offered_and_reads_as_pence(self):
+        self.assertIn("{id: 'ip', label: 'Import p/kWh'}", _js_fn(CHARTS, "barCmpMeasures"))
+        self.assertIn("barCmpPkwh(id) ? 'p'", _js_fn(CHARTS, "barCmpFmt"))
+        self.assertIn("o.id === 'ip' ? '' : ' a day'", _js_fn(CHARTS, "barCmpWhat"))
 
     def test_the_steps_end_at_it_with_the_pennies_a_step(self):
         br = {"%d-%02d-%02d" % (r["year"], r["month"], r["day"]): {"meter": {"4": [10.0, r["imp_cost"], 0]}} for r in self.ROWS}
