@@ -43,9 +43,10 @@ class _Base(unittest.TestCase):
         self.cp = self.st._conn.execute("SELECT id FROM config_periods LIMIT 1").fetchone()["id"]
         self._saved = (engine._store, engine._fetch_carbon_intensity,
                        engine._maybe_backfill_historical_carbon, engine._last_ci_fetch,
-                       engine._get_postcode)
+                       engine._get_postcode, engine._maybe_backfill_generation_mix)
         engine._store = self.st
         engine._maybe_backfill_historical_carbon = lambda: None
+        engine._maybe_backfill_generation_mix = lambda: None      # a commit per 13 days it fills, none once done
         self._mix = dict(engine._current_slot_mix)
         engine._current_slot_mix.clear()
         self.commits = []
@@ -58,7 +59,7 @@ class _Base(unittest.TestCase):
         engine._current_slot_mix.update(self._mix)
         (engine._store, engine._fetch_carbon_intensity,
          engine._maybe_backfill_historical_carbon, engine._last_ci_fetch,
-         engine._get_postcode) = self._saved
+         engine._get_postcode, engine._maybe_backfill_generation_mix) = self._saved
 
     def _gap_blocks(self):
         """Ten gap-fill half-hours with energy and no carbon, on two meters, and a CI
@@ -126,7 +127,7 @@ def _slots(n=6, bad_at=None):
     for i in range(n):
         mix = [{"fuel": "gas", "perc": 40.0}, {"fuel": "wind", "perc": 60.0}]
         if i == bad_at:                       # BL-38: a regional-model glitch slot
-            mix = [{"fuel": "wind", "perc": 100.0}]
+            mix = [{"fuel": "solar", "perc": 100.0}]
         out.append({"captured_at": _at(i), "intensity_forecast":
                     0.0 if i == bad_at else 150.0 + i, "ci_index": "moderate",
                     "intensity_actual": None, "generationmix": mix})

@@ -20,7 +20,7 @@ def _read(*p):
 
 
 BASE = _read("web", "templates", "base.html")
-CHARTS = _read("web", "templates", "charts.html")
+CHARTS = _read("web", "templates", "charts.html") + _read("web", "templates", "_where_from.html")
 BILLING = _read("web", "templates", "billing_module.html")
 LIVE = _read("web", "templates", "live_power.html")
 
@@ -44,7 +44,7 @@ class TheBarsPosition(unittest.TestCase):
             "var EMT = {nowLocal: function () { return %s; }};" % json.dumps(now_local or {"ymd": "", "min": 0}),
             "var barBlockMinutes = 30;",
             "Date.now = function () { return %s; };" % json.dumps(now_ms or 0),
-            _js_fn(CHARTS, "barDayNo"), _js_fn(CHARTS, "barNowX"),
+            _js_fn(CHARTS, "barDayNo"), _js_fn(CHARTS, "barAcross"), _js_fn(CHARTS, "barNowX"),
             "var chart = {data: {datasets: %s}, getDatasetMeta: function (k) { return this._meta[k]; }, _meta: %s,"
             " scales: {x: {getPixelForValue: function (i) { return 100 + 20 * i; },"
             " left: 90, right: 90 + 20 * %d}}};" % (json.dumps([{}] if bar_w else []),

@@ -104,7 +104,7 @@ class TheDialog(unittest.TestCase):
         body = _fn("openRefetch")
         self.assertIn("/api/settlement/refetch/preview", body)
         self.assertIn('data-act="apply"', body)
-        self.assertIn("if (!sm.differ) { i++; next(); return; }", body)   # nothing different: on
+        self.assertIn("if (!sm.differ && !days.length) { i++; next(); return; }", body)   # nothing different: on
         i = body.index("function apply(token)")
         self.assertIn("/api/settlement/refetch/apply", body[i:])
 

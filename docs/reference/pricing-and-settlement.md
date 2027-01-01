@@ -87,6 +87,16 @@ half-hour you corrected is skipped.
   tariff's unit rates only from the start of the newest period it holds and merges the answer in
   (`kraken_rates._unit_rates`), asking whole once a day and on a new client: a published period does
   not change, only the newest takes its end.
+- **The standing charge is matched to its agreement too** (`_standing_by_agreement`, 1 Jan 2027): the running
+  tariff's published charge counts from its agreement's start, and each earlier agreement's own, from the
+  stored prices (`tariff_prices`), before it. A tariff is on sale before an account joins it, so the published
+  charge alone also covered the old tariff's last days, and a half-hour settling just after a switch took the
+  new charge. No request is made for it. Where no price is stored the half-hour keeps the charge it has.
+  Days already stored wrong are put right by themselves (`_put_standing_days_right`): each poll cycle, once per
+  schedule (`standing_checked`), every stored day is compared with its own tariff's charge, and corrected
+  where what it holds is another of the account's own tariffs' charges or two days' added together
+  (`_standing_mistaken`). Any other figure, and a day with none, is left for the re-fetch. What was corrected
+  is kept in `kraken_state` (`standing_corrected`: day, old, new).
 - **Fetching an agreement's rates** (`kraken_rates.agreement_schedules`): a closed agreement is cached
   for the process once fetched, and so is one Octopus **refuses** with a 4xx (not 401/403 or 429) — an
   empty schedule, not asked again until a restart. The running agreement
@@ -245,6 +255,11 @@ until the kWh is carried in): the apply counts it apart (`after_kwh`), logs it a
 heatmap redraws the range 20 s on; only a bill the block refuses for any other reason is
 `not_settled`, warned with the reason.
 
+A span that holds a whole day also has each local day's **standing charge** compared with that day's own tariff
+(`_refetch_standing`, 1 Jan 2027), from the schedule matched to the agreements — no request, and nothing
+compared where the agreements are not known. It is a day's charge, so it is listed a line a day and written
+to the whole day; a day whose first charged half-hour is right, which is what the bill reads, is left alone.
+
 ## A CSV or PDF bill's cost
 
 A CSV import (PDF bills build CSVs) fills missing half-hours, and leaves held ones — except that a
@@ -296,12 +311,14 @@ names a statement held, else the first statement issued on or after the day it w
 and the statement in the bill it **charges for** (`charged_day`, from its `consumptionStartDate` and
 `consumptionEndDate`), headed with its issue date. Not by its own `fromDate` and `toDate`: those run from the
 last statement to this one and end a few days into the next bill. Octopus leaves the charged dates out of most
-statements, so the own dates then stand in, taken the same way: a fortnight before the last day, or the first. Credits on no statement yet sit in the bill
-period holding today; one older than every statement held, by its posted date; and with no statement held, all by
+statements, so the own dates then stand in, taken the same way: a fortnight before the last day, or the first. A credit on no statement yet sits in the bill
+it is dated in, or in the current one once a statement issued after that bill ended is held without it; one older than every statement held, by its posted date; and with no statement held, all by
 posted date, which the heading says. Their total and the bill after credits follow; the Total Bill
 itself is unchanged — it is what EMT settles against the supplier's bill. The totals quoted away from the card — the
 Billing tab's headings and period picker, the Overview's This Bill and This Year — are after credits where the period
-has any, and say so (28 Dec 2026; `placed_day` puts a credit in the same period for them, the card and Usage Stats).
+has any, and say so (28 Dec 2026). `credit_day` gives a credit one day for all of them, the card, Insights and Usage Stats:
+its posted date, kept inside its bill. So a month, quarter or year counts the credits dated in it (1 Jan 2027: until then
+one on no statement yet counted on today's date, and December's moved into the new year).
 **Corrections** a statement lists —
 `REVERSED_ACCOUNT_CHARGE`, a negative or reversed credit — are shown with their sign and not counted: they
 correct an earlier statement, and EMT's bill for that period is already right. Titles are the statement's where
@@ -314,8 +331,7 @@ in the period are listed with their Octopoints, not netted; the points held now 
 
 **In Usage Stats** (27 Dec 2026) the counted credits are a category of their own, as the standing charge is: "Inc.
 credits", Free electricity or All, drawn below the axis and taken off the net in the bars, the table and Running total.
-`account_credits.usage_credits` gives each one a day — its posted date, moved to the nearest day of the bill period the
-card lists it in where it falls outside — so a bill's bars and its card hold the same credits. Free electricity is told
+`account_credits.usage_credits` gives each one its `credit_day`, so a bill's bars and its card hold the same credits. Free electricity is told
 by the reason code or title (`is_free_electricity`). They are not in a half-hour's cost, a device's or a day row's net:
 showing the free hours at 0p was considered and dropped the same day, as EDF's hours cannot be read reliably and the two
 suppliers are kept alike.

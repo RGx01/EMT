@@ -28,7 +28,7 @@ import unittest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INS = open(os.path.join(_ROOT, "web", "templates", "insights.html"), encoding="utf-8").read()
-CHARTS = open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8").read()
+CHARTS = open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8").read() + open(os.path.join(_ROOT, "web", "templates", "_where_from.html"), encoding="utf-8").read()
 
 
 def _fn(page, name):
@@ -40,7 +40,8 @@ def _fn(page, name):
 
 
 HARNESS = r"""
-var els = {'ucard-rates': {style: {}}, 'u-rate-bars': {innerHTML: ''}, 'u-rates-link': {href: ''}};
+var els = {'ucard-rates': {style: {}}, 'u-rate-bars': {innerHTML: ''}, 'u-rates-link': {href: ''},
+           'u-exp-rates': {style: {}}, 'u-exp-rate-bars': {innerHTML: ''}, 'u-exp-rates-note': {}};
 var document = {getElementById: function (id) { return els[id] || null; },
                 documentElement: {getAttribute: function () { return 'dark'; }}};
 var BASE_PATH = '/x', _insMode = 'month', _calYear = 2026, _calMonth = 10, asked = [];
@@ -51,7 +52,8 @@ function fetch(u) { asked.push(u); return Promise.resolve({json: function () {
 __FUNCS__
 loadUsageBrackets('£').then(function () {
   console.log(JSON.stringify({asked: asked, shown: els['ucard-rates'].style.display,
-                              html: els['u-rate-bars'].innerHTML, link: els['u-rates-link'].href}));
+                              html: els['u-rate-bars'].innerHTML, exp: els['u-exp-rate-bars'].innerHTML,
+                              expShown: els['u-exp-rates'].style.display, link: els['u-rates-link'].href}));
 });
 """
 
@@ -60,9 +62,9 @@ loadUsageBrackets('£').then(function () {
 class TheCard(unittest.TestCase):
 
     def _run(self, rows):
-        funcs = "\n".join(_fn(INS, n) for n in ("_insBrPence", "_insBrLabel", "_insBrColor",
+        funcs = "\n".join(_fn(INS, n) for n in ("_insBrPence", "_insBrLabel", "_insBrColor", "_insBrackets", "_insPeriodQuery", "_insBrSum", "_insBrHeld",
                                                  "loadUsageBrackets", "renderUsageBrackets"))
-        js = "var _insBrSeq = 0;\n" + HARNESS.replace("__ROWS__", json.dumps(rows)).replace("__FUNCS__", funcs)
+        js = "var _insBrSeq = 0, _insBrAsked = {};\n" + HARNESS.replace("__ROWS__", json.dumps(rows)).replace("__FUNCS__", funcs)
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as fh:
             fh.write(js)
             path = fh.name
@@ -102,6 +104,20 @@ class TheCard(unittest.TestCase):
     def test_one_bracket_says_nothing(self):
         self.assertEqual(self._run([{"day": "2026-10-01", "b": {"meter": {"2": [10.0, 0.7]}}}])["shown"], "none")
 
+    def test_the_export_by_what_it_was_paid(self):
+        rows = [{"day": "2026-10-01", "b": {"meter": {"2": [10.0, 0.7]}, "export": {"4": [6.0, 0.72], "-1": [1.0, -0.02]}}},
+                {"day": "2026-10-02", "b": {"export": {"4": [2.0, 0.24]}}}]
+        out = self._run(rows)
+        self.assertEqual((out["shown"], out["expShown"]), ("block", ""))    # though the import is in one bracket
+        exp = out["exp"].split('<div style="margin-bottom:14px;">')[1:]
+        self.assertEqual(len(exp), 2)
+        self.assertIn("(£0.02)", exp[0])                                    # a price below nothing cost you
+        self.assertIn("8.0 kWh &nbsp;·&nbsp; £0.96 &nbsp;·&nbsp; avg 12.0p", exp[1])
+        self.assertNotIn("8.0 kWh", out["html"])
+
+    def test_no_export_no_heading_for_it(self):
+        self.assertEqual(self._run(self.ROWS)["expShown"], "none")
+
 
 class ThePage(unittest.TestCase):
 
@@ -116,8 +132,11 @@ class ThePage(unittest.TestCase):
 
     def test_usage_stats_opens_on_the_brackets(self):
         f = _fn(CHARTS, "barShowFromUrl")
-        self.assertIn("if (new URLSearchParams(location.search).get('show') !== 'brackets') return;", f)
+        self.assertIn("if (show !== 'brackets') return;", f)
         self.assertIn("barShow = 'brackets'; barBrSeries = 'meter';", f)
+
+    def test_and_on_compare(self):
+        self.assertIn("if (show === 'compare') { barShow = 'compare'; return; }", _fn(CHARTS, "barShowFromUrl"))
         load = _fn(CHARTS, "barLoadState")
         # both load paths; BL-104 PR 5 runs the Spiral tab's carry-over after it
         self.assertIn("if (!raw) { barShowFromUrl(); barFromSpiral(); return; }", load)

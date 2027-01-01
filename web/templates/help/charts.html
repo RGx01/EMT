@@ -14,15 +14,16 @@
     <strong>Credits.</strong> With Octopus or EDF, under the Total Bill the card lists the credits on your statement
     for the period, as the statement lists them — the credits made since the statement before, each with the
     date your supplier gave it, which can fall outside the period — with their total and the bill after credits.
-    Credits made since your last statement show in the current period, as "Not on a statement yet". With Octopus, a Weekend
+    Credits your supplier has made but not yet put on a statement show in the period they are dated in, as "Not on a statement yet". A month,
+    quarter or year has the credits dated in it, so one from December stays in that year though its statement comes in January. With Octopus, a Weekend
     Happy Hour credit says which hour it was for: "Sun 6 Dec, 11:00–12:00 · 10.0 kWh"; it is paid a week or
     two after the hour. EDF doesn't say which hours a free electricity credit was for. Corrections the statement lists (a charge reversed) are shown but not counted: they
     correct an earlier statement. Saving Sessions and Power Ups you took part in are listed with the
     Octopoints they earned, and the points you hold now; points aren't money until you turn them into a
     credit, so they aren't taken off the bill. EMT asks your supplier for these once a day. The Total Bill above is
     unchanged: it is what EMT settles against your supplier's bill. The headings and the list of periods show the
-    bill after credits, and say so, where a period has any. A credit not on a statement yet can move to the
-    bill before when its statement comes, and both totals move with it.
+    bill after credits, and say so, where a period has any. A credit not on a statement yet can move to
+    another bill when its statement comes, and both totals move with it.
   </p>
   <ul>
     <li><strong>vs Prev</strong> and <strong>vs Last Year</strong> set the period beside the one before,
@@ -173,8 +174,8 @@
     <li><strong>Their colour</strong> is teal until you change it: the ⚙︎ beside <strong>PDF</strong>, then
       <a href="{{ url_for('help_section', section='charts') }}#h-bar-colours">Bar colours</a>, the
       <strong>Credits</strong> row.</li>
-    <li>Corrections, such as a charge reversed, are left out, as on the Bill Summary. Flow, Tariffs, Compare and the HH
-      view don't include credits.</li>
+    <li>Corrections, such as a charge reversed, are left out, as on the Bill Summary. Flow, Tariffs and the HH view don't
+      include credits. <a href="{{ url_for('help_section', section='charts') }}#compare-credits">Compare</a> does.</li>
   </ul>
   <p>
     <strong>Why a credit isn't on the day you earned it.</strong> It's on the day your supplier credited you, which can be
@@ -189,8 +190,8 @@
     <li>It keeps your bills right. Your supplier's statement has the full charge and the credit as separate lines, and so
       does EMT: no half-hour's price and no device's cost changes.</li>
     <li>Now and then a statement lists a credit dated outside the period it charges for. That credit moves to the nearest
-      day in the period, so a <strong>Billing</strong> month here holds the same credits as its Bill Summary.
-      <strong>Calendar</strong> months are cut on other days, so theirs can differ.</li>
+      day in the period, so a month here, <strong>Billing</strong> or <strong>Calendar</strong>, holds the same credits as it does
+      on the Billing tab. The two kinds are cut on different days, so they can differ from each other.</li>
   </ul>
   <p>
     To see what free electricity has saved you, look at a month, a year or Running total, not at one day.
@@ -335,10 +336,18 @@
     <li><strong>Chapters</strong> averages a set-up's years together, to show what a change did.
       <strong>Years</strong> draws a line a calendar year instead, each month its own figure, to show what it cost and
       how that compares with last year: choose Net p/kWh for what each kWh you imported cost once export is taken
-      off. A number on a line is where that chapter starts, and the strip says which it is. The table has a row a
+      off. It can be below zero, and is Insights' net rate. Choose Import p/kWh for the import's price alone, with no standing charge, export or credits:
+      Insights' average import rate. A number on a line is where that chapter starts, and the strip says which it is. The table has a row a
       year, each against the year before.</li>
-    <li>Choose what to compare beside the views: the net cost, import or export, the net p/kWh, CO₂, solar yield, or
+    <li>Choose what to compare beside the views: the net cost, import or export, the net or import p/kWh, CO₂, solar yield, or
       one device's kWh, cost or CO₂.</li>
+    <li id="compare-credits"><strong>Inc. credits</strong>, beside the net cost and the net p/kWh, takes your
+      supplier's <a href="{{ url_for('help_section', section='charts') }}#usage-credits">credits</a> off them: what you
+      paid a day, after what you were given back. The table gains a column for them, <em>Where from</em> a step, and
+      hovering a dot lists its own. <strong>Credits</strong> is also a measure by itself. Free electricity is usually the
+      fairer choice here: a one-off such as a £50 referral, under All credits, can make its month look cheap to run.
+      A credit counts on the day it was given, so one earned just before a change can fall in the chapter after it.
+      With credits in, the net p/kWh is lower than the Tariffs view's, which is what the tariff charged.</li>
     <li>The <strong>strip</strong> above the chart is the span, cut into its chapters, a colour each, and each with its line's number and, where there's room, its dates. Hover one to pick out its line
       and see what changed and what was in place; click it to show or hide the line. The newest five are drawn to
       begin with.</li>
@@ -357,7 +366,8 @@
       the years each side's months come from: a chapter set against the one before is often a year apart, so a rate can
       have changed though neither chapter's own tariff did. It is drawn as a bridge: from the earlier net, each part a
       step up (orange, it added) or down (blue, it saved) to the later net; hover a line for what it means. The rate
-      lines give the prices each side, £ over kWh. On a
+      lines give the prices each side, £ over kWh. Where a price changed in those months it says <em>on average</em>,
+      as it may be one you never paid: hover the line for each price and its dates. On a
       tariff with no cheap rate, such as Agile, the two rate parts are one: the price paid. It says what moved, not
       why.</li>
     <li>A gap between two lines is not the change's doing alone: prices, the weather and how you used your home
@@ -451,6 +461,10 @@
       <strong>End</strong> only if it went: removed, sold, or replaced.</li>
     <li>The rest is optional: the manufacturer and model, its size (kWp for solar, kWh for a battery, kW for a heat
       pump or charger) and notes. A house move takes the site's name, never its address.</li>
+    <li>For a change with no kind of its own, such as new windows or working from home, choose <strong>Other</strong>
+      and give it an <strong>Icon</strong>: click one of those shown, or type any single emoji. On a Mac, Ctrl+Cmd+Space
+      opens the emoji picker; on Windows, the Windows key and full stop; on a phone, use its emoji keyboard. It marks
+      the era on the charts and in every list. Without one it is a dot.</li>
     <li><strong>Save</strong>. The list is grouped by kind, newest first; <strong>Edit</strong> or 🗑️ changes or
       removes one.</li>
   </ol>

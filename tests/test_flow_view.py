@@ -52,7 +52,7 @@ import tempfile
 import unittest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PAGE = open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8").read()
+PAGE = open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8").read() + open(os.path.join(_ROOT, "web", "templates", "_where_from.html"), encoding="utf-8").read()
 
 
 def _fn(name):
@@ -324,7 +324,7 @@ class TheSpans(unittest.TestCase):
 
     def _js(self, tail, eras=(), tariffs=(), flow=False, res=None, order="date"):
         rows = [{"year": int(d[:4]), "month": int(d[5:7]), "day": int(d[8:]), "imp_kwh": 1.0} for d in self.DAYS]
-        kinds = PAGE[PAGE.index("var ERA_KINDS = {"):PAGE.index("\n};\n", PAGE.index("var ERA_KINDS = {")) + 3]
+        kinds = PAGE[PAGE.index("var ERA_KINDS = {"):PAGE.index("\n}\n", PAGE.index("function eraIcon(")) + 3]
         js = (kinds + "var BAR_ACC_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];\n"
               "var barEras = %s, barTariffs = %s, barData = %s, FLOW_SPAN_DAILY_MAX = 62;\n" % (
                   json.dumps(list(eras)), json.dumps(list(tariffs)), json.dumps(rows)) +

@@ -7771,6 +7771,14 @@ def _resolve_period(kind, store, cfg, tz, args):
         if d1 < d0:
             return None, None, {"error": "kind=range: end is before start"}
         us, ue = _lrb(d0.isoformat(), d1.isoformat(), tz.key)
+        until = (args.get("until") or "").strip()      # HH:MM: where the last day stops (match_periods)
+        if until:
+            try:
+                ue = _utc(_dt.combine(d1, _dt.strptime(until, "%H:%M").time()))
+            except ValueError:
+                return None, None, {"error": "until must be HH:MM"}
+            if ue <= us:
+                return None, None, {"error": "kind=range: until is before start"}
         return us, ue, {"kind": "range", "period_start": d0.isoformat(),
                         "period_end": d1.isoformat(),
                         "period_label": "%s → %s" % (d0.isoformat(), d1.isoformat()),
@@ -7828,6 +7836,65 @@ def _energy_range_refusal(resolution, utc_start, utc_end, fields=""):
             % (resolution, cap, days))
 
 
+def _usage_facet(store, cfg, utc_start, utc_end, tz_name, first_day, last_day) -> dict:
+    """`include=usage`: the aggregate, the bill's net, and, where the account has any, its `credits` over the local
+    days first_day..last_day, {all, free} in £ (usage_view.credits_between)."""
+    import usage_view
+    from billing import bill_net_from_day_rollups
+    out = _aggregate_usage(store, cfg, utc_start, utc_end, tz_name)
+    # The SAME derivation a client makes from resolution=day: the local days' net in
+    # full, the sum rounded once.
+    out["net_cost"] = bill_net_from_day_rollups(store.get_day_rollups(utc_start, utc_end, tz_name))
+    credits = usage_view.credits_between(store, tz_name, first_day, last_day)
+    if credits is not None:
+        out["credits"] = credits
+    return out
+
+
+def _period_against(store, cfg, tz, kind, args, facet):
+    """`against=prev|year` (Insights): the month or year before, or the same month a year before, over the days both
+    periods have (match_periods.matched). `facet`: 'usage' or 'carbon', what is read of them. {match, label, then, now?}
+    or None: `now` only where the period asked for is itself cut, as its own figures are then not the ones to compare."""
+    import match_periods
+    from datetime import date as _d, datetime as _dt, timedelta as _td, timezone as _tzu
+    how = args.get("against")
+    if how not in ("prev", "year") or kind not in ("month", "year"):
+        return None
+    _, _, now = _resolve_period(kind, store, cfg, tz, args)
+    d0 = _d.fromisoformat(now["period_start"])
+    b = (d0 - _td(days=1)) if how == "prev" else d0.replace(year=d0.year - 1)
+    _, _, then = _resolve_period(kind, store, cfg, tz, {"year": b.year, "month": b.month})
+    bounds = store.get_block_bounds()
+    # carbon can start later than the readings, and end sooner
+    first, last = (bounds.get(("carbon_" if facet == "carbon" else "") + k) for k in ("earliest", "latest"))
+    if not first:
+        return None
+
+    def local(iso, minutes=0):
+        t = _dt.fromisoformat(iso) + _td(minutes=minutes)
+        return t.replace(tzinfo=_tzu.utc).astimezone(tz).replace(tzinfo=None)
+
+    def span(m):
+        return _d.fromisoformat(m["period_start"]), _d.fromisoformat(m["period_end"]) + _td(days=1)
+    import usage_view
+    m = match_periods.matched(span(now), span(then), local(first),
+                              local(last, usage_view.page_meta(cfg)["block_minutes"]), kind == "year")
+    if m is None:
+        return None
+
+    def read(r):
+        us, ue, _ = _resolve_period("range", store, cfg, tz, r)
+        if facet == "carbon":
+            return _aggregate_insights(store, cfg, us, ue)
+        return _usage_facet(store, cfg, us, ue, tz.key, r["start"], r["end"])
+    out = {"match": m, "label": then["period_label"], "then": read(m["then"])}
+    if not out["then"].get("has_carbon" if facet == "carbon" else "total_days"):
+        return None                                     # no half-hour in those days
+    if m["cut"]:
+        out["now"] = read(m["now"])
+    return out
+
+
 @app.route("/api/energy")
 def api_energy():
     """The consolidated read surface — C §3: `resolution=period|day|block`.
@@ -7855,6 +7922,9 @@ def api_energy():
     **`include=billing`** is the Billing tab's data (billing_view.py): at `period` the
     bill summary its card is formatted from, at `day` each local day's chart series
     (charged-rate lines) and side panel. Not at `block`.
+
+    **`against=prev|year`**, with `include=usage` or `include=carbon` at `period` and kind=month|year: an earlier
+    period's beside it, over the days both have (`_period_against`). One of the two, not both.
 
     **`fields=`** asks for one part and nothing else: `fingerprint` (the change poll's
     global token), `days` (per-day fingerprints, with `since=` a `history` token for
@@ -7898,6 +7968,10 @@ def api_energy():
         if resolution == "block" and kind == "all":
             # A year of blocks is ~15 MB raw (C §7.1): blocks are fetched for a viewport.
             return jsonify({"error": "resolution=block takes a viewport: kind=day|month"}), 400
+
+        against = resolution == "period" and bool(include & {"usage", "carbon"}) and request.args.get("against")
+        if against and {"usage", "carbon"} <= include:
+            return jsonify({"error": "against is of usage or carbon, one at a time"}), 400
 
         store = store_access.store()
         if fields == "fingerprint":
@@ -8006,20 +8080,19 @@ def api_energy():
                 out["settle"] = _settlement_states(store, utc_start, utc_end)
 
         if "usage" in include:
-            out["usage"] = _aggregate_usage(store, cfg, utc_start, utc_end, tz_name)
-            # The period's bill total is the SAME derivation a client makes from
-            # resolution=day — per local day, penny-rounded — not
-            # _aggregate_usage's once-over-the-period rounding, which was up to 3p
-            # from v4's Billing card in 49 of 80 real periods (C acceptance 7).
-            from billing import bill_net_from_day_rollups
-            out["usage"]["net_cost"] = bill_net_from_day_rollups(
-                store.get_day_rollups(utc_start, utc_end, tz_name))
+            # a billing period's `period_end` is the next one's start; the others' is their last day
+            _last = meta["period_end"] if kind != "billing" else (
+                __import__("datetime").date.fromisoformat(meta["period_end"])
+                - __import__("datetime").timedelta(days=1)).isoformat()
+            out["usage"] = _usage_facet(store, cfg, utc_start, utc_end, tz_name, meta["period_start"], _last)
         if "carbon" in include:
             # NB `_aggregate_insights` takes no tz — it aggregates over a UTC
             # range and emits nothing clock-local. `_aggregate_usage` does, for
             # its peak-demand window. Their signatures differ by one argument and
             # that difference is real, not an oversight to paper over.
             out["carbon"] = _aggregate_insights(store, cfg, utc_start, utc_end)
+        if against:
+            out["against"] = _period_against(store, cfg, tz, kind, request.args, "carbon" if "carbon" in include else "usage")
         if "stats" in include:
             # The Usage Stats / Spiral rows (usage_view): one per local day at `day`,
             # one per half-hour slot at `block`, with the meters to draw them with.
@@ -8133,8 +8206,7 @@ def api_periods():
         # `include=net_cost`: each period's bill total and whether it holds any data,
         # for a picker that labels every period with its total (the Billing tab's).
         # ONE rollup query over the whole span, folded per period by local day with
-        # the bill's own per-day rule — the rule the Billing card's Total Bill is
-        # reconciled against (80 of 80 periods to the penny, .build/reconcile_v4.py).
+        # billing.bill_net_from_day_rollups: summed in full, and rounded to the penny once.
         include = {x.strip() for x in (request.args.get("include") or "").split(",") if x.strip()}
         if include - {"net_cost", "carbon", "rows"}:
             return jsonify({"error": "include: unknown facet(s) %s"
@@ -8168,17 +8240,14 @@ def api_periods():
                 lo = _bisect.bisect_left(days, p["start"])
                 hi = _bisect.bisect_left(days, p["end"])
                 rs = [r for d in days[lo:hi] for r in by_day[d]]
-                p["net_cost"] = _billing.bill_net_from_day_rollups(rs)
-                if _adj:
-                    _a = sum(v for d, v in _adj.items() if p["start"] <= d < p["end"])
-                    if _a:
-                        p["net_cost"] = round(p["net_cost"] + _a, 2)
+                p["net_cost"] = _billing.bill_net_from_day_rollups(
+                    rs, sum(v for d, v in _adj.items() if p["start"] <= d < p["end"]))
                 p["net_cost_text"] = _money(p["net_cost"], currency)   # as the picker prints it
                 p["has_data"] = bool(rs)
             if kind == "live":
                 # This Bill shows the Billing card's Total Bill — the statement's rounding (import
-                # and standing rounded once, less the export credit), not the per-day rule, which
-                # can sit pennies away (22 Nov 2026, the user: 2p apart). One bill summary, the
+                # and standing rounded once, less the export credit), not the sum of its days, which
+                # can sit a penny away (22 Nov 2026, the user). One bill summary, the
                 # Billing tab's own (billing_view.period_summary_raw → bill_card.bill_total).
                 import billing_view as _bv
                 import bill_card as _bc_t
@@ -8205,8 +8274,8 @@ def api_periods():
         if "rows" in include and out:
             # Live Power's card rows per window, folded from ONE per-day pass
             # (get_day_live_rollups) — the rows /api/billing built with six queries per
-            # window. The window's total is `net_cost` (include it): the bill's per-day
-            # rule, which the rows, each rounded on its own, can miss by a penny.
+            # window. The window's total is `net_cost` (include it): the days
+            # summed, which the rows, each rounded on its own, can miss by a penny.
             import bill_card as _bc
             import usage_view as _uv
             _cfg = load_config()
@@ -8591,11 +8660,13 @@ def _aggregate_insights(store, cfg, utc_start: str, utc_end: str) -> dict:
         sub_totals[mid]["data_start"] = row["first_block"][:10] if row and row["first_block"] else data_start
 
     # Generation mix — imp_kwh-weighted average for this period
-    generation_mix = []
+    generation_mix, mix_coverage_pct = [], None
     try:
-        generation_mix = store.get_generation_mix_for_range(utc_start, utc_end)
+        _with_mix, _all = store.get_generation_mix_coverage(utc_start, utc_end)
+        generation_mix = store.get_generation_mix_for_range(utc_start, utc_end, covered=_with_mix)
+        mix_coverage_pct = round(100.0 * _with_mix / _all, 1) if _all else None
     except Exception:
-        pass
+        logger.debug("insights: generation mix unavailable", exc_info=True)
 
 
     return {
@@ -8603,6 +8674,7 @@ def _aggregate_insights(store, cfg, utc_start: str, utc_end: str) -> dict:
         "carbon_coverage_pct":  coverage_pct,
         "data_start":           data_start,
         "generation_mix":       generation_mix,
+        "mix_coverage_pct":     mix_coverage_pct,     # the import, by kWh, in half-hours that have a mix
         "ev_carbon":            ev_carbon_block,
         "imp_kwh":              round(main_imp_kwh, 3),
         "exp_kwh":              round(main_exp_kwh, 3),

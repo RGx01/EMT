@@ -231,7 +231,7 @@ def _one(name):
 class WhatAFavouriteHolds(unittest.TestCase):
 
     def _run(self, js):
-        src = "\n".join(_one(n) for n in ("barFavStr", "barFavPick", "barFavState", "barFavBare", "barFavById", "barFavOnScreen",
+        src = "\n".join(_one(n) for n in ("barFavStr", "barFavPick", "barFavState", "barCmpNets", "barFavBare", "barFavById", "barFavOnScreen",
                                           "barFavOpenState"))
         src += """
         var barFavs = [], barFavId = null;
@@ -280,6 +280,17 @@ class WhatAFavouriteHolds(unittest.TestCase):
         self.assertEqual(got[1]["bKey"], "2026-06-01")
         self.assertEqual(got[2]["hhDate"], "2026-02-03")
         self.assertEqual(got[3]["cmpTicks"], {"own:b": {"y": False}})      # its own span's, and the others' as they were
+
+    def test_compares_credits_only_where_ticked(self):
+        """A favourite of Compare from before it had credits names none: it must still match, and open without them."""
+        got = self._run("""
+          function c(o) { return barFavState(st(Object.assign({show: 'compare'}, o)), Y); }
+          var old = c({}), on = c({credits: true, creditKind: 'all'});
+          return ['credits' in old, [on.credits, on.creditKind], 'credits' in c({cmpMeasure: 'ik', credits: true}),
+                  c({cmpMeasure: 'cr', credits: true, creditKind: 'all'}).creditKind,
+                  barFavOpenState({when: 'fixed', state: old}, st({credits: true})).credits,
+                  barFavOpenState({when: 'fixed', state: on}, st({})).credits];""")
+        self.assertEqual(got, [False, [True, "all"], False, "all", False, True])
 
     def test_on_screen_changed_or_neither(self):
         got = self._run("""

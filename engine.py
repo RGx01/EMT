@@ -5124,7 +5124,9 @@ def finalise_block(ha: HAClient, block_data: dict | None = None, interpolated: b
                                    datetime.fromisoformat(k).timestamp() -
                                    datetime.fromisoformat(start_iso).timestamp()
                                )) if start_iso else None
-            if nearest_key:
+            # no nearer than an hour (the source was down): left without, for _backfill_generation_mix
+            if nearest_key and abs(datetime.fromisoformat(nearest_key).timestamp() -
+                                   datetime.fromisoformat(start_iso).timestamp()) <= 3600:
                 mix = _current_slot_mix[nearest_key]
                 # Store mix against main meter block only — mix is a grid property,
                 # not per-meter. Storing against all meters wastes ~3x space.
@@ -5424,13 +5426,26 @@ def poll_in_progress() -> bool:
     return _poll_active
 
 
-def _fetch_carbon_intensity_range(postcode: str, from_iso: str, to_iso: str) -> dict:
-    """Fetch settled historical regional intensity for [from_iso, to_iso] and
-    return {slot_from -> intensity_gco2}. The Carbon Intensity API serves at most
-    a 14-day window per request, so callers must page. 'actual' is preferred over
-    'forecast' (actuals settle ~24h after each slot; every backfill target is far
-    older than that, so a real actual is always returned). Raises on HTTP/network
-    error so the caller can persist a resume cursor and stop."""
+def _carbon_range_pieces(from_iso: str, to_iso: str) -> list:
+    """[(from, to)] to ask for [from_iso, to_iso] in, "YYYY-MM-DDTHH:MMZ". A request that runs into the next
+    year is answered only up to 31 December 23:00, without an error, and that day's 23:30 comes only with
+    one that starts on 1 January: an answer begins a half-hour before its start (1 Jan 2027). Pure."""
+    if from_iso[:4] == to_iso[:4]:
+        return [(from_iso, to_iso)]
+    new_year = to_iso[:4] + "-01-01T00:"
+    return [(from_iso, from_iso[:4] + "-12-31T23:59Z"),
+            (new_year + "00Z", max(to_iso, new_year + "30Z"))]         # a request of no length is refused
+
+
+def _fetch_carbon_range_entries(postcode: str, from_iso: str, to_iso: str) -> list:
+    """The Carbon Intensity API's own entries for a region over [from_iso, to_iso]: the intensity
+    and the generation mix of each half-hour, over a new year too. At most 14 days a request. Raises on
+    HTTP/network error."""
+    return [e for f, t in _carbon_range_pieces(from_iso, to_iso) for e in _ask_carbon_range(postcode, f, t)]
+
+
+def _ask_carbon_range(postcode: str, from_iso: str, to_iso: str) -> list:
+    """One request of the above, inside one year."""
     import urllib.request
     import json as _json
 
@@ -5446,14 +5461,33 @@ def _fetch_carbon_intensity_range(postcode: str, from_iso: str, to_iso: str) -> 
 
     raw = data.get("data", [])
     if isinstance(raw, dict):
-        entries = raw.get("data", [])
-    elif isinstance(raw, list) and raw:
-        entries = raw[0].get("data", []) if "data" in raw[0] else raw
-    else:
-        entries = []
+        return raw.get("data", [])
+    if isinstance(raw, list) and raw:
+        return raw[0].get("data", []) if "data" in raw[0] else raw
+    return []
 
+
+def _fetch_generation_mix_range(postcode: str, from_iso: str, to_iso: str) -> dict:
+    """{slot_from: generation mix} for a region over [from_iso, to_iso], without the regional model's
+    glitches (_ci_slot_plausible)."""
+    out = {}
+    for slot in _fetch_carbon_range_entries(postcode, from_iso, to_iso):
+        mix, sf, io = slot.get("generationmix"), slot.get("from"), slot.get("intensity") or {}
+        if sf and mix and sum(float(f.get("perc") or 0) for f in mix) > 0 \
+                and _ci_slot_plausible(mix, io.get("forecast"), io.get("index")):
+            out[sf.replace("Z", "").replace("+00:00", "")] = mix
+    return out
+
+
+def _fetch_carbon_intensity_range(postcode: str, from_iso: str, to_iso: str) -> dict:
+    """Fetch settled historical regional intensity for [from_iso, to_iso] and
+    return {slot_from -> intensity_gco2}. The Carbon Intensity API serves at most
+    a 14-day window per request, so callers must page. 'actual' is preferred over
+    'forecast' (actuals settle ~24h after each slot; every backfill target is far
+    older than that, so a real actual is always returned). Raises on HTTP/network
+    error so the caller can persist a resume cursor and stop."""
     out: dict = {}
-    for slot in entries:
+    for slot in _fetch_carbon_range_entries(postcode, from_iso, to_iso):
         io = slot.get("intensity", {}) or {}
         val = io.get("actual")
         if val is None:
@@ -5880,6 +5914,89 @@ def _maybe_backfill_historical_carbon() -> None:
         _carbon_backfill_running = False
 
 
+# ── The generation mix of past half-hours ──────────────────────────────────────
+# Insights' "Grid generation mix" weighs each half-hour's mix by what was imported in it. Until 1 Jan 2027 a
+# half-hour lost its mix when it settled (_insert_block_rows_replace), so no history held one. The same API
+# gives the past: this asks for the half-hours with import and no mix, newest first, a few requests a carbon
+# tick, so it never holds the loop or the card for long. What the API has no mix for is left: `left` counts
+# it, and the history is gone over again only when a day's check finds another number.
+_MIX_BACKFILL_KEY = "mix_backfill"                   # store_meta: {"from", "before"} sweeping, {"left", "checked"} done. The betas'
+                                                     # "mix_backfill_state" is not read: what they left is asked for again
+_MIX_WINDOW_DAYS = 13                                # the API's limit is 14, exclusive (the carbon backfill)
+_MIX_WINDOWS_A_TICK = 4
+_mix_backfill_running = False
+
+
+@job("carbon_backfill")
+async def _backfill_generation_mix(now=None) -> int:
+    """One tick's worth of the above. Returns the half-hours filled. Database work on the loop thread, the
+    fetch off it, as _run_historical_carbon_backfill."""
+    now = now or datetime.now(timezone.utc).replace(tzinfo=None)
+    horizon = (now - timedelta(hours=1)).isoformat(timespec="seconds")   # the one just ended is finalise's
+    store = _store                                                       # a restore swaps it: see below
+    state = store.get_meta(_MIX_BACKFILL_KEY, {}) or {}
+    before, top = state.get("before"), state.get("from") or horizon      # `top`: where this sweep began
+    if not before:
+        if state.get("checked") and now - datetime.fromisoformat(state["checked"]) < timedelta(hours=24):
+            return 0
+        if state.get("checked") and store.count_blocks_missing_mix(horizon) == state.get("left"):
+            store.set_meta(_MIX_BACKFILL_KEY, dict(state, checked=now.isoformat()))
+            return 0
+        before = horizon
+    filled, loop = 0, asyncio.get_running_loop()
+    for _ in range(_MIX_WINDOWS_A_TICK):
+        last = store.get_latest_block_missing_mix(before)
+        if last is None:
+            left = store.count_blocks_missing_mix(top)      # not one that came since: a day's check finds it
+            store.set_meta(_MIX_BACKFILL_KEY, {"left": left, "checked": now.isoformat()})
+            logger.info("_backfill_generation_mix: history done, %d half-hour(s) have no mix at the source", left)
+            break
+        end = datetime.fromisoformat(last) + timedelta(minutes=30)
+        start = end - timedelta(days=_MIX_WINDOW_DAYS)
+        by_region: dict = {}
+        for bs in store.get_blocks_missing_mix(start.isoformat(), end.isoformat()):
+            by_region.setdefault(store.get_postcode_prefix_at(bs)[0] or _get_postcode(), []).append(bs)
+        for oc, starts in by_region.items():
+            try:
+                got = await loop.run_in_executor(None, _fetch_generation_mix_range, oc,
+                                                 start.strftime("%Y-%m-%dT%H:%MZ"), end.strftime("%Y-%m-%dT%H:%MZ"))
+            except Exception as e:
+                logger.warning("_backfill_generation_mix: fetch failed for the 13 days to %s: %s — will try again",
+                               end.date(), e)
+                store.set_meta(_MIX_BACKFILL_KEY, {"from": top, "before": before})
+                return filled
+            if store is not _store:                         # restored while it was asked: the next tick starts there
+                return filled
+            # each in the slot that contains it: 30 minutes from the hour or the half
+            slot = {bs: bs[:14] + ("00" if bs[14:16] < "30" else "30") for bs in starts}
+            filled += store.fill_generation_mix({bs: got[k] for bs, k in slot.items() if k in got})
+        before = start.isoformat()
+        store.set_meta(_MIX_BACKFILL_KEY, {"from": top, "before": before})
+        logger.info("_backfill_generation_mix: back to %s, %d half-hour(s) filled so far this tick",
+                    start.date(), filled)
+    return filled
+
+
+def _maybe_backfill_generation_mix() -> None:
+    """Schedule the above as a task on the loop: after the carbon backfill, never beside it or what it waits for."""
+    global _mix_backfill_running
+    if (_store is None or not _get_postcode() or _mix_backfill_running or _carbon_backfill_running
+            or _store.get_meta("carbon_paused", None) or _coord.admission("carbon_backfill")[0] != ADMIT):
+        return
+
+    async def _task():
+        global _mix_backfill_running
+        try:
+            await _backfill_generation_mix()
+        except Exception as e:
+            logger.warning("_backfill_generation_mix failed: %s", e)
+        finally:
+            _mix_backfill_running = False
+
+    _mix_backfill_running = True
+    asyncio.get_running_loop().create_task(_task())
+
+
 def _ci_slot_plausible(mix, intensity, ci_index) -> bool:
     """BL-38: reject a physically-impossible regional generation-mix / intensity slot.
 
@@ -5887,17 +6004,22 @@ def _ci_slot_plausible(mix, intensity, ci_index) -> bool:
     inferred, not metered) and for a small region it occasionally emits a degenerate slot —
     one fuel ~100% with the rest ~0, and a collapsed 0 gCO2/kWh — e.g. 'solar 97% at 21:30'.
     Stored verbatim it corrupts the donut, the 48h chart AND (via intensity) the block carbon.
-    Reject the glitch signature so the previous good slot stands; genuine mixes never trip it
-    (real single-fuel maxima sit ~70-80%; GB intensity is never 0). Never rejects on a parse
+    Reject the glitch signature so the previous good slot stands. Never rejects on a parse
     error (returns True). Pure — unit-tested.
+
+    A region is not Great Britain (1 Jan 2027): North Scotland is nearly all wind at 0 g for weeks on end, South
+    Scotland and North East England reach 0 g on wind and nuclear, and South Wales is often 95% gas or more.
+    So one fuel at 95% is a glitch only where it is not wind, hydro, nuclear or gas; and 0 g only where the
+    mix does not bear it out: none given, solar the largest, or over 5% from what burns.
     """
     try:
-        if mix:
-            top = max((float(f.get("perc") or 0.0) for f in mix), default=0.0)
-            if top >= 95.0:
-                return False
-        if intensity is not None and float(intensity) <= 0.0:
+        perc = {f.get("fuel"): float(f.get("perc") or 0.0) for f in mix or []}
+        top = max(perc, key=perc.get) if perc else None
+        if top is not None and perc[top] >= 95.0 and top not in ("wind", "hydro", "nuclear", "gas"):
             return False
+        if intensity is not None and float(intensity) <= 0.0:
+            burnt = sum(perc.get(k, 0.0) for k in ("gas", "coal", "biomass", "other"))
+            return float(intensity) == 0.0 and top is not None and perc[top] > 0 and top != "solar" and burnt <= 5.0
     except Exception:
         return True
     return True
@@ -5931,8 +6053,7 @@ async def _tick_carbon_intensity() -> float | None:
             None, _fetch_carbon_intensity, postcode)
         good = []
         for slot in slots:
-            # BL-38: drop an implausible regional-model glitch slot (one fuel ~100% /
-            # 0 gCO2/kWh) so it never reaches the donut, the 48h chart or block carbon —
+            # BL-38: drop an implausible regional-model glitch slot (_ci_slot_plausible) so it never reaches the donut, the 48h chart or block carbon —
             # the previous good slot stands (get_nearest_carbon_intensity falls back).
             if not _ci_slot_plausible(slot.get("generationmix"),
                                       slot.get("intensity_forecast"),
@@ -5967,6 +6088,10 @@ async def _tick_carbon_intensity() -> float | None:
         except Exception as e:
             logger.warning("_tick_carbon_intensity: historical backfill "
                            "schedule failed: %s", e)
+        try:
+            _maybe_backfill_generation_mix()
+        except Exception as e:
+            logger.warning("_tick_carbon_intensity: generation mix backfill schedule failed: %s", e)
     except urllib.error.HTTPError as e:
         logger.warning("_tick_carbon_intensity: HTTP %s for postcode %s", e.code, postcode)
     except urllib.error.URLError as e:
@@ -7911,6 +8036,61 @@ def _keep_current_tariff_prices(channel, tariff_code, kind, sched) -> None:
             _keep_tariff_prices(tariff_code, cur.get("valid_from"), kind, sched, cur.get("valid_to"))
     except Exception as e:
         logger.warning("tariff prices: %s %s current not kept (%s)", channel, kind, e)
+
+
+def _standing_by_agreement(sched, tariff_code):
+    """`sched`, the running import tariff's standing charge, from its agreement's start only, with each
+    earlier agreement's own before it — as the unit rates are stitched. A tariff is on sale before (and
+    since long before) an account joins it, so its published charge also covers the last days of the old
+    one: a half-hour settling a day or two after a switch had the new charge written over the right one
+    (1 Jan 2027, found beside EMT-Lite: a product on sale the day before the agreement began).
+
+    The earlier ones are the stored prices (`tariff_prices`, ex VAT, kept while each was running or
+    fetched once since) — no request is made. A day no stored price covers resolves None, and the
+    half-hour keeps what it has. With no agreement known for the running tariff, `sched` as it is.
+    The running one is not ended at its `valid_to`: after a switch, until discovery sees it, the old
+    charge is the best one known."""
+    from kraken_api_client import KrakenAPIClient
+    from kraken_ingester import normalise_to_naive_utc
+    from kraken_rates import RateSchedule, _clip_periods
+    try:
+        ags = _agreement_info("import").get("agreements") or []
+        cur = KrakenAPIClient._current_agreement(ags) if ags else None
+        if not cur or not cur.get("valid_from") or cur.get("tariff_code") != tariff_code:
+            return sched
+        since = normalise_to_naive_utc(cur["valid_from"])
+        src = getattr(sched, "raw", None) or sched
+        vat = _vat_context("import")
+        inc = _clip_periods(src._periods, since, None)
+        exc = _clip_periods(src.exc._periods, since, None) if src.exc is not None else []
+        if not inc:
+            return sched
+        windows = {}                          # (tariff, from) -> the agreement's end
+        for a in ags:
+            if a.get("tariff_code") and a.get("valid_from") and a.get("valid_to"):
+                vf = normalise_to_naive_utc(a["valid_from"])
+                if vf < since:
+                    windows[(a["tariff_code"], vf)] = min(normalise_to_naive_utc(a["valid_to"]), since)
+        before = []
+        for p in (_store.get_tariff_prices() if _store is not None else []):
+            end = windows.get((p["tariff_code"], p["agreement_from"]))
+            if p["kind"] == "standing" and end and p["value_exc"] is not None:
+                before += _clip_periods([(p["valid_from"], p["valid_to"], p["value_exc"])],
+                                        p["agreement_from"], end)
+        if before:
+            before = RateSchedule(before, before).with_vat(vat)
+            inc = before._periods + inc
+            exc = before.exc._periods + exc if exc else exc
+        out = RateSchedule(inc, exc or None).with_vat(vat)
+        out.by_agreement = True                # each day's own: the re-fetch may compare with it
+        # every charge these tariffs have had, ex VAT, the running one's from before its agreement
+        # too: what a day given the wrong one can hold (`_standing_mistaken`)
+        out.charges = {round(float(v), 6) for _a, _b, v in exc + (src.exc._periods if src.exc else [])}
+        return out
+    except Exception as e:
+        logger.warning("standing charge: not matched to the agreements (%s) — the running tariff's "
+                       "used throughout", e)
+        return sched
 
 
 # G2b (tariff prices design §4): the closed agreements' prices the refresh does not fetch — import's
@@ -10889,9 +11069,9 @@ async def _refresh_kraken_rate_schedules() -> None:
                 _kraken_client, imp["product_code"], imp["tariff_code"],
                 vat=_vat_context("import"), period_from=_rate_history_from("import"))
             if not sc.is_empty():
-                _kraken_standing_schedule = sc
                 _rest_answered("standing", imp["tariff_code"])
                 _keep_current_tariff_prices("import", imp["tariff_code"], "standing", sc)
+                _kraken_standing_schedule = _standing_by_agreement(sc, imp["tariff_code"])
             else:
                 # Kept either way (an empty answer never replaced it); said when it had periods.
                 _rest_went_empty("standing", imp["tariff_code"], _kraken_standing_schedule,
@@ -13313,6 +13493,7 @@ _REFETCH_TTL_S = 3600               # a preview older than this is stale
 _REFETCH_KWH_EPS = 0.0005
 _REFETCH_GBP_EPS = 0.00001          # a thousandth of a penny (settlement_state's tolerance)
 _REFETCH_PARTS = ("kwh", "bill")
+_REFETCH_STANDING_EPS = 0.0001      # £/day: below it is how the charge was rounded, not another charge
 _refetch_state: dict = {"status": "idle"}
 _refetch_preview: dict = {}         # the one preview held: {token, ...}
 
@@ -13509,6 +13690,111 @@ def _refetch_diff(facts: dict, octo: dict) -> list:
     return rows
 
 
+def _refetch_standing(store, utc_from: str, utc_to: str) -> list:
+    """[{day, from, to, stored, tariff}]: the range's local days whose standing charge is
+    not their own tariff's (1 Jan 2027: the old tariff's last day given the new one's charge, and days a
+    v4 import filed by the UTC date). A day is charged once, so it is compared and written whole: one whose
+    half-hours are all in the range, or that starts in a range of a day or more (a long selection comes
+    in 31-day pieces, which a clock change puts off local midnight). Part of a day is not enough. `stored` is the charge the bill reads — the day's first half-hour
+    that has one — so a day that bills right is left alone whatever its other half-hours hold.
+    Only against a schedule matched to the agreements (`_standing_by_agreement`): the running tariff's
+    alone says nothing of an earlier tariff's day."""
+    import block_store as _bs
+    if not getattr(_kraken_standing_schedule, "by_agreement", False):
+        return []
+    tz = _iog_site_tz()
+    # 23: a whole day, the clocks going forward
+    long = datetime.fromisoformat(utc_to) - datetime.fromisoformat(utc_from) >= timedelta(hours=23)
+    out, d = [], datetime.fromisoformat(_local_date_of_utc(utc_from, tz)).date()
+    while True:
+        a, b = (x[:19] for x in _bs.local_date_to_utc_bounds(d.isoformat(), tz))
+        if a >= utc_to[:19]:
+            return out
+        held = store.get_standing_charges(a, b)
+        if held and ((long and a >= utc_from[:19])
+                     or (held[0][0] >= utc_from[:19] and held[-1][0] < utc_to[:19])):
+            due = _kraken_standing_resolver(d.isoformat() + "T12:00:00")     # as `_standing_for`
+            stored = next((v for _s, v in held if v > 0), 0.0)
+            if due is not None and 0.0 <= due <= 2.0 and abs(stored - due) > _REFETCH_STANDING_EPS:
+                out.append({"day": d.isoformat(), "from": a, "to": b, "stored": stored, "tariff": due})
+        d += timedelta(days=1)
+
+
+_STANDING_CHECKED_KEY = "standing_checked"        # the schedule the stored days were last checked against
+_STANDING_CORRECTED_KEY = "standing_corrected"    # [{day, stored, tariff, at}]: what was put right
+
+
+def _standing_mistaken(day: str, stored: float) -> bool:
+    """Whether `stored` is a charge the day can only have been given by mistake: another of the
+    account's own tariffs' (at any VAT rate there has been), or its own and a neighbour's added
+    together (v4's import put the spring clock change's two days on one date). Any other figure — a
+    deal, a payment method, a user's own correction — is not EMT's to change, nor is a day with none."""
+    import vat_calendar as _vc
+    near = lambda v: abs(stored - v) <= _REFETCH_STANDING_EPS
+    vats = {r for _d, r in _vc._merged(_vat_context("import"))} | {_vc.DEFAULT_RATE}
+    if stored <= 0:
+        return False
+    if any(near(c * (1.0 + r) / 100.0) for c in _kraken_standing_schedule.charges for r in vats):
+        return True
+    d = datetime.fromisoformat(day).date()
+    a, own, b = (_kraken_standing_resolver((d + timedelta(days=n)).isoformat() + "T12:00:00") or 0.0
+                 for n in (-1, 0, 1))
+    return near(a + own) or near(own + b)
+
+
+async def _put_standing_days_right() -> int:
+    """Correct the stored days whose standing charge is another tariff's (1 Jan 2027, decided by the
+    user: by itself, told in the changelog): the old tariff's last days, settled before the charge was
+    matched to the agreements, and days an early v4 import filed by the UTC date. The whole history is
+    read, a month at a time, once for each schedule — again only when the prices known change, as when
+    an earlier agreement's are fetched — with no request made. Each day's old and new charge is kept
+    (`standing_corrected`). Returns the days corrected."""
+    import hashlib
+    import json
+    sched, store = _kraken_standing_schedule, _store
+    if store is None or not getattr(sched, "by_agreement", False):
+        return 0
+    try:
+        sig = hashlib.sha256(json.dumps([sched._periods, sorted(sched.charges)]).encode()).hexdigest()[:16]
+        first, last = store.block_span("electricity_main")
+        if not first or store.get_kraken_state(_STANDING_CHECKED_KEY) == sig:
+            return 0
+        import block_store as _bs
+        tz = _iog_site_tz()
+        d = datetime.fromisoformat(_local_date_of_utc(first, tz)).date()
+        end = datetime.fromisoformat(_local_date_of_utc(last, tz)).date() + timedelta(days=1)
+        midnight = lambda x: _bs.local_date_to_utc_bounds(x.isoformat(), tz)[0][:19]
+        found = []
+        while d < end:
+            e = min(d + timedelta(days=28), end)
+            found += [x for x in _refetch_standing(store, midnight(d), midnight(e))
+                      if _standing_mistaken(x["day"], x["stored"])]
+            d = e
+            await asyncio.sleep(0)                   # the loop breathes between months
+        if _kraken_standing_schedule is not sched or _store is not store:
+            return 0                                 # replaced meanwhile: the next cycle checks
+        at = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0).isoformat()
+        done = []
+        with store.batch():
+            for x in found:
+                # as it is now: an import or a re-fetch may have written the day since it was read
+                if x in _refetch_standing(store, x["from"], x["to"]):
+                    store.set_standing_charge(x["from"], x["to"], x["tariff"])
+                    done.append({"day": x["day"], "stored": x["stored"], "tariff": x["tariff"], "at": at})
+            if done:
+                kept = json.loads(store.get_kraken_state(_STANDING_CORRECTED_KEY) or "[]")
+                store.set_kraken_state(_STANDING_CORRECTED_KEY, json.dumps(kept + done))
+            store.set_kraken_state(_STANDING_CHECKED_KEY, sig)
+        for x in done:
+            logger.info("standing charge: %s held another tariff's — %.4f → %.4f £/day",
+                        x["day"], x["stored"], x["tariff"])
+        logger.info("standing charge: %s to %s checked, %d day(s) corrected", first[:10], last[:10], len(done))
+        return len(done)
+    except Exception as e:
+        logger.warning("standing charge: the stored days were not checked: %s", e, exc_info=e)
+        return 0
+
+
 @job("range_refetch")
 async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) -> dict:
     """Fetch the range from Octopus into memory and work out what differs. Writes nothing.
@@ -13530,10 +13816,11 @@ async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) 
         octo = await _refetch_octopus(_store, utc_from, utc_to, parts, facts)
         no_bill = (octo.pop("_meta", None) or {}).get("no_bill") or []
         rows = _refetch_diff(facts, octo)
+        standing = _refetch_standing(_store, utc_from, utc_to) if "bill" in parts else []
         token = _secrets.token_hex(8)
         _refetch_preview = {"token": token, "from": utc_from, "to": utc_to, "parts": list(parts),
                             "made": datetime.now(timezone.utc).timestamp(), "fp": fp,
-                            "rows": rows, "octo": {r["start"]: octo[r["start"]] for r in rows}}
+                            "standing": standing, "rows": rows, "octo": {r["start"]: octo[r["start"]] for r in rows}}
         summary = {"checked": len(facts), "differ": len(rows),
                    "kwh": sum("kwh" in r for r in rows), "export": sum("export" in r for r in rows),
                    "bill": sum("bill" in r for r in rows),
@@ -13541,9 +13828,9 @@ async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) 
                    "corrected": sum(bool(r.get("bill", {}).get("corrected"))
                                     and not r["bill"].get("held") for r in rows),
                    "devices": sum(bool(r.get("bill", {}).get("devices")) for r in rows),
-                   "no_bill": len(no_bill)}
+                   "no_bill": len(no_bill), "standing": len(standing)}
         st.update({"status": "done", "phase": "preview", "token": token, "summary": summary,
-                   "rows": rows[:500]})
+                   "rows": rows[:500], "standing": standing})
         logger.info("range re-fetch: preview %s..%s — %s", utc_from, utc_to, summary)
         return summary
     except Exception as e:
@@ -13567,6 +13854,9 @@ def refetch_apply_check(token: str, store=None) -> "str | None":
         return "that preview is over an hour old — preview again"
     if st is None or _refetch_fp(st, p["from"], p["to"]) != p["fp"]:
         return "the range has changed since the preview — preview again"
+    # its days can reach past the range's end, which the fingerprint does not cover
+    if p.get("standing") and _refetch_standing(st, p["from"], p["to"]) != p["standing"]:
+        return "the range has changed since the preview — preview again"
     return None
 
 
@@ -13585,7 +13875,7 @@ async def run_refetch_apply(token: str) -> dict:
     global _refetch_preview
     st, p = _refetch_state, _refetch_preview
     done = {"kwh": 0, "export": 0, "bill": 0, "held": 0, "not_settled": 0, "after_kwh": 0,
-            "corrections": 0}
+            "corrections": 0, "standing": 0}
     try:
         _jc.mark("range_refetch", status="running")
         st.update({"status": "running", "phase": "applying"})
@@ -13614,6 +13904,11 @@ def _refetch_write(p: dict, mpan: str, done: dict) -> None:
     wait = _bill_split_wait(store)
     bills, splits = _bill_ask(store, mpan), _split_ask(store)
     before = (_snapshot(wait), _snapshot(bills), _snapshot(splits))
+    for d in p.get("standing") or []:
+        store.set_standing_charge(d["from"], d["to"], d["tariff"])
+        done["standing"] += 1
+        logger.info("range re-fetch: %s — standing charge %.4f → %.4f £/day, its own tariff's",
+                    d["day"], d["stored"], d["tariff"])
     for r in p["rows"]:
         s, o = r["start"], p["octo"][r["start"]]
         # imported history keeps its own kWh: a difference there is reported, not written
@@ -14449,6 +14744,8 @@ async def kraken_poll_task(ha: HAClient):
             _maybe_settle_history()
             # G2b: a closed agreement's prices not kept yet, a few a cycle, once ever
             await _fetch_closed_agreement_prices()
+            # the stored days whose standing charge is another tariff's (once per schedule)
+            await _put_standing_days_right()
             # a history recorded with another supplier, read from this one once (8 Dec 2026)
             await _maybe_reread_since_agreement(ingester)
             summary = await ingester.poll()

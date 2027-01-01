@@ -233,6 +233,13 @@ def period_billing(store, cfg, tz_name, utc_start, utc_end, meta):
 AFTER_CREDITS = " after credits"             # said beside a total that has them off
 
 
+def _bill_days(store, tz) -> list:
+    """Every bill period, [(first day, day after the last)], ISO: what account_credits.credit_day keeps a credit in."""
+    import billing as _billing
+    return [(ps.date().isoformat(), pe.date().isoformat())
+            for ps, pe in _billing.get_billing_periods_from_config_periods(store.get_config_periods(), tz=tz)]
+
+
 def period_credits(store, tz, periods) -> list:
     """£ of credits on each period's card, [(first day, day after the last)]; zeros where the store cannot say."""
     try:
@@ -241,7 +248,7 @@ def period_credits(store, tz, periods) -> list:
             return [0.0] * len(periods)
         pence = _credits.credits_by_period(
             credits, store.get_account_statements(), periods, tz,
-            today=datetime.now(timezone.utc).astimezone(tz).date().isoformat())
+            today=datetime.now(timezone.utc).astimezone(tz).date().isoformat(), bills=_bill_days(store, tz))
         return [round(p / 100.0, 2) for p in pence]
     except Exception:
         return [0.0] * len(periods)
@@ -258,7 +265,8 @@ def credit_rows(store, tz, ps, pe, utc_start, utc_end, currency, summary):
                                   ps.date().isoformat(), pe.date().isoformat(), utc_start, utc_end, tz,
                                   currency=currency, bill_total=_card.bill_total(summary) if summary else None,
                                   statements=store.get_account_statements(),
-                                  today=datetime.now(timezone.utc).astimezone(tz).date().isoformat())
+                                  today=datetime.now(timezone.utc).astimezone(tz).date().isoformat(),
+                                  bills=_bill_days(store, tz))
     except Exception:
         return []
 

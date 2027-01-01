@@ -14,16 +14,17 @@ no store, no clock.
                               the credit was made — Octopus pays them in order (§5). No match, no hour:
                               never guessed;
   * card_rows(...)          — the rows bill_card's card gains for a bill period: each statement whose period
-                              ends in it, with its credits and corrections; in the period holding today, the
-                              credits not on a statement yet; their total and the bill after them; the events
+                              ends in it, with its credits and corrections; the credits not on a statement
+                              yet, by credit_day; their total and the bill after them; the events
                               taken part in during the period, with their Octopoints; the points held now.
                               Rows of the card's own kinds, every figure formatted, so the page, the PDF and
                               the copy print them as they print the rest. With no statement held (none
                               fetched yet), the credits by the date they were posted, as first built;
+  * credit_day(...)         — the one day a credit counts on, in every view: its own date, kept inside the bill
+                              the card lists it on;
   * credits_by_period(...)  — what each of several periods' cards counts, in pence, for the totals quoted
                               away from the card (the period picker, the Overview's cards);
-  * usage_credits(...)      — the counted credits as Usage Stats draws them: each on one local day, its own
-                              date kept inside the bill the card lists it on, and whether it is free electricity;
+  * usage_credits(...)      — the counted credits as Usage Stats draws them: each on its credit_day, and whether it is free electricity;
   * without_account_numbers — a referral credit's title names the other customer's account: never stored.
 """
 import re
@@ -134,10 +135,30 @@ def placed_day(c: dict, statements: list, tz=None, today: str = None):
     return (c.get("posted_date") or "")[:10]
 
 
-def credits_by_period(credits, statements, periods, tz=None, today: str = None) -> list:
+def credit_day(c: dict, statements: list, bills, tz=None, today: str = None):
+    """The local day `c` counts on, in every view: its posted date, moved to the nearest day of the bill that lists
+    it where that date is outside it. So a bill holds its card's credits, and a month or a year those dated in it.
+    The bill is placed_day's; but one on no statement yet stays in the bill it is dated in until a statement issued
+    after that bill ended is held without it, and only then is it the current bill's. By `today` alone a December
+    credit counted in the new year from 1 January, and in January's bill until December's statement came (1 Jan
+    2027, the user). `bills`: the bill periods, [(first day, day after the last)], ISO; with none, placed_day."""
+    at, day = placed_day(c, statements, tz, today), (c.get("posted_date") or "")[:10]
+    if not bills:
+        return at
+    if statements and not statement_of(c, statements, tz):
+        end = next((to for frm, to in bills if frm <= day < to), None)
+        if end and not any((st.get("issued_date") or "") >= end for st in statements):
+            return day
+    for frm, to in bills:
+        if at and frm <= at < to:
+            return min(max(day, frm), (datetime.fromisoformat(to) - timedelta(days=1)).date().isoformat())
+    return day
+
+
+def credits_by_period(credits, statements, periods, tz=None, today: str = None, bills=None) -> list:
     """The counted credits of each period, pence — the "Credits" line card_rows gives it. `periods`:
-    [(first day, day after the last)], ISO, in any order; they may overlap (a bill and its year)."""
-    days = [(placed_day(c, statements, tz, today), c["gross_p"]) for c in credits or [] if counted(c)]
+    [(first day, day after the last)], ISO, in any order; they may overlap (a bill and its year). `bills`: credit_day's."""
+    days = [(credit_day(c, statements, bills, tz, today), c["gross_p"]) for c in credits or [] if counted(c)]
     return [sum(p for d, p in days if d and frm <= d < to) for frm, to in periods]
 
 
@@ -209,17 +230,12 @@ def usage_credits(credits, statements, periods, tz=None, today: str = None) -> l
     """[{day, free, title, gbp}] for Usage Stats, oldest first: each counted credit on its posted date, moved to
     the nearest day of the bill period card_rows lists it in where that date is outside it — so a bill's bars and
     its card hold the same credits. Neither supplier says which day a credit's electricity was used (27 Dec 2026).
-    `periods`: the bill periods, [(first day, day after the last)], ISO; `today`: for a credit on no statement yet,
-    which the card lists in the period holding today."""
+    `periods`: the bill periods, [(first day, day after the last)], ISO; `today`: for a credit on no statement yet
+    (credit_day)."""
     out = []
     for c in _sort([c for c in credits or [] if counted(c)]):
-        day, at = c["posted_date"][:10], placed_day(c, statements, tz, today)
-        for frm, to in periods or []:
-            if at and frm <= at < to:
-                last = (datetime.fromisoformat(to) - timedelta(days=1)).date().isoformat()
-                day = min(max(day, frm), last)
-                break
-        out.append({"day": day, "free": is_free_electricity(c), "gbp": round(c["gross_p"] / 100.0, 2),
+        out.append({"day": credit_day(c, statements, periods, tz, today) if periods else c["posted_date"][:10],
+                    "free": is_free_electricity(c), "gbp": round(c["gross_p"] / 100.0, 2),
                     "title": STATEMENT_TITLES.get(c.get("reason_code") or "")
                     or without_account_numbers(c.get("title")) or "Credit"})
     return out
@@ -235,27 +251,28 @@ def _sort(cs):
 
 
 def card_rows(credits, events, points, local_from: str, local_to: str, utc_from: str, utc_to: str, tz,
-              currency: str = "£", bill_total=None, statements=None, today: str = None) -> list:
+              currency: str = "£", bill_total=None, statements=None, today: str = None, bills=None) -> list:
     """The rows for the bill period [local_from, local_to) — local dates, YYYY-MM-DD, the end exclusive —
     and its UTC span [utc_from, utc_to). `statements`: the statements held ([] or None: none fetched yet — the
     credits by their posted date, as first built). `today`: the local date, for the credits not on a statement
-    yet. `points`: {points, worth_p} or None. `bill_total`: the card's Total Bill (£), for the bill after
+    yet. `bills`: credit_day's, so that a month or a year lists those dated in it. `points`: {points, worth_p} or None. `bill_total`: the card's Total Bill (£), for the bill after
     credits. [] where the period has no credit and no event."""
     groups = []                                     # [(heading, credits, correction heading)]
     if statements:
         on = {}
         for c in credits or []:
+            if not local_from <= (credit_day(c, statements, bills, tz, today) or "") < local_to:
+                continue
             st = statement_of(c, statements, tz)
             on.setdefault(str(st["id"]) if st else "before" if before_statements(c, statements, tz) else None,
                           []).append(c)
         for st in sorted(statements, key=lambda x: (x.get("issued_date") or "", str(x.get("id")))):
-            if local_from <= charged_day(st) < local_to and on.get(str(st["id"])):
+            if on.get(str(st["id"])):
                 groups.append(("Credits on your statement of " + _span(st), on[str(st["id"])],
                                "Corrections on this statement"))
-        early = [c for c in on.get("before") or [] if local_from <= (c.get("posted_date") or "") < local_to]
-        if early:                                   # older than any statement held: by its own date
-            groups.append(("Credits dated in this period", early, "Corrections"))
-        if today and local_from <= today < local_to and on.get(None):
+        if on.get("before"):                        # older than any statement held: by its own date
+            groups.append(("Credits dated in this period", on["before"], "Corrections"))
+        if on.get(None):
             groups.append(("Not on a statement yet", on[None], "Corrections"))
     else:
         paid = [c for c in credits or [] if local_from <= (c.get("posted_date") or "") < local_to]

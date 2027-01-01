@@ -297,25 +297,23 @@ def get_billing_periods_from_config_periods(config_periods, tz):
     return periods
 
 
-def bill_net_from_day_rollups(rows) -> float:
-    """The bill's total over local-day rollups (`BlockStore.get_day_rollups`): per
-    day, on the MAIN meter, round(round(imp,4) + round(standing,4) - round(exp,4), 2),
-    summed. The same rule as `BlockStore.compute_period_net` — the Billing card —
-    whose per-day penny rounding is what makes a bill's total; sub-meters attribute
-    the main meter's supply and never add to it.
+def bill_net_from_day_rollups(rows, extra=0.0) -> float:
+    """A period's net over local-day rollups (`BlockStore.get_day_rollups`): per day, on the
+    MAIN meter, import + standing - export (£ to 6 dp), summed, plus `extra`, and
+    rounded to the penny once. The same rule as `BlockStore.compute_period_net`; sub-meters
+    attribute the main meter's supply and never add to it.
 
-    ONE derivation for every surface (C §7.1, 30 Sep 2026). `_aggregate_usage`
-    rounds once over the whole period instead, and against v4's Billing card on a
-    real database it was up to 3p out in 49 of 80 periods; this was 0p in all 80
-    (`.build/reconcile_v4.py`)."""
-    total = 0.0
+    ONE derivation for every surface (C §7.1, 30 Sep 2026). Until 1 Jan 2027 each day was
+    rounded to the penny first, v4's rule. A supplier rounds a bill once: over 43 real bills,
+    days rounded first were up to 3p off the card, and 13 agreed; rounded once, up to 1p, and 38."""
+    total = extra
     for r in rows:
         if r.get("meter_id") != "electricity_main":
             continue
-        total += round(round(r.get("imp_cost") or 0.0, 4)
-                       + round(r.get("standing_charge") or 0.0, 4)
-                       - round(r.get("exp_cost") or 0.0, 4), 2)
-    return round(total, 2)
+        total += (round(r.get("imp_cost") or 0.0, 6)
+                  + round(r.get("standing_charge") or 0.0, 6)
+                  - round(r.get("exp_cost") or 0.0, 6))
+    return round(round(total, 6), 2)
 
 
 
@@ -506,7 +504,7 @@ def _summarise(records, period_start, period_end, store=None, *, tz_name, statem
     main_export_raw = {"kwh": 0.0, "cost": 0.0}  # raw main meter export totals
     # Main-meter-only daily accumulators for total_cost, when no store is given.
     # Matches _fmt_total in server.py: raw main meter imp/exp/sc per day,
-    # rounded to 4dp, net_cost = round(imp + sc - exp, 2) per day, summed.
+    # rounded to 6dp, net = imp + sc - exp per day, summed, rounded to the penny once.
     # Sub-meter per-block subtraction is used for the detailed rate breakdown
     # display only — not for total_cost.
     _main_day_imp = defaultdict(float)
@@ -747,10 +745,8 @@ def _summarise(records, period_start, period_end, store=None, *, tz_name, statem
         _t["kwh"]      = round(_t["kwh"], 3)
         _t["cost"]     = round(_t["cost"], 3)
         _t["cost_exc"] = round(_t["cost_exc"], 3)
-    # total_cost = sum of daily net_cost values.
-    # Same method as the Usage Stats rows (usage_view): round each day's imp/sc/exp to 4dp,
-    # compute net = round(imp + sc - exp, 2) per day, sum across days.
-    # This ensures billing chart total agrees with Usage Stats at every level.
+    # total_cost: each day's imp + sc - exp, each at 6dp as the Usage Stats rows have them
+    # (usage_view), summed and rounded to the penny once, as a bill is.
     # Compute total_cost via BlockStore.compute_period_net — the single shared
     # implementation used by Live Power, Usage Stats and billing chart.
     # Fall back to local accumulation if store not provided.
@@ -798,15 +794,12 @@ def _summarise(records, period_start, period_end, store=None, *, tz_name, statem
                     else:
                         _main_day_imp[_blk_day] += ch[5]
         _daily_nets = [
-            round(
-                round(_main_day_imp[_d], 4)
-                + round(_main_day_sc.get(_d, 0.0), 4)
-                - round(_main_day_exp.get(_d, 0.0), 4),
-                2
-            )
+            round(_main_day_imp[_d], 6)
+            + round(_main_day_sc.get(_d, 0.0), 6)
+            - round(_main_day_exp.get(_d, 0.0), 6)
             for _d in sorted(_main_day_imp)
         ]
-        total_cost = round(sum(_daily_nets), 2)
+        total_cost = round(round(sum(_daily_nets), 6), 2)
 
     # Collect main meter read_start / read_end for the raw import header
     _main_key = next((k for k in meter_totals if "Electricity Main / Import" in k

@@ -5,6 +5,73 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2027.1.1] — 2027-01-01
+
+- **Insights says where a difference in cost came from.** On the Usage tab, comparing a month or year now shows the
+  steps from the earlier net cost to this one, as Compare does in Usage Stats: using more or less from the grid, the
+  cheap rate's share, the rates, the standing charge, your export and its price. They add up to the difference. Below
+  them, each device and the house show what they used more or less. The old list could count the same pounds twice.
+- **Credits in Compare.** Usage Stats' **Compare** now has the **Inc. credits** box, for the net cost and the net p/kWh:
+  what you paid a day, after what your supplier credited to you. Choose **Free electricity** or **All credits**, as on
+  the other charts. The table gains a Credits column, **Where from** shows how much of a difference they made, and
+  hovering a dot lists that month's. **Credits** can also be compared by itself. The box is off until you tick it.
+- **Credits on Insights' Usage tab.** Tick **Inc. credits** to take your supplier's credits off the net cost. It is the
+  same setting as on Usage Stats.
+- **Net rate on Insights.** The Usage tab shows what each kWh you imported cost you all told: import and standing
+  charge, less your export and any credits you include. It sits beside **Avg import rate**, and is the same figure as
+  Compare's **Net p/kWh**. With a comparison on, it shows how many pence it moved.
+- **Import p/kWh in Compare.** What you paid for each kWh you imported, with no standing charge, export or credits in it:
+  the same figure as **Avg import rate** in Insights. Net p/kWh is still there, for what each cost once those are counted.
+- **Export on Insights' Rate Brackets.** The card shows your export by the price you were paid, under your import by
+  the price you were charged.
+- **Your own icon for an era.** A home era of the kind **Other** can have an emoji as its icon: click one of a few, or
+  type any other. It marks the era on Usage Stats' charts, in **Span** and on Compare, where it was a dot.
+- **A month or year still running is compared fairly.** The Usage tab set it against the whole of the earlier one. It now uses
+  the same days of each, up to the same time, and the card says which days they are.
+- **Carbon compares the same days too.** Insights' Carbon tab set a month or year still running against the whole of the
+  earlier one, so on 1 January your carbon looked almost 100% down on last year. It now uses the same days of each, as
+  the Usage tab does, for the percentages, the list and the second generation mix bar, and says which days they are.
+- **Insights' grid generation mix is the period's.** "Grid generation mix this period" showed only about the last day,
+  the same for a month as for a year, and nothing for an earlier period: each half-hour lost its mix when its settled
+  reading came. The mix is now kept, and EMT fetches it for your past half-hours from National Grid's public service,
+  newest first, over some hours after the update. Until a period is filled, a line says how much of its import the bar
+  covers. **vs Last Year** and the month comparisons show the other period's mix below it,
+  with its percentages.
+- **Carbon figures for very windy regions.** EMT took a half-hour at 0 gCO₂, or with 95% of one fuel, for a mistake in
+  National Grid's data and ignored it. In North Scotland that is most of the time, so a home there had no carbon
+  reading or generation mix of its own. South Scotland, North East England, South Wales and South West England lost some
+  half-hours too. These now count. A figure that can't be right, such as 97% solar at night, is still ignored.
+- **No gap at New Year.** When EMT fetches past carbon data, National Grid's service stops at 31 December if asked for days
+  either side of it, so the first days of a January could have no generation mix. EMT now asks for each year
+  separately, and fetches what was missed.
+- **Net cost is rounded once, as your bill is.** Usage Stats, Insights, the Overview's **This Year** and Billing's period
+  list rounded each day to the penny before adding the days up, so a month could be up to 3p away from its bill, and a year some
+  pence out. They now add up the full figures and round the total once. **Compare** and **Tariffs** give the same
+  figure as the rest. Each day is still shown to the penny, so adding up the days you see can differ by a few pence.
+- **December's credits stay in December.** A credit your supplier hadn't put on a statement yet counted on today's date, so on
+  1 January the Overview's **This Year**, and a month or year on the Billing tab, took December's credits from the old year into the new
+  one. From the day a new bill began until the old one's statement came, they would have moved to the new bill too, on every page. A credit
+  now counts on its own date everywhere, and stays with the bill it is dated in.
+- **The standing charge of the day you change tariff.** A new tariff goes on sale before you join it. The last day or two on
+  your old tariff could be given the new one's standing charge when they settled, usually a few pence out. Each
+  day now takes the charge of the tariff you were on.
+- **Days with the wrong standing charge are put right.** EMT corrects the days it stored with another of your tariffs'
+  standing charge, by itself, soon after the update. Besides the days above, these are a few days from an early v4
+  import, at a change of price or of the clocks. A past bill or year can move, mostly by a few pence. No
+  other charge is touched, and the log lists each day with its old and new charge.
+- **Re-fetch checks the standing charge.** In Data Management, **Re-fetch from Octopus** on whole days now lists any day
+  whose standing charge is not its tariff's, and corrects it if you apply.
+- **Where from says when a price is an average.** In Compare, a rate that changed in the months compared is now marked
+  "on average", as it may be a price you never paid. Hover the line for each price and the dates it applied.
+- **Tariffs and eras line up with the bars.** On Usage Stats, tariff changes, price changes and eras were spread over the
+  gaps between the bars too, so that they drifted from the bar they belong to, most of all on **Year**, where one from
+  last month could sit to the right of "now". They are now placed across the bar itself, as "now" is.
+- **A PDF of a span says which span.** Exported from Usage Stats on **Span**, the line of settings at the top named the
+  years last chosen in another view, such as "Years 2025". It now has the span's name and dates. The PDF of
+  **Tariffs** named those years too, though it shows everything held, and now says so.
+- **The Agile cards' power line stands out from the bars.** On Overview, the planned power's dashes were hard to see on
+  yellow and green bars. The line now has an edge in the card's own colour, and the dashes are a little bolder.
+
 ## [2027.1.0] — 2027-01-01
 
 - **Favourite charts.** **☆** on Usage Stats keeps the chart, with its settings, under a name of your choice. Favourites

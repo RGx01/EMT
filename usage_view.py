@@ -247,19 +247,20 @@ def _bucket_to_row_values(_dd):
     # value because that is what the chart draws; only the totals differ, and only
     # on days where the clamp would have fired.
     _metered_imp_cost = round(_m.get("imp_cost_metered", _main_imp_cost + sum(
-        m["imp_cost"] for mid, m in meters_out.items() if mid != "electricity_main")), 4)
+        m["imp_cost"] for mid, m in meters_out.items() if mid != "electricity_main")), 6)
     out = {
-        "standing":  round(_dd["standing"], 4),
+        # the day's £ to 6 dp, not to the penny: a client sums these, and a period is rounded once (1 Jan 2027)
+        "standing":  round(_dd["standing"], 6),
         "meters":    meters_out,
         "imp_kwh":  round(_main_imp_kwh  + sum(m["imp_kwh"]  for mid, m in meters_out.items() if mid != "electricity_main"), 4),
         "exp_kwh":  round(_main_exp_kwh,  4),
         "imp_cost": _metered_imp_cost,
-        "exp_cost": round(_main_exp_cost, 4),
+        "exp_cost": round(_m["exp_cost"], 6),
         "net_cost": round(
             _metered_imp_cost
-            + round(_dd["standing"], 4)
-            - round(_main_exp_cost, 4),
-            2),
+            + round(_dd["standing"], 6)
+            - round(_m["exp_cost"], 6),
+            6),
         "carbon_g_net":   round(_m["carbon_g"], 4) if _m["carbon_g"] is not None else None,
         "carbon_g_total": round(_m["carbon_g"], 4) if _m["carbon_g"] is not None else None,
         "avg_intensity":  _avg_intensity,
@@ -505,6 +506,28 @@ def _credits_meta(store, periods, tz) -> dict:
     except Exception as e:
         logger.warning("day_stats: the account's credits could not be read: %s", e)
         return {}
+
+
+def credits_between(store, tz_name, first_day, last_day):
+    """The supplier's credits on the local days first_day..last_day (ISO, inclusive), as Usage Stats places them:
+    {all, free} in £, `free` the free electricity sessions'; None where the account holds none at all, or they cannot
+    be read."""
+    try:
+        if not store.get_account_credits():
+            return None
+        import energy_charts as _ec
+        tz = ZoneInfo(tz_name)
+        periods = [(ps.date().isoformat(), pe.date().isoformat()) for ps, pe in
+                   _ec.get_billing_periods_from_config_periods(store.get_config_periods(), tz=tz)]
+        held = _credits_meta(store, periods, tz).get("credits")
+        if not held:
+            return None
+        at = [c for c in held if first_day <= c["day"] <= last_day]
+        return {"all": round(sum(c["gbp"] for c in at), 2), "free": round(sum(c["gbp"] for c in at if c["free"]), 2),
+                "kinds": any(c["free"] for c in held) and any(not c["free"] for c in held)}
+    except Exception as e:
+        logger.warning("credits_between: %s", e)
+        return None
 
 
 def _solar_meta(store) -> dict:

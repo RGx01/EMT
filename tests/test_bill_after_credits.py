@@ -65,6 +65,39 @@ class OnePlacement(unittest.TestCase):
             self.assertEqual(got, [self._card(f, t, st) for f, t in self.PERIODS])
 
 
+class TheNewYear(unittest.TestCase):
+    """1 Jan 2027, the user: December's credits, on no statement yet, were in the December bill and in 2027's total."""
+
+    BILLS = [("2026-11-03", "2026-12-03"), ("2026-12-03", "2027-01-03"), ("2027-01-03", "2027-02-03")]
+    CAL = [("2026-12-01", "2027-01-01"), ("2026-01-01", "2027-01-01"), ("2027-01-01", "2027-02-01"), ("2027-01-01", "2028-01-01")]
+    ST = [_s("nov", "2026-11-03", "2026-12-02", "2026-12-08")]
+    CR = [_c(1, "2026-12-16", 125, made="2026-12-17", doc="dec"), _c(2, "2026-12-24", 1000, doc="dec")]
+
+    def _sums(self, st, today, periods):
+        return AC.credits_by_period(self.CR, st, periods, LON, today=today, bills=self.BILLS)
+
+    def test_before_and_after_the_bill_ends_and_when_its_statement_comes(self):
+        dec = self.ST + [_s("dec", "2026-12-03", "2027-01-02", "2027-01-08")]
+        for st, today in ((self.ST, "2026-12-30"), (self.ST, "2027-01-01"), (self.ST, "2027-01-04"), (dec, "2027-01-09")):
+            with self.subTest(today=today):
+                self.assertEqual(self._sums(st, today, self.BILLS), [0, 1125, 0])
+                self.assertEqual(self._sums(st, today, self.CAL), [1125, 1125, 0, 0])
+
+    def test_the_card_of_a_bill_a_month_or_a_year_lists_what_it_counts(self):
+        for today in ("2027-01-01", "2027-01-04"):
+            for (frm, to), want in zip(self.BILLS + self.CAL, [0, 2, 0, 2, 2, 0, 0]):
+                rows = AC.card_rows(self.CR, [], None, frm, to, frm, to, LON, bill_total=0, statements=self.ST,
+                                    today=today, bills=self.BILLS)
+                self.assertEqual(sum(r.get("cls") == "credit" for r in rows), want, (today, frm, to))
+                self.assertEqual([r["text"] for r in rows if r["type"] == "title"], ["Not on a statement yet"] if want else [])
+
+    def test_a_year_takes_the_days_of_it_from_a_bill_across_it(self):
+        cr = self.CR + [_c(3, "2027-01-02", 50, doc="dec")]
+        st = self.ST + [_s("dec", "2026-12-03", "2027-01-02", "2027-01-08")]
+        got = AC.credits_by_period(cr, st, [self.BILLS[1], self.CAL[1], self.CAL[3]], LON, today="2027-01-09", bills=self.BILLS)
+        self.assertEqual(got, [1175, 1125, 50])
+
+
 class _Served(unittest.TestCase):
 
     @classmethod
@@ -130,6 +163,22 @@ console.log(JSON.stringify(drawn));""" % body
             out = subprocess.run(["node", f], capture_output=True, text=True, timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(json.loads(out.stdout), [["today", 2, "Today"], ["month", 0, "Sep · after credits"]])
+
+
+class EveryPageHasTheSame(_Served):
+
+    def test_the_bill_periods_reach_both(self):
+        self._with([_c(1, "2026-09-20", 60, doc="s9"), _c(2, "2026-09-02", 30, doc="s9")])
+        st, tz = self.st, LON
+        bills = billing_view._bill_days(st, tz)
+        self.assertTrue(bills)
+        cal = [("2026-09-01", "2026-10-01"), ("2026-01-01", "2027-01-01")]
+        got = billing_view.period_credits(st, tz, bills + cal)
+        import usage_view
+        from datetime import date, timedelta
+        for (frm, to), v in zip(bills + cal, got):
+            last = (date.fromisoformat(to) - timedelta(days=1)).isoformat()
+            self.assertEqual(v, (usage_view.credits_between(st, TZ, frm, last) or {}).get("all"), (frm, to))
 
 
 class TheBillingTab(_Served):

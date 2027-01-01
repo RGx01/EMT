@@ -76,6 +76,9 @@ class TheHealthCall(unittest.TestCase):
                                           "flags": ["vat_disagrees", "not_folded"]},
                   "2026-10-21T09:00:00": {"bill": "overdue", "export": "waiting", "flags": []}}
         self.p = [mock.patch.object(server.store_access, "store", lambda: self.st),
+                  # one pass over all the months: the states below are not cut to the one asked for, so a second
+                  # pass broke these from 1 Jan 2027, the fourth month on from their data
+                  mock.patch.object(server, "_HEALTH_PASS_MONTHS", 10 ** 6),
                   mock.patch.object(server, "_settle_views", lambda e: ["bill", "export"]),
                   mock.patch.object(server, "_settlement_states", lambda s, a, b: states),
                   mock.patch.object(server, "_missing_half_hours",
@@ -119,6 +122,9 @@ class TheHealthCache(unittest.TestCase):
             self.calls.append(1)
             return {"2026-10-21T08:00:00": {"bill": "applied", "flags": []}}
         self.p = [mock.patch.object(server.store_access, "store", lambda: self.st),
+                  # one pass over all the months: the states below are not cut to the one asked for, so a second
+                  # pass broke these from 1 Jan 2027, the fourth month on from their data
+                  mock.patch.object(server, "_HEALTH_PASS_MONTHS", 10 ** 6),
                   mock.patch.object(server, "_settle_views", lambda e: ["bill"]),
                   mock.patch.object(server, "_settlement_states", states),
                   mock.patch.object(server, "_missing_half_hours",

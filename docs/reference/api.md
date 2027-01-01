@@ -121,6 +121,15 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   `{day, free, title, gbp}` (`account_credits.usage_credits`), beside the rows and in none of their figures,
   and `credits_color`, what they are drawn in (Bar colours: `/api/chart-styles`' `credits` row, a colour with no rate line).
   `fields=days`' fingerprint carries their token as `credits`, so a credit fetched reaches the kept rows.
+- `include=usage`'s `usage` carries `credits` where the account holds any (1 Jan 2027): `{all, free, kinds}`, £ on the
+  period's local days as Usage Stats places them (`usage_view.credits_between`); `net_cost` is before them.
+- `against=prev|year`, with `include=usage` or `include=carbon` (one, not both) at `period` and `kind=month|year` (1 Jan 2027, Insights): the period
+  before, or the same one a year before, over the days both have (`match_periods.matched`): `against` is
+  `{match, label, then}`, `then` a `usage` or `carbon` of its own, or null where they share no day. Carbon's days are
+  those with carbon data. Where the history starts inside
+  the earlier one, `now` is this period's own over the same days. `match` gives each side's `start`, `end` and `until`,
+  which `kind=range` takes back (`until=HH:MM`: where the last day stops). The page's steps between the two are
+  Compare's (`web/templates/_where_from.html`, included by both pages).
 - Capped: 31 days at `block`, 366 at `period` (`_ENERGY_MAX_DAYS`).
 - `include=billing` at `period`: the card's rows end, after the Total Bill, with the credits on each statement
   that charges for it (and, in the period holding today, those on no statement yet), their total and the
@@ -130,10 +139,10 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   `line_block` `after-credits`); none where the period has neither. The change token
   (`_blocks_data_version`) carries the credits' (`credits_token`), so a credit fetched redraws the card.
 - `/api/periods` lists the periods to choose from (`kind` = billing, month, quarter, year, live).
-  With `include=net_cost`, each period's total is each local day's net to the penny, summed — except
+  With `include=net_cost`, each period's total is its local days' net, summed in full and rounded to the penny once — except
   `kind=live`'s *This Bill*, which is the Billing card's Total Bill (`bill_card.bill_total`): the
   statement's rounding, import and standing rounded once less the export credit. The two can differ by
-  pennies; the Overview card matches the Billing tab (22 Nov 2026). On Agile the Billing tab's cards take
+  a penny; the Overview card matches the Billing tab (22 Nov 2026). On Agile the Billing tab's cards take
   each half-hour at the statement's kWh (`statement_kwh`), so for every kind but `live` each day's net takes
   what that moves it by (`agile_bill.statement_day_adjustments`), and a label stays within pennies of its
   card; Today and This Year stay what was used. This Bill carries `statement_rounded` — its period has

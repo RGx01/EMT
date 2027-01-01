@@ -149,16 +149,16 @@ def sim_usage_stats_day(store, local_date_str, tz_name="Europe/London"):
     else:
         carbon_g_imp = carbon_g_exp = None
 
-    _imp_4dp = round(imp_cost, 4)
-    _exp_4dp = round(exp_cost, 4)
-    _sc_4dp  = round(standing, 4)
+    _imp = round(imp_cost, 6)
+    _exp = round(exp_cost, 6)
+    _sc  = round(standing, 6)
     return {
-        "standing":      _sc_4dp,
+        "standing":      _sc,
         "imp_kwh":       round(imp_kwh, 4),
-        "imp_cost":      _imp_4dp,
+        "imp_cost":      _imp,
         "exp_kwh":       round(exp_kwh, 4),
-        "exp_cost":      _exp_4dp,
-        "net_cost":      round(_imp_4dp + _sc_4dp - _exp_4dp, 2),
+        "exp_cost":      _exp,
+        "net_cost":      round(_imp + _sc - _exp, 6),
         "carbon_g_net":  round(carbon_g_net, 4) if carbon_g_net is not None else None,
         "carbon_g_total": carbon_g_total,
         "carbon_g_imp":  carbon_g_imp,
@@ -1421,11 +1421,11 @@ class TestNetCostConsistency(unittest.TestCase):
             d += timedelta(days=1)
 
     def test_daily_net_cost_equals_parts(self):
-        """net_cost per day = round(imp + standing - exp, 2)."""
+        """net_cost per day = imp + standing - exp, in full (1 Jan 2027: a period is rounded once)."""
         self._insert_days(1)
         row = sim_usage_stats_day(self.store, "2026-05-04")
         self.assertIsNotNone(row)
-        expected_net = round(row["imp_cost"] + row["standing"] - row["exp_cost"], 2)
+        expected_net = round(row["imp_cost"] + row["standing"] - row["exp_cost"], 6)
         self.assertEqual(row["net_cost"], expected_net,
             msg=f"Daily net_cost {row['net_cost']} != sum of parts {expected_net}")
 
@@ -1441,7 +1441,6 @@ class TestNetCostConsistency(unittest.TestCase):
                 rows.append(row)
             d += timedelta(days=1)
         period_net = round(sum(r["net_cost"] for r in rows), 2)
-        # Each daily net_cost already rounds internally — sum should be stable
         daily_sum = sum(r["net_cost"] for r in rows)
         self.assertAlmostEqual(period_net, daily_sum, places=2,
             msg=f"Period net {period_net} should equal sum of daily nets {daily_sum:.4f}")
@@ -1505,7 +1504,7 @@ class TestNetCostConsistency(unittest.TestCase):
             msg="Daily and monthly grand totals must agree")
         # And each daily net is internally consistent
         for r in rows:
-            expected = round(r["imp_cost"] + r["standing"] - r["exp_cost"], 2)
+            expected = round(r["imp_cost"] + r["standing"] - r["exp_cost"], 6)
             self.assertEqual(r["net_cost"], expected)
 
 class TestMixedSourceBillingAgreement(unittest.TestCase):
