@@ -7,6 +7,9 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **Carbon compares the same days too.** Insights' Carbon tab set a month or year still running against the whole of the
+  earlier one, so on 1 January your carbon looked almost 100% down on last year. It now uses the same days of each, as
+  the Usage tab does, for the percentages, the list and the second generation mix bar, and says which days they are.
 - **Import p/kWh in Compare.** What you paid for each kWh you imported, with no standing charge, export or credits in it:
   the same figure as **Avg import rate** in Insights. Net p/kWh is still there, for what each cost once those are counted.
 - **Compare and Tariffs give the same net cost as everywhere else.** They added up each day's cost before rounding it,

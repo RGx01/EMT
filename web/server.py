@@ -7853,10 +7853,10 @@ def _usage_facet(store, cfg, utc_start, utc_end, tz_name, first_day, last_day) -
     return out
 
 
-def _usage_against(store, cfg, tz, kind, args):
-    """`against=prev|year` (Insights' Usage tab): the usage of the month or year before, or of the same month a year
-    before, over the days both periods have (match_periods.matched). {match, label, then, now?} or None: `now` only
-    where the period asked for is itself cut, as its own figures are then not the ones to compare."""
+def _period_against(store, cfg, tz, kind, args, facet):
+    """`against=prev|year` (Insights): the month or year before, or the same month a year before, over the days both
+    periods have (match_periods.matched). `facet`: 'usage' or 'carbon', what is read of them. {match, label, then, now?}
+    or None: `now` only where the period asked for is itself cut, as its own figures are then not the ones to compare."""
     import match_periods
     from datetime import date as _d, datetime as _dt, timedelta as _td, timezone as _tzu
     how = args.get("against")
@@ -7867,7 +7867,9 @@ def _usage_against(store, cfg, tz, kind, args):
     b = (d0 - _td(days=1)) if how == "prev" else d0.replace(year=d0.year - 1)
     _, _, then = _resolve_period(kind, store, cfg, tz, {"year": b.year, "month": b.month})
     bounds = store.get_block_bounds()
-    if not bounds.get("earliest"):
+    # carbon can start later than the readings, and end sooner
+    first, last = (bounds.get(("carbon_" if facet == "carbon" else "") + k) for k in ("earliest", "latest"))
+    if not first:
         return None
 
     def local(iso, minutes=0):
@@ -7877,19 +7879,21 @@ def _usage_against(store, cfg, tz, kind, args):
     def span(m):
         return _d.fromisoformat(m["period_start"]), _d.fromisoformat(m["period_end"]) + _td(days=1)
     import usage_view
-    m = match_periods.matched(span(now), span(then), local(bounds["earliest"]),
-                              local(bounds["latest"], usage_view.page_meta(cfg)["block_minutes"]), kind == "year")
+    m = match_periods.matched(span(now), span(then), local(first),
+                              local(last, usage_view.page_meta(cfg)["block_minutes"]), kind == "year")
     if m is None:
         return None
 
-    def usage(r):
+    def read(r):
         us, ue, _ = _resolve_period("range", store, cfg, tz, r)
+        if facet == "carbon":
+            return _aggregate_insights(store, cfg, us, ue)
         return _usage_facet(store, cfg, us, ue, tz.key, r["start"], r["end"])
-    out = {"match": m, "label": then["period_label"], "then": usage(m["then"])}
-    if not out["then"].get("total_days"):
+    out = {"match": m, "label": then["period_label"], "then": read(m["then"])}
+    if not out["then"].get("has_carbon" if facet == "carbon" else "total_days"):
         return None                                     # no half-hour in those days
     if m["cut"]:
-        out["now"] = usage(m["now"])
+        out["now"] = read(m["now"])
     return out
 
 
@@ -7921,8 +7925,8 @@ def api_energy():
     bill summary its card is formatted from, at `day` each local day's chart series
     (charged-rate lines) and side panel. Not at `block`.
 
-    **`against=prev|year`**, with `include=usage` at `period` and kind=month|year: an earlier period's
-    usage beside it, over the days both have (`_usage_against`).
+    **`against=prev|year`**, with `include=usage` or `include=carbon` at `period` and kind=month|year: an earlier
+    period's beside it, over the days both have (`_period_against`). One of the two, not both.
 
     **`fields=`** asks for one part and nothing else: `fingerprint` (the change poll's
     global token), `days` (per-day fingerprints, with `since=` a `history` token for
@@ -7966,6 +7970,10 @@ def api_energy():
         if resolution == "block" and kind == "all":
             # A year of blocks is ~15 MB raw (C §7.1): blocks are fetched for a viewport.
             return jsonify({"error": "resolution=block takes a viewport: kind=day|month"}), 400
+
+        against = resolution == "period" and bool(include & {"usage", "carbon"}) and request.args.get("against")
+        if against and {"usage", "carbon"} <= include:
+            return jsonify({"error": "against is of usage or carbon, one at a time"}), 400
 
         store = store_access.store()
         if fields == "fingerprint":
@@ -8079,14 +8087,14 @@ def api_energy():
                 __import__("datetime").date.fromisoformat(meta["period_end"])
                 - __import__("datetime").timedelta(days=1)).isoformat()
             out["usage"] = _usage_facet(store, cfg, utc_start, utc_end, tz_name, meta["period_start"], _last)
-            if resolution == "period" and request.args.get("against"):
-                out["against"] = _usage_against(store, cfg, tz, kind, request.args)
         if "carbon" in include:
             # NB `_aggregate_insights` takes no tz — it aggregates over a UTC
             # range and emits nothing clock-local. `_aggregate_usage` does, for
             # its peak-demand window. Their signatures differ by one argument and
             # that difference is real, not an oversight to paper over.
             out["carbon"] = _aggregate_insights(store, cfg, utc_start, utc_end)
+        if against:
+            out["against"] = _period_against(store, cfg, tz, kind, request.args, "carbon" if "carbon" in include else "usage")
         if "stats" in include:
             # The Usage Stats / Spiral rows (usage_view): one per local day at `day`,
             # one per half-hour slot at `block`, with the meters to draw them with.
