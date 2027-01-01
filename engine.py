@@ -8038,6 +8038,58 @@ def _keep_current_tariff_prices(channel, tariff_code, kind, sched) -> None:
         logger.warning("tariff prices: %s %s current not kept (%s)", channel, kind, e)
 
 
+def _standing_by_agreement(sched, tariff_code):
+    """`sched`, the running import tariff's standing charge, from its agreement's start only, with each
+    earlier agreement's own before it — as the unit rates are stitched. A tariff is on sale before (and
+    since long before) an account joins it, so its published charge also covers the last days of the old
+    one: a half-hour settling a day or two after a switch had the new charge written over the right one
+    (1 Jan 2027, found beside EMT-Lite: a product on sale the day before the agreement began).
+
+    The earlier ones are the stored prices (`tariff_prices`, ex VAT, kept while each was running or
+    fetched once since) — no request is made. A day no stored price covers resolves None, and the
+    half-hour keeps what it has. With no agreement known for the running tariff, `sched` as it is.
+    The running one is not ended at its `valid_to`: after a switch, until discovery sees it, the old
+    charge is the best one known."""
+    from kraken_api_client import KrakenAPIClient
+    from kraken_ingester import normalise_to_naive_utc
+    from kraken_rates import RateSchedule, _clip_periods
+    try:
+        ags = _agreement_info("import").get("agreements") or []
+        cur = KrakenAPIClient._current_agreement(ags) if ags else None
+        if not cur or not cur.get("valid_from") or cur.get("tariff_code") != tariff_code:
+            return sched
+        since = normalise_to_naive_utc(cur["valid_from"])
+        src = getattr(sched, "raw", None) or sched
+        vat = _vat_context("import")
+        inc = _clip_periods(src._periods, since, None)
+        exc = _clip_periods(src.exc._periods, since, None) if src.exc is not None else []
+        if not inc:
+            return sched
+        windows = {}                          # (tariff, from) -> the agreement's end
+        for a in ags:
+            if a.get("tariff_code") and a.get("valid_from") and a.get("valid_to"):
+                vf = normalise_to_naive_utc(a["valid_from"])
+                if vf < since:
+                    windows[(a["tariff_code"], vf)] = min(normalise_to_naive_utc(a["valid_to"]), since)
+        before = []
+        for p in (_store.get_tariff_prices() if _store is not None else []):
+            end = windows.get((p["tariff_code"], p["agreement_from"]))
+            if p["kind"] == "standing" and end and p["value_exc"] is not None:
+                before += _clip_periods([(p["valid_from"], p["valid_to"], p["value_exc"])],
+                                        p["agreement_from"], end)
+        if before:
+            before = RateSchedule(before, before).with_vat(vat)
+            inc = before._periods + inc
+            exc = before.exc._periods + exc if exc else exc
+        out = RateSchedule(inc, exc or None).with_vat(vat)
+        out.by_agreement = True                # each day's own: the re-fetch may compare with it
+        return out
+    except Exception as e:
+        logger.warning("standing charge: not matched to the agreements (%s) — the running tariff's "
+                       "used throughout", e)
+        return sched
+
+
 # G2b (tariff prices design §4): the closed agreements' prices the refresh does not fetch — import's
 # standing charges and export's rates (and import's rates where the stitch did not keep them).
 _CLOSED_PRICES_PER_CYCLE = 4          # agreement-kinds fetched per poll cycle (each one request, or a few pages)
@@ -11014,9 +11066,9 @@ async def _refresh_kraken_rate_schedules() -> None:
                 _kraken_client, imp["product_code"], imp["tariff_code"],
                 vat=_vat_context("import"), period_from=_rate_history_from("import"))
             if not sc.is_empty():
-                _kraken_standing_schedule = sc
                 _rest_answered("standing", imp["tariff_code"])
                 _keep_current_tariff_prices("import", imp["tariff_code"], "standing", sc)
+                _kraken_standing_schedule = _standing_by_agreement(sc, imp["tariff_code"])
             else:
                 # Kept either way (an empty answer never replaced it); said when it had periods.
                 _rest_went_empty("standing", imp["tariff_code"], _kraken_standing_schedule,
@@ -13438,6 +13490,7 @@ _REFETCH_TTL_S = 3600               # a preview older than this is stale
 _REFETCH_KWH_EPS = 0.0005
 _REFETCH_GBP_EPS = 0.00001          # a thousandth of a penny (settlement_state's tolerance)
 _REFETCH_PARTS = ("kwh", "bill")
+_REFETCH_STANDING_EPS = 0.0001      # £/day: below it is how the charge was rounded, not another charge
 _refetch_state: dict = {"status": "idle"}
 _refetch_preview: dict = {}         # the one preview held: {token, ...}
 
@@ -13634,6 +13687,36 @@ def _refetch_diff(facts: dict, octo: dict) -> list:
     return rows
 
 
+def _refetch_standing(store, utc_from: str, utc_to: str) -> list:
+    """[{day, from, to, stored, tariff}]: the range's local days whose standing charge is
+    not their own tariff's (1 Jan 2027: the old tariff's last day given the new one's charge, and days a
+    v4 import filed by the UTC date). A day is charged once, so it is compared and written whole: one whose
+    half-hours are all in the range, or that starts in a range of a day or more (a long selection comes
+    in 31-day pieces, which a clock change puts off local midnight). Part of a day is not enough. `stored` is the charge the bill reads — the day's first half-hour
+    that has one — so a day that bills right is left alone whatever its other half-hours hold.
+    Only against a schedule matched to the agreements (`_standing_by_agreement`): the running tariff's
+    alone says nothing of an earlier tariff's day."""
+    import block_store as _bs
+    if not getattr(_kraken_standing_schedule, "by_agreement", False):
+        return []
+    tz = _iog_site_tz()
+    # 23: a whole day, the clocks going forward
+    long = datetime.fromisoformat(utc_to) - datetime.fromisoformat(utc_from) >= timedelta(hours=23)
+    out, d = [], datetime.fromisoformat(_local_date_of_utc(utc_from, tz)).date()
+    while True:
+        a, b = (x[:19] for x in _bs.local_date_to_utc_bounds(d.isoformat(), tz))
+        if a >= utc_to[:19]:
+            return out
+        held = store.get_standing_charges(a, b)
+        if held and ((long and a >= utc_from[:19])
+                     or (held[0][0] >= utc_from[:19] and held[-1][0] < utc_to[:19])):
+            due = _kraken_standing_resolver(d.isoformat() + "T12:00:00")     # as `_standing_for`
+            stored = next((v for _s, v in held if v > 0), 0.0)
+            if due is not None and 0.0 <= due <= 2.0 and abs(stored - due) > _REFETCH_STANDING_EPS:
+                out.append({"day": d.isoformat(), "from": a, "to": b, "stored": stored, "tariff": due})
+        d += timedelta(days=1)
+
+
 @job("range_refetch")
 async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) -> dict:
     """Fetch the range from Octopus into memory and work out what differs. Writes nothing.
@@ -13655,10 +13738,11 @@ async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) 
         octo = await _refetch_octopus(_store, utc_from, utc_to, parts, facts)
         no_bill = (octo.pop("_meta", None) or {}).get("no_bill") or []
         rows = _refetch_diff(facts, octo)
+        standing = _refetch_standing(_store, utc_from, utc_to) if "bill" in parts else []
         token = _secrets.token_hex(8)
         _refetch_preview = {"token": token, "from": utc_from, "to": utc_to, "parts": list(parts),
                             "made": datetime.now(timezone.utc).timestamp(), "fp": fp,
-                            "rows": rows, "octo": {r["start"]: octo[r["start"]] for r in rows}}
+                            "standing": standing, "rows": rows, "octo": {r["start"]: octo[r["start"]] for r in rows}}
         summary = {"checked": len(facts), "differ": len(rows),
                    "kwh": sum("kwh" in r for r in rows), "export": sum("export" in r for r in rows),
                    "bill": sum("bill" in r for r in rows),
@@ -13666,9 +13750,9 @@ async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) 
                    "corrected": sum(bool(r.get("bill", {}).get("corrected"))
                                     and not r["bill"].get("held") for r in rows),
                    "devices": sum(bool(r.get("bill", {}).get("devices")) for r in rows),
-                   "no_bill": len(no_bill)}
+                   "no_bill": len(no_bill), "standing": len(standing)}
         st.update({"status": "done", "phase": "preview", "token": token, "summary": summary,
-                   "rows": rows[:500]})
+                   "rows": rows[:500], "standing": standing})
         logger.info("range re-fetch: preview %s..%s — %s", utc_from, utc_to, summary)
         return summary
     except Exception as e:
@@ -13692,6 +13776,9 @@ def refetch_apply_check(token: str, store=None) -> "str | None":
         return "that preview is over an hour old — preview again"
     if st is None or _refetch_fp(st, p["from"], p["to"]) != p["fp"]:
         return "the range has changed since the preview — preview again"
+    # its days can reach past the range's end, which the fingerprint does not cover
+    if p.get("standing") and _refetch_standing(st, p["from"], p["to"]) != p["standing"]:
+        return "the range has changed since the preview — preview again"
     return None
 
 
@@ -13710,7 +13797,7 @@ async def run_refetch_apply(token: str) -> dict:
     global _refetch_preview
     st, p = _refetch_state, _refetch_preview
     done = {"kwh": 0, "export": 0, "bill": 0, "held": 0, "not_settled": 0, "after_kwh": 0,
-            "corrections": 0}
+            "corrections": 0, "standing": 0}
     try:
         _jc.mark("range_refetch", status="running")
         st.update({"status": "running", "phase": "applying"})
@@ -13739,6 +13826,11 @@ def _refetch_write(p: dict, mpan: str, done: dict) -> None:
     wait = _bill_split_wait(store)
     bills, splits = _bill_ask(store, mpan), _split_ask(store)
     before = (_snapshot(wait), _snapshot(bills), _snapshot(splits))
+    for d in p.get("standing") or []:
+        store.set_standing_charge(d["from"], d["to"], d["tariff"])
+        done["standing"] += 1
+        logger.info("range re-fetch: %s — standing charge %.4f → %.4f £/day, its own tariff's",
+                    d["day"], d["stored"], d["tariff"])
     for r in p["rows"]:
         s, o = r["start"], p["octo"][r["start"]]
         # imported history keeps its own kWh: a difference there is reported, not written

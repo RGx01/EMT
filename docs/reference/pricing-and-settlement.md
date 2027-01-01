@@ -87,6 +87,12 @@ half-hour you corrected is skipped.
   tariff's unit rates only from the start of the newest period it holds and merges the answer in
   (`kraken_rates._unit_rates`), asking whole once a day and on a new client: a published period does
   not change, only the newest takes its end.
+- **The standing charge is matched to its agreement too** (`_standing_by_agreement`, 1 Jan 2027): the running
+  tariff's published charge counts from its agreement's start, and each earlier agreement's own, from the
+  stored prices (`tariff_prices`), before it. A tariff is on sale before an account joins it, so the published
+  charge alone also covered the old tariff's last days, and a half-hour settling just after a switch took the
+  new charge. No request is made for it. Where no price is stored the half-hour keeps the charge it has.
+  A day already stored wrong is not changed by this; the re-fetch corrects it.
 - **Fetching an agreement's rates** (`kraken_rates.agreement_schedules`): a closed agreement is cached
   for the process once fetched, and so is one Octopus **refuses** with a 4xx (not 401/403 or 429) — an
   empty schedule, not asked again until a restart. The running agreement
@@ -244,6 +250,11 @@ settled kWh the apply writes takes its bill at its PASS 2 re-run, seconds later 
 until the kWh is carried in): the apply counts it apart (`after_kwh`), logs it at INFO, and the
 heatmap redraws the range 20 s on; only a bill the block refuses for any other reason is
 `not_settled`, warned with the reason.
+
+A span that holds a whole day also has each local day's **standing charge** compared with that day's own tariff
+(`_refetch_standing`, 1 Jan 2027), from the schedule matched to the agreements — no request, and nothing
+compared where the agreements are not known. It is a day's charge, so it is listed a line a day and written
+to the whole day; a day whose first charged half-hour is right, which is what the bill reads, is left alone.
 
 ## A CSV or PDF bill's cost
 
