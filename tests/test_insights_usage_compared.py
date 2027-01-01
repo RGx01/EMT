@@ -166,7 +166,7 @@ class TheCard(unittest.TestCase):
     def js(self, expr, pre=""):
         names = ["insCreditMode", "insCreditOf", "_insMoney", "insDiffSpan", "insDiffRows", "insDiffBrackets", "insDiffHtml",
                  "insDiffUses", "insDiffUsesHtml", "uDeviceMeta", "escHtml", "insCreditChoice", "insCreditSave"]
-        src = "\n".join([re.search(r"<script>(.*?)</script>", WF, re.S).group(1)] + [_fn(INS, n) for n in names] +
+        src = "\n".join([WF[WF.index("<script>") + len("<script>"):WF.index("</script>")]] + [_fn(INS, n) for n in names] +
                         [pre, "console.log(JSON.stringify(%s));" % expr])
         r = subprocess.run(["node", "-"], input=src, capture_output=True, text=True, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
