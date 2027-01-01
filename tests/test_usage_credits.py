@@ -73,9 +73,14 @@ class TheDays(unittest.TestCase):
             card = sum(float(r["value"]) for r in rows if r.get("cls") == "credit")
             self.assertAlmostEqual(sum(c["gbp"] for c in got if a <= c["day"] < b), card, places=2, msg=a)
 
-    def test_one_not_on_a_statement_yet_is_in_the_bill_the_card_puts_it_in(self):
+    def test_one_not_on_a_statement_yet_waits_in_the_bill_it_is_dated_in(self):
+        """1 Jan 2027, the user: until then it moved to the new bill the day that began. Once a statement has come
+        without it, it is the current bill's."""
         ps = PERIODS + [("2026-12-03", "2027-01-03")]
-        self.assertEqual(self._days(periods=ps, today="2026-12-05")[-1]["day"], "2026-12-03")
+        self.assertEqual(self._days(periods=ps, today="2026-12-05")[-1]["day"], "2026-12-01")
+        late = [dict(CREDITS[-1], created_at="2026-12-20T10:00:00")]                # back-dated, made after S3
+        st = STATEMENTS + [_statement("S3", "2026-11-07", "2026-12-07", "2026-12-08")]
+        self.assertEqual([c["day"] for c in self._days(late, st, ps, "2026-12-21")], ["2026-12-03"])
 
     def test_free_electricity_is_told_from_the_rest_for_either_supplier(self):
         self.assertEqual([c["free"] for c in self._days()], [True, True, False, True, True])

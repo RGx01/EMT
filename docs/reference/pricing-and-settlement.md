@@ -296,12 +296,14 @@ names a statement held, else the first statement issued on or after the day it w
 and the statement in the bill it **charges for** (`charged_day`, from its `consumptionStartDate` and
 `consumptionEndDate`), headed with its issue date. Not by its own `fromDate` and `toDate`: those run from the
 last statement to this one and end a few days into the next bill. Octopus leaves the charged dates out of most
-statements, so the own dates then stand in, taken the same way: a fortnight before the last day, or the first. Credits on no statement yet sit in the bill
-period holding today; one older than every statement held, by its posted date; and with no statement held, all by
+statements, so the own dates then stand in, taken the same way: a fortnight before the last day, or the first. A credit on no statement yet sits in the bill
+it is dated in, or in the current one once a statement issued after that bill ended is held without it; one older than every statement held, by its posted date; and with no statement held, all by
 posted date, which the heading says. Their total and the bill after credits follow; the Total Bill
 itself is unchanged — it is what EMT settles against the supplier's bill. The totals quoted away from the card — the
 Billing tab's headings and period picker, the Overview's This Bill and This Year — are after credits where the period
-has any, and say so (28 Dec 2026; `placed_day` puts a credit in the same period for them, the card and Usage Stats).
+has any, and say so (28 Dec 2026). `credit_day` gives a credit one day for all of them, the card, Insights and Usage Stats:
+its posted date, kept inside its bill. So a month, quarter or year counts the credits dated in it (1 Jan 2027: until then
+one on no statement yet counted on today's date, and December's moved into the new year).
 **Corrections** a statement lists —
 `REVERSED_ACCOUNT_CHARGE`, a negative or reversed credit — are shown with their sign and not counted: they
 correct an earlier statement, and EMT's bill for that period is already right. Titles are the statement's where
@@ -314,8 +316,7 @@ in the period are listed with their Octopoints, not netted; the points held now 
 
 **In Usage Stats** (27 Dec 2026) the counted credits are a category of their own, as the standing charge is: "Inc.
 credits", Free electricity or All, drawn below the axis and taken off the net in the bars, the table and Running total.
-`account_credits.usage_credits` gives each one a day — its posted date, moved to the nearest day of the bill period the
-card lists it in where it falls outside — so a bill's bars and its card hold the same credits. Free electricity is told
+`account_credits.usage_credits` gives each one its `credit_day`, so a bill's bars and its card hold the same credits. Free electricity is told
 by the reason code or title (`is_free_electricity`). They are not in a half-hour's cost, a device's or a day row's net:
 showing the free hours at 0p was considered and dropped the same day, as EDF's hours cannot be read reliably and the two
 suppliers are kept alike.
