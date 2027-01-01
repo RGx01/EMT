@@ -24,6 +24,10 @@ internal name for everything before the first public release and never appears i
   them, each device and the house show what they used more or less. The old list could count the same pounds twice.
 - **A month or year still running is compared fairly.** The Usage tab set it against the whole of the earlier one. It now uses
   the same days of each, up to the same time, and the card says which days they are.
+- **December's credits stay in December.** A credit your supplier hadn't put on a statement yet counted on today's date, so on
+  1 January the Overview's **This Year**, and a month or year on the Billing tab, took December's credits from the old year into the new
+  one. From the day a new bill began until the old one's statement came, they would have moved to the new bill too, on every page. A credit
+  now counts on its own date everywhere, and stays with the bill it is dated in.
 - **Export on Insights' Rate Brackets.** The card shows your export by the price you were paid, under your import by
   the price you were charged.
 - **Credits on Insights' Usage tab.** Tick **Inc. credits** to take your supplier's credits off the net cost. It is the
