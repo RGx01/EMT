@@ -683,7 +683,7 @@
         <span class="insight-metric-unit">kWh</span>
       </div>
       <div class="insight-metric">
-        <div class="insight-metric-label">Direct to House</div>
+        <div class="insight-metric-label">Direct Import</div>
         <span class="insight-metric-value" id="u-house-kwh">—</span>
         <span class="insight-metric-unit">kWh</span>
       </div>
@@ -703,7 +703,7 @@
     <div class="insight-footnote" id="u-peak-footnote">Based on half-hour block totals converted to local time.</div>
   </div>
 
-  <!-- Device cards — one per configured sub-meter, built in renderUsage().
+  <!-- The house's Direct import, then the device cards — one per configured sub-meter, built in renderUsage().
        Previously three fixed cards (battery / EV / heat pump), which could show
        exactly ONE device of each type: a second heat pump had nowhere to render
        (#450). The server has always sent every device, keyed by meter id. -->
@@ -2361,6 +2361,15 @@ function uDeviceMeta(sm) {
            kwhLabel: 'Electricity Used', costLabel: 'Running Cost' };
 }
 
+// The house's own card, in the shape of a device's: the grid import less the devices' (`direct_import`)
+var U_HOUSE = 'electricity_main';
+var U_HOUSE_META = { icon: '🏠', title: 'Direct Import',
+                     sub: 'Grid energy the house used this period, without the devices below.',
+                     kwhLabel: 'Electricity Used', costLabel: 'Running Cost' };
+function uHouse(d) {
+  return { imp_kwh: d.house_imp_kwh || 0, imp_cost: d.house_imp_cost || 0, rate_tiers: d.house_rate_tiers };
+}
+
 function renderSubDeviceRates(tiers, totalKwh, containerId, currency) {
   var el = document.getElementById(containerId);
   if (!el || !tiers || !tiers.length) { if(el) el.style.display='none'; return; }
@@ -2456,7 +2465,7 @@ function insDiffUses(then, now) {
     return {name: uDeviceMeta(s).icon + ' ' + (s.label || m), k: both.map(function(d) { return of(d, m, 'imp_kwh'); }),
             c: both.map(function(d) { return of(d, m, 'imp_cost'); })};
   });
-  if (out.length) out.push({name: '🏠 Direct to house', k: both.map(function(d, i) {
+  if (out.length) out.push({name: '🏠 Direct import', k: both.map(function(d, i) {
     return (d.imp_kwh || 0) - out.reduce(function(s, o) { return s + o.k[i]; }, 0); }), c: both.map(function(d, i) {
     return (d.imp_cost || 0) - out.reduce(function(s, o) { return s + o.c[i]; }, 0); })});
   out = out.filter(function(o) { return o.k.concat(o.c).some(function(v) { return Math.abs(v) >= 0.005; }); })
@@ -2600,23 +2609,26 @@ function renderUsage(d) {
   // The synthetic EV arrives here as an ordinary entry (derived: true), so a
   // no-EV-device account gets its card for free.
   var subs = d.sub_meters || {};
+  // Before them, the house: what the devices didn't take, so the cards add up to all the grid
+  // import (1 Jan 2027, the user). With no device it is the grid import, already above: no card.
   var devWrap = document.getElementById('ucard-devices');
   if (devWrap) {
     devWrap.innerHTML = '';
-    Object.keys(subs).sort(function(a, b) {
+    var cards = Object.keys(subs).sort(function(a, b) {
       var oa = uDeviceMeta(subs[a]).order, ob = uDeviceMeta(subs[b]).order;
       return oa !== ob ? oa - ob
            : String(subs[a].label || a).localeCompare(String(subs[b].label || b));
-    }).forEach(function(mid) {
-      var sm   = subs[mid];
-      var info = uDeviceMeta(sm);
+    }).map(function(mid) { return {mid: mid, sm: subs[mid], info: uDeviceMeta(subs[mid])}; });
+    if (cards.length) cards.unshift({mid: U_HOUSE, sm: uHouse(d), info: U_HOUSE_META});
+    cards.forEach(function(c) {
+      var mid = c.mid, sm = c.sm, info = c.info;
       var eid  = uDeviceElId(mid);
       var card = document.createElement('div');
       card.className = 'insight-card';
       card.id = 'ucard-dev-' + eid;
       card.innerHTML =
         '<div class="insight-card-title">' + info.icon + ' ' + escHtml(info.title) +
-          ' — <span>' + escHtml(sm.label || mid) + '</span></div>' +
+          (mid === U_HOUSE ? '' : ' — <span>' + escHtml(sm.label || mid) + '</span>') + '</div>' +
         '<div class="insight-sub">' + escHtml(info.sub) + '</div>' +
         '<div class="insight-grid">' +
           '<div class="insight-metric">' +
@@ -2686,9 +2698,9 @@ function renderUsage(d) {
     uBadge('u-exp-kwh',      base.exp_kwh,         cmpData.exp_kwh,         null);
     uBadge('u-house-kwh',    base.house_imp_kwh,   cmpData.house_imp_kwh,   null);
     // Device cards — kWh neutral, cost directional
-    Object.keys(subs).forEach(function(mid) {
-      var sm  = (base.sub_meters || {})[mid];
-      var cmp = cmpSubs[mid];
+    Object.keys(subs).concat(Object.keys(subs).length ? [U_HOUSE] : []).forEach(function(mid) {
+      var sm  = mid === U_HOUSE ? uHouse(base)    : (base.sub_meters || {})[mid];
+      var cmp = mid === U_HOUSE ? uHouse(cmpData) : cmpSubs[mid];
       if (!sm || !cmp) return;                      // no like-for-like device last period
       var eid = uDeviceElId(mid);
       uBadge('u-dev-' + eid + '-kwh',  sm.imp_kwh,  cmp.imp_kwh,  null);

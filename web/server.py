@@ -8763,6 +8763,17 @@ def _aggregate_usage(store, cfg, utc_start: str, utc_end: str,
     main_exp_cost  = 0.0   # total export earnings
     house_imp_kwh  = 0.0   # import remainder (house only, excl sub-meters)
     house_imp_cost = 0.0   # cost of house-only import
+    house_tiers: dict = defaultdict(lambda: {"kwh": 0.0, "cost": 0.0, "blocks": 0})   # …by its rate
+
+    def _house_at(k, c, charged):
+        """A half-hour's Direct import into the tier of its rate: the one of the rates it was `charged`
+        that its cost came to (a rounded cost over a small kWh is a rate of its own), else the cost's."""
+        if k > 0.0005 and abs(c) > 1e-9:
+            near = min(charged, key=lambda x: abs(k * x - c), default=None)
+            if near is None or abs(k * near - c) > max(0.0001, k * 0.0015):
+                near = c / k
+            _t = house_tiers[round(near, 6)]
+            _t["kwh"] += k; _t["cost"] += c; _t["blocks"] += 1
 
     # Standing charge — sum once per local day
     daily_sc: dict = {}    # date_str → max sc value
@@ -8837,6 +8848,7 @@ def _aggregate_usage(store, cfg, utc_start: str, utc_end: str,
         h_imp, h_cost = _direct.direct(imp, imp_cost, _dk, _dc)
         house_imp_kwh  += h_imp
         house_imp_cost += h_cost
+        _house_at(h_imp, h_cost, [rate] if rate else [])
 
         # Standing charge — start-of-day value. Take the earliest block's
         # charge, but don't let a leading zero (e.g. an early gap-filled block)
@@ -8931,6 +8943,7 @@ def _aggregate_usage(store, cfg, utc_start: str, utc_end: str,
         _phys_ev_ids: set = set()
         _seg_dev: dict = {}
         _seg_house_k = _seg_house_c = 0.0
+        house_tiers.clear()                   # its rates from the segments too
         _syn_ev_k = _syn_ev_c = 0.0
         for _bs, _segs in _segs_by_block.items():
             _devs = []
@@ -8959,6 +8972,8 @@ def _aggregate_usage(store, cfg, utc_start: str, utc_end: str,
                     _d["kwh"] += _v["kwh"]; _d["cost"] += _v["cost"]
             _seg_house_k += _res["remainder"]["kwh"]
             _seg_house_c += _res["remainder"]["cost"]
+            _house_at(_res["remainder"]["kwh"], _res["remainder"]["cost"],
+                      [s.inc_rate for s in _segs if s.inc_rate])
         # Non-EV devices → overwrite their headline kWh/cost from segments.
         for _m, _v in _seg_dev.items():
             if _m in sub_totals:
@@ -9079,6 +9094,7 @@ def _aggregate_usage(store, cfg, utc_start: str, utc_end: str,
             if _ev_kwh > 1e-9:
                 house_imp_kwh  = max(0.0, house_imp_kwh  - _ev_kwh)
                 house_imp_cost = max(0.0, house_imp_cost - _ev_cost)
+                house_tiers.clear()           # they still hold the car
                 sub_totals["ev_dispatch"] = {
                     "imp_kwh": _ev_kwh, "imp_cost": _ev_cost, "exp_kwh": 0.0,
                     "label": "EV", "meter_type": "ev_charger",
@@ -9139,6 +9155,10 @@ def _aggregate_usage(store, cfg, utc_start: str, utc_end: str,
         key=lambda x: x["rate"]
     ))
 
+    house_tiers_list = _collapse_rate_tiers(sorted(
+        [{"rate": k, "kwh": round(v["kwh"], 3), "cost": round(v["cost"], 4), "blocks": v["blocks"]}
+         for k, v in house_tiers.items()], key=lambda x: x["rate"]))
+
     # Serialise sub_totals rate_tiers similarly (same per-device collapse)
     for mid, st in sub_totals.items():
         st["rate_tiers"] = _collapse_rate_tiers(sorted(
@@ -9166,6 +9186,7 @@ def _aggregate_usage(store, cfg, utc_start: str, utc_end: str,
         # House consumption (excl sub-meters)
         "house_imp_kwh":    round(house_imp_kwh,  3),
         "house_imp_cost":   round(house_imp_cost, 4),
+        "house_rate_tiers": house_tiers_list,
         # Peak demand
         "peak_window_start": peak_window_start,   # local hour 0-23
         "peak_window_kwh":   peak_window_kwh,
