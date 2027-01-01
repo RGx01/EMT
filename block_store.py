@@ -401,9 +401,10 @@ CREATE TABLE IF NOT EXISTS carbon_intensity (
 
 CREATE INDEX IF NOT EXISTS idx_carbon_intensity_time ON carbon_intensity (captured_at);
 
--- Generation mix per block — fuel type percentages at time of each block.
--- Populated at block finalise time and backfilled alongside carbon_g.
--- One row per fuel per block. Lives as long as the block.
+-- Generation mix per block — fuel type percentages at time of each block, main meter only.
+-- Populated at block finalise time, and filled for past half-hours with import by
+-- engine._backfill_generation_mix. One row per fuel that made any power: a fuel at 0% has none.
+-- Lives as long as the block, and is carried when the block is rewritten (_insert_block_rows_replace).
 CREATE TABLE IF NOT EXISTS generation_mix (
     block_id    INTEGER NOT NULL REFERENCES blocks(id) ON DELETE CASCADE,
     fuel        TEXT    NOT NULL,   -- 'wind','solar','gas','nuclear','biomass','hydro','imports','other'
@@ -2139,8 +2140,10 @@ class BlockStore:
         """Clear the historical-carbon backfill marker so the next scheduler tick
         re-scans from scratch. Called when a region is newly assigned to a period
         (reconcile / manual edit / one-time probe), which makes previously
-        region-unknown imported blocks eligible for carbon."""
+        region-unknown imported blocks eligible for carbon — and for the generation mix, which
+        is looked for again too."""
         self.set_meta("carbon_backfill_state", {})
+        self.set_meta("mix_backfill_state", {})
 
     def prune_carbon_intensity(self, days: int = 4) -> int:
         """Delete carbon_intensity rows older than `days` days. Returns rows deleted."""
@@ -2753,14 +2756,52 @@ class BlockStore:
         if not mix or block_id is None:
             return
         with self._conn:
-            self._conn.execute(
-                "DELETE FROM generation_mix WHERE block_id = ?", (block_id,)
-            )
-            self._conn.executemany(
-                "INSERT INTO generation_mix (block_id, fuel, perc) VALUES (?, ?, ?)",
-                [(block_id, str(row.get("fuel", "")).lower(), float(row.get("perc", 0)))
-                 for row in mix if row.get("fuel") is not None]
-            )
+            self._write_block_mix(block_id, mix)
+
+    def _write_block_mix(self, block_id: int, mix: list[dict]) -> None:
+        """upsert_generation_mix's statements, inside the caller's transaction."""
+        self._conn.execute("DELETE FROM generation_mix WHERE block_id = ?", (block_id,))
+        self._conn.executemany(
+            "INSERT INTO generation_mix (block_id, fuel, perc) VALUES (?, ?, ?)",
+            [(block_id, str(row["fuel"]).lower(), float(row["perc"]))
+             for row in mix if row.get("fuel") is not None and float(row.get("perc") or 0) > 0]
+        )
+
+    # A main-meter half-hour with import and no mix, in a region EMT knows (as the carbon backfill's).
+    _MIX_MISSING = (
+        "blocks.meter_id = 'electricity_main' AND blocks.imp_kwh > 0 AND " + _CARBON_ELIGIBLE +
+        " AND NOT EXISTS (SELECT 1 FROM generation_mix g WHERE g.block_id = blocks.id)"
+    )
+
+    def get_latest_block_missing_mix(self, before: str) -> Optional[str]:
+        """The newest half-hour before `before` with import and no generation mix, or None."""
+        row = self._conn.execute(
+            "SELECT block_start FROM blocks WHERE block_start < ? AND " + self._MIX_MISSING +
+            " ORDER BY block_start DESC LIMIT 1", (before,)).fetchone()
+        return row["block_start"] if row else None
+
+    def get_blocks_missing_mix(self, from_iso: str, to_iso: str) -> list:
+        """The half-hours in [from_iso, to_iso) with import and no generation mix."""
+        return [r["block_start"] for r in self._conn.execute(
+            "SELECT block_start FROM blocks WHERE block_start >= ? AND block_start < ? AND " + self._MIX_MISSING +
+            " ORDER BY block_start", (from_iso, to_iso)).fetchall()]
+
+    def count_blocks_missing_mix(self, before: str) -> int:
+        return self._conn.execute("SELECT COUNT(*) FROM blocks WHERE block_start < ? AND " + self._MIX_MISSING,
+                                  (before,)).fetchone()[0]
+
+    def fill_generation_mix(self, mixes: dict) -> int:
+        """{block_start: mix} onto the main meter's half-hours that still have none, in ONE transaction. Returns how
+        many were written. Looked up as it writes: a half-hour deleted since the mix was asked for is left alone."""
+        written = 0
+        with self._conn:
+            for start, mix in mixes.items():
+                row = self._conn.execute(
+                    "SELECT id FROM blocks WHERE block_start = ? AND " + self._MIX_MISSING, (start,)).fetchone()
+                if row and mix:
+                    self._write_block_mix(row["id"], mix)
+                    written += 1
+        return written
 
     def get_generation_mix(self, block_id: int) -> list[dict]:
         """Return generation mix for a block as [{fuel, perc}, ...] sorted by perc desc."""
@@ -2771,15 +2812,20 @@ class BlockStore:
         return [{"fuel": r["fuel"], "perc": r["perc"]} for r in rows]
 
     def get_generation_mix_for_range(self, utc_start: str, utc_end: str,
-                                      meter_id: str = "electricity_main") -> list[dict]:
+                                      meter_id: str = "electricity_main", covered=None) -> list[dict]:
         """
+        `covered`: get_generation_mix_coverage's first figure, when the caller has it.
         Return imp_kwh-weighted average generation mix across all blocks in the
         given UTC range for the specified meter. Returns [{fuel, perc}, ...].
         Useful for period-level Insights aggregations.
         """
+        if covered is None:
+            covered, _ = self.get_generation_mix_coverage(utc_start, utc_end, meter_id)
+        if not covered:
+            return []
+        # over every half-hour with a mix, not only those where this fuel ran: a fuel at 0% has no row
         rows = self._conn.execute(
-            """SELECT gm.fuel,
-                      SUM(gm.perc * b.imp_kwh) / NULLIF(SUM(b.imp_kwh), 0) as weighted_perc
+            """SELECT gm.fuel, SUM(gm.perc * b.imp_kwh) / ? as weighted_perc
                FROM generation_mix gm
                JOIN blocks b ON b.id = gm.block_id
                WHERE b.block_start >= ? AND b.block_start < ?
@@ -2787,9 +2833,19 @@ class BlockStore:
                  AND b.imp_kwh > 0
                GROUP BY gm.fuel
                ORDER BY weighted_perc DESC""",
-            (utc_start, utc_end, meter_id)
+            (covered, utc_start, utc_end, meter_id)
         ).fetchall()
         return [{"fuel": r["fuel"], "perc": round(r["weighted_perc"], 2)} for r in rows]
+
+    def get_generation_mix_coverage(self, utc_start: str, utc_end: str,
+                                    meter_id: str = "electricity_main") -> tuple:
+        """(kWh imported in half-hours that have a generation mix, all kWh imported) over the range."""
+        r = self._conn.execute(
+            "SELECT SUM(CASE WHEN EXISTS (SELECT 1 FROM generation_mix g WHERE g.block_id = b.id) "
+            "                THEN b.imp_kwh ELSE 0 END) AS covered, SUM(b.imp_kwh) AS kwh FROM blocks b "
+            "WHERE b.block_start >= ? AND b.block_start < ? AND b.meter_id = ? AND b.imp_kwh > 0",
+            (utc_start, utc_end, meter_id)).fetchone()
+        return (r["covered"] or 0.0, r["kwh"] or 0.0)
 
     # ── Power history ─────────────────────────────────────────────────────────
 
@@ -7962,7 +8018,11 @@ class BlockStore:
         "awaiting settlement" again until the daily sweep re-marked it; settlement
         clears it in upsert_kraken_block, not here) and `derivation_id` (which CSV
         reconstruction a block came from — the CSV upserts already keep it with
-        COALESCE(blocks.derivation_id, …); the REPLACE lost it)."""
+        COALESCE(blocks.derivation_id, …); the REPLACE lost it).
+
+        The generation mix is carried too (1 Jan 2027). It hangs off the row's id, and a REPLACE gives the
+        half-hour a new one, so the mix went with the old row: every half-hour lost its mix when it settled, and
+        Insights' mix was the last day's whatever the period."""
         if not rows:
             return
         sql = """
@@ -8020,7 +8080,13 @@ class BlockStore:
             )
         """
         with self._conn:
+            mixes = [(r["block_start"], r["meter_id"], g["fuel"], g["perc"]) for r in rows for g in self._conn.execute(
+                "SELECT g.fuel, g.perc FROM blocks b JOIN generation_mix g ON g.block_id = b.id "
+                "WHERE b.block_start = ? AND b.meter_id = ?", (r["block_start"], r["meter_id"])).fetchall()]
             self._conn.executemany(sql, rows)
+            self._conn.executemany(
+                "INSERT OR REPLACE INTO generation_mix (block_id, fuel, perc) "
+                "SELECT id, ?3, ?4 FROM blocks WHERE block_start = ?1 AND meter_id = ?2", mixes)
             for bs, mid, segs in staged:
                 self._replace_segments(bs, mid, segs)
             if ha_reads:

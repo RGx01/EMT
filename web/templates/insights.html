@@ -349,10 +349,11 @@
       <!-- Generation mix bar — hidden when no mix data -->
       <div id="mix-bar-wrap" style="display:none;margin-top:16px;">
         <div style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-bottom:8px;">
-          Grid generation mix this period
+          Grid generation mix this period<span style="text-transform:none; letter-spacing:normal; font-weight:400;"> · where your import came from</span>
         </div>
         <div id="mix-bar" style="display:flex;height:10px;border-radius:5px;overflow:hidden;width:100%;gap:1px;"></div>
         <div id="mix-bar-legend" style="display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:8px;font-size:11px;"></div>
+        <div id="mix-bar-cover" style="display:none;margin-top:6px;font-size:11px;color:var(--muted);"></div>
         <!-- Comparison bars (shown when compare mode active) -->
         <div id="mix-bar-cmp-wrap" style="display:none;margin-top:10px;">
           <div style="font-size:11px;color:var(--muted);margin-bottom:4px;" id="mix-bar-cmp-label"></div>
@@ -842,7 +843,7 @@ function _renderMixBar(mix, barId, legendId) {
   if (legendId) {
     var legEl = document.getElementById(legendId);
     if (legEl) {
-      legEl.innerHTML = sorted.slice(0, 6).map(function(d) {
+      legEl.innerHTML = sorted.filter(function(d){ return d.perc >= 0.05; }).map(function(d) {
         var col = _INS_MIX_COLOURS[d.fuel] || '#9ca3af';
         return '<span style="display:flex;align-items:center;gap:4px;">' +
           '<span style="width:8px;height:8px;border-radius:50%;background:' + col + ';flex-shrink:0;"></span>' +
@@ -861,13 +862,17 @@ function _renderInsightsMix(d, cmpData, cmpLabel) {
   if (!mix || !mix.length) { wrap.style.display = 'none'; return; }
   wrap.style.display = '';
   _renderMixBar(mix, 'mix-bar', 'mix-bar-legend');
+  var cov = d.mix_coverage_pct, covEl = document.getElementById('mix-bar-cover');
+  covEl.style.display = cov != null && cov < 99 ? '' : 'none';
+  covEl.textContent = 'From the half-hours EMT has a mix for: ' + Math.max(1, Math.round(cov || 0)) + '% of this period\u2019s import.';
 
   // Comparison bar
   var cmpWrap = document.getElementById('mix-bar-cmp-wrap');
   if (cmpData && cmpData.generation_mix && cmpData.generation_mix.length && cmpLabel) {
     _renderMixBar(cmpData.generation_mix, 'mix-bar-cmp', null);
     var lbl = document.getElementById('mix-bar-cmp-label');
-    if (lbl) lbl.textContent = 'Compared to ' + cmpLabel + ':';
+    if (lbl) lbl.textContent = 'Compared to ' + cmpLabel +
+      (cmpData.mix_coverage_pct < 99 ? ' (' + Math.max(1, Math.round(cmpData.mix_coverage_pct)) + '% of its import)' : '') + ':';
     cmpWrap.style.display = '';
   } else if (cmpWrap) {
     cmpWrap.style.display = 'none';
@@ -1671,7 +1676,9 @@ function renderComparison(d, c) {
     lines.push(line(batKgDelta < 0 ? '✓' : '↑', batMsg, batKgDelta < 0));
   }
   // Add mix change narrative if available
-  var mixNarr = _mixChangeNarrative(d.generation_mix, c.generation_mix);
+  // only between two periods the mix nearly covers: EMT fetches the past over some hours, and a part-filled year isn't the year
+  var mixNarr = Math.min(d.mix_coverage_pct || 0, c.mix_coverage_pct || 0) >= 90
+    ? _mixChangeNarrative(d.generation_mix, c.generation_mix) : null;
   if (mixNarr) lines.push(mixNarr);
 
   document.getElementById('cmp-panel-title').textContent = 'Compared to ' + cmpLabel;

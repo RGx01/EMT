@@ -43,9 +43,10 @@ class _Base(unittest.TestCase):
         self.cp = self.st._conn.execute("SELECT id FROM config_periods LIMIT 1").fetchone()["id"]
         self._saved = (engine._store, engine._fetch_carbon_intensity,
                        engine._maybe_backfill_historical_carbon, engine._last_ci_fetch,
-                       engine._get_postcode)
+                       engine._get_postcode, engine._maybe_backfill_generation_mix)
         engine._store = self.st
         engine._maybe_backfill_historical_carbon = lambda: None
+        engine._maybe_backfill_generation_mix = lambda: None      # a commit per 13 days it fills, none once done
         self._mix = dict(engine._current_slot_mix)
         engine._current_slot_mix.clear()
         self.commits = []
@@ -58,7 +59,7 @@ class _Base(unittest.TestCase):
         engine._current_slot_mix.update(self._mix)
         (engine._store, engine._fetch_carbon_intensity,
          engine._maybe_backfill_historical_carbon, engine._last_ci_fetch,
-         engine._get_postcode) = self._saved
+         engine._get_postcode, engine._maybe_backfill_generation_mix) = self._saved
 
     def _gap_blocks(self):
         """Ten gap-fill half-hours with energy and no carbon, on two meters, and a CI

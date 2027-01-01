@@ -7,6 +7,11 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **Insights' grid generation mix is the period's.** "Grid generation mix this period" showed only about the last day,
+  the same for a month as for a year, and nothing for an earlier period: each half-hour lost its mix when its settled
+  reading came. The mix is now kept, and EMT fetches it for your past half-hours from National Grid's public service,
+  newest first, over some hours after the update. Until a period is filled, a line says how much of its import the bar
+  covers. **vs Last Year** and the month comparisons show the other period's mix below it.
 - **Your own icon for an era.** A home era of the kind **Other** can have an emoji as its icon: click one of a few, or
   type any other. It marks the era on Usage Stats' charts, in **Span** and on Compare, where it was a dot.
 - **Tariffs and eras line up with the bars.** On Usage Stats, tariff changes, price changes and eras were spread over the
