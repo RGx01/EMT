@@ -35,7 +35,7 @@ def _js_fn(src, name):
 
 
 FNS = ["barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly",
-       "barTariffPricesMove", "barTariffPricesAt", "barTariffMoves", "barTariffMoveText", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal",
+       "barTariffPricesMove", "barTariffPricesAt", "barTariffMoves", "barTariffMoveText", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal", "barCmpNets", "barCmpCredited", "barCreditSum", "barBrDayKey",
        "barCmpSum", "barCmpMonths", "barCmpShared", "barCmpMonthNames", "barCmpCut", "barCmpYears", "barCmpStarts", "barCmpHolding", "barTrfLastDay", "barTrfIso", "barCmpModel", "barCmpColor"]
 
 
@@ -275,6 +275,54 @@ class TheMonths(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("node"), "node not available")
+class TheCredits(unittest.TestCase):
+    """1 Jan 2027, the user: "credits should impact how much you paid per day". Invented: £3.10 of free electricity and
+    £31 of a referral in March 2024, £6.20 free in March 2025."""
+
+    DAYS = {"2024-03-05": [{"free": True, "gbp": 3.1}, {"free": False, "gbp": 31.0}], "2025-03-09": [{"free": True, "gbp": 6.2}]}
+
+    def _m(self, mode, id_, what, by="years"):
+        return _run("(function() { var m = barCmpModel(win, barCmpCredited(rows, %s, %s), eras, tariffs, {}, %s, '2026-01-01', %s);"
+                    " return m.lines.map(function(c) { return %s; }); })()" % tuple(
+                        [json.dumps(self.DAYS), json.dumps(mode), json.dumps(id_), json.dumps(by), what]))
+
+    def test_they_come_off_what_a_day_cost(self):
+        bare, free, every = (self._m(k, "net", "c.months[2].v") for k in ("", "free", "all"))
+        self.assertAlmostEqual(bare[0] - free[0], 0.1)               # £3.10 over March's 31 days
+        self.assertAlmostEqual(bare[1] - free[1], 0.2)
+        self.assertAlmostEqual(bare[0] - every[0], 1.1)
+        self.assertEqual(self._m("free", "net", "c.months[3].v"), self._m("", "net", "c.months[3].v"))   # no other month
+
+    def test_and_off_the_price_a_kwh(self):
+        bare, free = (self._m(k, "pk", "[c.months[2].v, c.months[2].den]") for k in ("", "free"))
+        self.assertAlmostEqual(bare[0][0] - free[0][0], 310 / free[0][1])
+
+    def test_the_table_still_adds_up(self):
+        for c in self._m("all", "net", "c.tot"):
+            self.assertAlmostEqual(c["net"], c["ic"] + c["sc"] - c["ec"] - c["cr"])
+        self.assertAlmostEqual(sum(c["cr"] for c in self._m("all", "net", "c.tot", "chapters")), 40.3)     # each in one chapter
+
+    def test_the_like_for_like_has_them(self):
+        bare, free = (self._m(k, "net", "c.vs")[1] for k in ("", "free"))
+        self.assertAlmostEqual((bare["a"] - free["a"]) * 366, 3.1, places=1)
+        self.assertAlmostEqual((bare["b"] - free["b"]) * 365, 6.2, places=1)
+
+    def test_a_measure_of_their_own(self):
+        self.assertAlmostEqual(self._m("free", "cr", "c.months[2].v")[1], 0.2)
+        self.assertEqual(self._m("free", "cr", "c.months[3].v"), [0, 0])
+
+    def test_nothing_else_holds_one(self):
+        for k in ("imp", "exp", "ik", "ek", "co2"):
+            self.assertEqual(self._m("all", k, "c.months[2].v"), self._m("", k, "c.months[2].v"), k)
+        f = _js_fn(CHARTS, "barCmpCreditMode")
+        self.assertIn("id === 'cr' ? barCreditChoice() : barCmpNets(id) ? barCreditMode() : ''", f)
+
+    def test_the_box_shows_with_the_net_and_says_so(self):
+        self.assertIn("barCreditsUI(barCmpNets(now.id) || now.id === 'cr', now.id === 'cr');", _js_fn(CHARTS, "barCmpSyncUI"))
+        self.assertIn("', after credits'", _js_fn(CHARTS, "barCmpWhat"))
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
 class ALineAYear(unittest.TestCase):
     """11 Dec 2026, the user, of Tariffs' Month: what each month cost, year on year, and no month averaged with another."""
 
@@ -397,7 +445,7 @@ def _two(a, b):
 class WhereFrom(unittest.TestCase):
     """Design §7's second part: the difference in net cost, in parts that add up to it."""
 
-    PARTS = ("usage", "when", "price", "paid", "sc", "exa", "exr")
+    PARTS = ("usage", "when", "price", "paid", "sc", "exa", "exr", "cr")
     A = "function(r) { return r.year === 2024; }"
     B = "function(r) { return r.year === 2025; }"
 
@@ -451,6 +499,19 @@ class WhereFrom(unittest.TestCase):
         self.assertAlmostEqual(T["sc"], 31 * 0.1, places=9)
         self.assertAlmostEqual(T["exa"], -31 * 0.72, places=9)     # all of it exported more: no rate before to change
         self.assertAlmostEqual(T["exr"], 0, places=9)
+
+    def test_the_credits_are_a_part_of_their_own(self):
+        rows, br = _two(_days(2024, 3, 31, (5, 0.35), (5, 1.25)), _days(2025, 3, 31, (5, 0.30), (5, 1.50)))
+        rows[3]["credit"], rows[40]["credit"] = 2.0, 5.0
+        T = self._parts([IOG], rows, br)
+        self.assertAlmostEqual(T["cr"], -3.0)                       # £3 more given back: £3 off the net
+        for r in rows:
+            r.pop("credit", None)
+        bare = self._parts([IOG], rows, br)
+        self.assertEqual(bare["cr"], 0)
+        self.assertAlmostEqual(T["net1"], bare["net1"] - 2.0)
+        for k in self.PARTS[:-1]:
+            self.assertAlmostEqual(T[k], bare[k])                    # no other part moves
 
     def test_the_prices_on_the_rate_lines(self):
         # the export rate fell inside the earlier line: its months are a year apart, so a rate moved though the later
@@ -512,7 +573,7 @@ class ThePage(unittest.TestCase):
     def test_where_from_opens_under_the_row(self):
         t = _js_fn(CHARTS, "barCmpTable")
         self.assertIn("barCmpSplitToggle(' + c.n + ', event)", t)
-        self.assertIn("'<tr class=\"bar-cmp-split-row\"><td colspan=\"11\">' + barCmpSplitHtml(m, c)", t)
+        self.assertIn("'<tr class=\"bar-cmp-split-row\"><td colspan=\"' + (mode ? 12 : 11) + '\">' + barCmpSplitHtml(m, c)", t)
         self.assertIn("barBrFetch('resolution=day&kind=all')", _js_fn(CHARTS, "barCmpBrReady"))
 
     def test_where_from_is_in_the_pdf(self):

@@ -80,6 +80,12 @@ Worked through, for the user's example:
   device's kWh, cost or CO₂. Net is the bill's (import + standing charge − export credit), and p/kWh is Tariffs'
   (each £ over the kWh imported, none under half a kWh), from the chapter's totals and not an average of averages.
   A measure the home has no data for is not offered, and a device's months before its data are gaps.
+- **Credits** (1 Jan 2027, the user: "credits should impact how much you paid per day"). *Inc. credits*, Usage Stats'
+  own box and choice, takes the supplier's credits off the net cost and the net p/kWh, each on the day the other
+  charts put it (`barCreditDays`): in the dots, the table (a column of their own, so a row still adds up), *Against the
+  one before* and *Where from* (a part of their own). They are a measure too. No other measure holds one, and the box
+  is not shown there. Off until ticked, and then the net p/kWh is no longer Tariffs', which stays what the tariff
+  charged. A credit is on the day it was given, so one earned before a cut can fall after it: said in the help.
 - **Hover** a point: the chapter, its figure, its days and years, and what is in place.
 
 **Chapters or Years** (the user, 11 Dec 2026, of Tariffs' Month: "it shows the true cost per kWh … the compare view

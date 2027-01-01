@@ -173,8 +173,8 @@
     <li><strong>Their colour</strong> is teal until you change it: the ⚙︎ beside <strong>PDF</strong>, then
       <a href="{{ url_for('help_section', section='charts') }}#h-bar-colours">Bar colours</a>, the
       <strong>Credits</strong> row.</li>
-    <li>Corrections, such as a charge reversed, are left out, as on the Bill Summary. Flow, Tariffs, Compare and the HH
-      view don't include credits.</li>
+    <li>Corrections, such as a charge reversed, are left out, as on the Bill Summary. Flow, Tariffs and the HH view don't
+      include credits. <a href="{{ url_for('help_section', section='charts') }}#compare-credits">Compare</a> does.</li>
   </ul>
   <p>
     <strong>Why a credit isn't on the day you earned it.</strong> It's on the day your supplier credited you, which can be
@@ -339,6 +339,13 @@
       year, each against the year before.</li>
     <li>Choose what to compare beside the views: the net cost, import or export, the net p/kWh, CO₂, solar yield, or
       one device's kWh, cost or CO₂.</li>
+    <li id="compare-credits"><strong>Inc. credits</strong>, beside the net cost and the net p/kWh, takes your
+      supplier's <a href="{{ url_for('help_section', section='charts') }}#usage-credits">credits</a> off them: what you
+      paid a day, after what you were given back. The table gains a column for them, <em>Where from</em> a step, and
+      hovering a dot lists its own. <strong>Credits</strong> is also a measure by itself. Free electricity is usually the
+      fairer choice here: a one-off such as a £50 referral, under All credits, can make its month look cheap to run.
+      A credit counts on the day it was given, so one earned just before a change can fall in the chapter after it.
+      With credits in, the net p/kWh is lower than the Tariffs view's, which is what the tariff charged.</li>
     <li>The <strong>strip</strong> above the chart is the span, cut into its chapters, a colour each, and each with its line's number and, where there's room, its dates. Hover one to pick out its line
       and see what changed and what was in place; click it to show or hide the line. The newest five are drawn to
       begin with.</li>

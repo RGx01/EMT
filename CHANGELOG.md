@@ -14,6 +14,10 @@ internal name for everything before the first public release and never appears i
   covers. **vs Last Year** and the month comparisons show the other period's mix below it.
 - **The period compared has its mix in figures too.** On Insights, the second generation mix bar lists each fuel's
   percentage, as the first does.
+- **Credits in Compare.** Usage Stats' **Compare** now has the **Inc. credits** box, for the net cost and the net p/kWh:
+  what you paid a day, after what your supplier credited to you. Choose **Free electricity** or **All credits**, as on
+  the other charts. The table gains a Credits column, **Where from** shows how much of a difference they made, and
+  hovering a dot lists that month's. **Credits** can also be compared by itself. The box is off until you tick it.
 - **Your own icon for an era.** A home era of the kind **Other** can have an emoji as its icon: click one of a few, or
   type any other. It marks the era on Usage Stats' charts, in **Span** and on Compare, where it was a dot.
 - **Tariffs and eras line up with the bars.** On Usage Stats, tariff changes, price changes and eras were spread over the
