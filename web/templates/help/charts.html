@@ -335,9 +335,10 @@
     <li><strong>Chapters</strong> averages a set-up's years together, to show what a change did.
       <strong>Years</strong> draws a line a calendar year instead, each month its own figure, to show what it cost and
       how that compares with last year: choose Net p/kWh for what each kWh you imported cost once export is taken
-      off. A number on a line is where that chapter starts, and the strip says which it is. The table has a row a
+      off. It can be below zero. Choose Import p/kWh for the import's price alone, with no standing charge, export or credits:
+      Insights' average import rate. A number on a line is where that chapter starts, and the strip says which it is. The table has a row a
       year, each against the year before.</li>
-    <li>Choose what to compare beside the views: the net cost, import or export, the net p/kWh, CO₂, solar yield, or
+    <li>Choose what to compare beside the views: the net cost, import or export, the net or import p/kWh, CO₂, solar yield, or
       one device's kWh, cost or CO₂.</li>
     <li id="compare-credits"><strong>Inc. credits</strong>, beside the net cost and the net p/kWh, takes your
       supplier's <a href="{{ url_for('help_section', section='charts') }}#usage-credits">credits</a> off them: what you
@@ -365,7 +366,8 @@
       have changed though neither chapter's own tariff did. It is drawn as a bridge: from the earlier net, each part a
       step up (orange, it added) or down (blue, it saved) to the later net; hover a line for what it means. The rate
       lines give the prices each side, £ over kWh. Where a price changed in those months it says <em>on average</em>,
-      as it may be one you never paid: hover the line for each price and its dates. On a
+      as it may be one you never paid: hover the line for each price and its dates. The net is your bill's, each day
+      rounded to the penny; where that shows, <em>Rounding</em> is a part too. On a
       tariff with no cheap rate, such as Agile, the two rate parts are one: the price paid. It says what moved, not
       why.</li>
     <li>A gap between two lines is not the change's doing alone: prices, the weather and how you used your home

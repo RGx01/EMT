@@ -37,7 +37,7 @@ def _js_fn(src, name):
 
 
 FNS = ["barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly",
-       "barTariffPricesMove", "barTariffPricesAt", "barTariffMoves", "barTariffMoveText", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal", "barCmpNets", "barCmpCredited", "barCreditSum", "barBrDayKey",
+       "barTariffPricesMove", "barTariffPricesAt", "barTariffMoves", "barTariffMoveText", "barBillNet", "barTrfDays", "barTrfSum", "barCmpChanges", "barCmpChapters", "barCmpInPlace", "barCmpVal", "barCmpPkwh", "barCmpNets", "barCmpCredited", "barCreditSum", "barBrDayKey",
        "barCmpSum", "barCmpMonths", "barCmpShared", "barCmpMonthNames", "barCmpCut", "barCmpYears", "barCmpStarts", "barCmpHolding", "barTrfLastDay", "barTrfIso", "barCmpModel", "barCmpColor"]
 
 
@@ -395,7 +395,7 @@ class TheColours(unittest.TestCase):
 def _split(expr, tariffs, rows, br):
     src = "\n".join([_prelude(), "var BAR_TARIFF_MOVING_DAYS = 7;"] + [_js_fn(CHARTS, f) for f in (
         "barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffPricesMove", "barTariffPricesAt",
-        "barCmpRatesOn", "barCmpSplitSide", "barCmpSplit", "barCmpPriceOn", "barCmpPricesBehind", "barCmpIsAverage", "barCmpPricesText", "barFmtDate", "barCmpPriceMove", "barCmpMonthsOf", "barCmpBridge")] + [
+        "barBillNet", "barCmpRatesOn", "barCmpSplitSide", "barCmpSplit", "barCmpParts", "barCmpPriceOn", "barCmpPricesBehind", "barCmpIsAverage", "barCmpPricesText", "barFmtDate", "barCmpPriceMove", "barCmpMonthsOf", "barCmpBridge")] + [
         "var BAR_ACC_MON = %s;" % json.dumps(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])] + [
         "var MONTHS_SHORT = BAR_ACC_MON;",
         "var tariffs = %s, rows = %s, br = %s;" % tuple(json.dumps(x) for x in (tariffs, rows, br)),
@@ -659,6 +659,85 @@ console.log(JSON.stringify(barPdfRules(/bar-cmp-(split|bridge)/)));
     def test_a_line_is_never_known_by_its_shade_alone(self):
         self.assertIn("plugins: yr ? [barCmpEnds, barCmpStartMarks] : [barCmpEnds]", _js_fn(CHARTS, "barCmpChart"))
         self.assertIn("<b>' + c.n + '</b>", _js_fn(CHARTS, "barCmpStrip"))
+
+
+def _penny_rows(year, n=40):
+    """Days whose parts come to a fraction of a penny: added up unrounded they drift from the bill. `net_cost` as the
+    day rows carry it."""
+    import sys
+    sys.path.insert(0, _ROOT)
+    from billing import bill_net_from_day_rollups
+    out = []
+    for i in range(n):
+        d = date(year, 1, 1) + timedelta(days=i)
+        r = {"year": d.year, "month": d.month, "day": d.day, "imp_kwh": 10.0, "imp_cost": 1.0 + (0.004 if year == 2025 else 0.003),
+             "exp_kwh": 2.0, "exp_cost": 0.3, "standing": 0.5, "meters": {}}
+        r["net_cost"] = bill_net_from_day_rollups([{"meter_id": "electricity_main", "imp_cost": r["imp_cost"],
+                                                    "exp_cost": r["exp_cost"], "standing_charge": r["standing"]}])
+        out.append(r)
+    return out
+
+
+@unittest.skipUnless(shutil.which("node"), "node not available")
+class TheBillsNet(unittest.TestCase):
+    """1 Jan 2027, the user: 2026 in Compare was some pence off Insights. Insights, Billing and the other views round
+    each day to the penny and add those up, as the bill does; Compare and Tariffs added up the unrounded days."""
+
+    ROWS = _penny_rows(2024) + _penny_rows(2025)
+    WANT = 40 * 1.20           # a year: each day £1.203 or £1.204, £1.20 on the bill; unrounded, £48.12 and £48.16
+
+    def test_a_years_net(self):
+        got = _run("M({}, 'net', 'years').lines.map(function(c) { return [c.tot.net, c.all.v]; })", rows=self.ROWS)
+        self.assertEqual(len(got), 2)
+        for net, a_day in got:
+            self.assertAlmostEqual(net, self.WANT, places=6)
+            self.assertAlmostEqual(a_day, 1.20, places=6)
+
+    def test_credits_come_off_it(self):
+        rows = [dict(r, credit=0.1) for r in self.ROWS]
+        for net, a_day in _run("M({}, 'net', 'years').lines.map(function(c) { return [c.tot.net, c.all.v]; })", rows=rows):
+            self.assertAlmostEqual(net, self.WANT - 4.0, places=6)
+            self.assertAlmostEqual(a_day, 1.10, places=6)
+
+    def test_net_p_a_kwh(self):
+        got = _run("M({}, 'pk', 'years').lines.map(function(c) { return c.all.v; })", rows=self.ROWS)
+        for v in got:
+            self.assertAlmostEqual(v, 12.0, places=6)
+
+    def test_import_p_a_kwh(self):
+        """1 Jan 2027, the user: Insights' average import rate, which the net p/kWh is not. No standing charge, export
+        or credits in it."""
+        rows = [dict(r, credit=0.1) for r in self.ROWS]
+        got = _run("M({}, 'ip', 'years').lines.map(function(c) { return [c.all.v, c.months[0].v]; })", rows=rows)
+        for v, want in zip(got, (10.03, 10.04)):
+            self.assertAlmostEqual(v[0], want, places=6)
+            self.assertAlmostEqual(v[1], want, places=6)
+        self.assertEqual(_run("[barCmpNets('pk'), barCmpNets('ip'), barCmpPkwh('ip'), barCmpPkwh('net')]"), [True, False, True, False])
+        # under half a kWh: no price, as the net has none
+        self.assertEqual(_run("barCmpSum([{imp_kwh: 0.1, imp_cost: 1}], 'ip', {}).v"), None)
+
+    def test_import_p_a_kwh_is_offered_and_reads_as_pence(self):
+        self.assertIn("{id: 'ip', label: 'Import p/kWh'}", _js_fn(CHARTS, "barCmpMeasures"))
+        self.assertIn("barCmpPkwh(id) ? 'p'", _js_fn(CHARTS, "barCmpFmt"))
+        self.assertIn("o.id === 'ip' ? '' : ' a day'", _js_fn(CHARTS, "barCmpWhat"))
+
+    def test_the_steps_end_at_it_with_the_pennies_a_step(self):
+        br = {"%d-%02d-%02d" % (r["year"], r["month"], r["day"]): {"meter": {"4": [10.0, r["imp_cost"], 0]}} for r in self.ROWS}
+        rows = [r for r in self.ROWS if r["month"] == 1]
+        T, P = _split("""(function() { var T = barCmpSplit(side(function(r) { return r.year === 2024; }),
+            side(function(r) { return r.year === 2025; }), [0]);
+            return [T, barCmpParts(T, tariffs, function() { return rows; }, ['a', 'b'], [T.bill1, T.bill2]).rows]; })()""",
+                      [FLAT], rows, br)
+        self.assertAlmostEqual(T["bill1"], 31 * 1.20, places=6)
+        self.assertAlmostEqual(T["bill2"], 31 * 1.20, places=6)
+        by = {p[0]: p[1] for p in P}
+        self.assertAlmostEqual(by["Rounding"], -0.031, places=6)          # the import rose 0.1p a day, the bill did not
+        self.assertAlmostEqual(sum(by.values()), T["bill2"] - T["bill1"], places=6)
+
+    def test_where_from_shows_the_bills(self):
+        f = _js_fn(CHARTS, "barCmpSplitHtml")
+        self.assertIn("net: [T.bill1, T.bill2], money: barTrfMoney", f)
+        self.assertIn("[prev.name, c.name], [T.bill1, T.bill2]);", f)
 
 
 if __name__ == "__main__":

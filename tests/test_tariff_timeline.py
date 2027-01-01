@@ -34,7 +34,7 @@ def _js_fn(src, name):
 
 
 FNS = ["barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffChangeDays", "barTariffVatOnly",
-       "barTariffPricesMove", "barAccDateLabel", "barTrfDays", "barTrfSum", "barTrfMonthStarts", "barTrfLanes",
+       "barTariffPricesMove", "barAccDateLabel", "barBillNet", "barTrfDays", "barTrfSum", "barTrfMonthStarts", "barTrfLanes",
        "barTrfModel", "barTrfRowKeys", "barTrfPer"]
 PRELUDE = ("var BAR_ACC_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];"
            "var BAR_TARIFF_MOVING_DAYS = 7; var BAR_TRF_MIN_KWH = 0.5;")
@@ -294,6 +294,18 @@ class TheView(unittest.TestCase):
         self.assertIn("if (_tb && !barTrf() && !barCmp()) _tb.classList.remove('trf');", _js_fn(CHARTS, "barRender"))
         self.assertIn("-webkit-line-clamp:3", t)
         self.assertIn("' →</span> <span style=\"display:block;", t)
+
+    @unittest.skipUnless(shutil.which("node"), "node not available")
+    def test_the_net_is_the_bills(self):
+        """1 Jan 2027: each day to the penny, then summed, as Billing and Insights say it; unrounded, a year was some
+        pence off them."""
+        rows = [dict(r, imp_cost=1.004, net_cost=1.1) for r in ROWS]
+        m = _run(["var m = barTrfModel(%s, %s, '2026-01-10');" % (json.dumps(TARIFFS), json.dumps(rows)),
+                  "console.log(JSON.stringify({total: m.total.net, perDay: m.total.perDay,"
+                  " segs: m.segs.reduce(function(a, s) { return a + s.net; }, 0)}));"])
+        self.assertAlmostEqual(m["total"], 11.0, places=6)          # unrounded, 11.04
+        self.assertAlmostEqual(m["perDay"], 1.1, places=6)
+        self.assertAlmostEqual(m["segs"], m["total"], places=6)
 
     def test_standing_is_the_rows_own(self):
         """Design §7: not barStandingVal, which follows "Inc. standing charge"."""
