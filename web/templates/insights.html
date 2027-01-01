@@ -300,6 +300,7 @@
     <!-- Comparison narrative panel — shown when compare mode active -->
     <div id="cmp-panel" style="display:none; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px; margin-bottom:12px;">
       <div id="cmp-panel-title" style="font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); margin-bottom:10px;"></div>
+      <div id="cmp-panel-span" class="insight-sub" style="margin-bottom:8px;"></div>
       <div id="cmp-panel-lines" style="display:flex; flex-direction:column; gap:6px; font-size:13px; color:var(--text);"></div>
     </div>
 
@@ -634,6 +635,11 @@
         <span class="insight-metric-value" id="u-avg-rate">—</span>
         <span class="insight-metric-unit">p/kWh</span>
       </div>
+      <div class="insight-metric" title="The net cost over the kWh you imported: import and standing charge, less export and any credits included. Below zero, you were paid more than you spent">
+        <div class="insight-metric-label">Net Rate</div>
+        <span class="insight-metric-value" id="u-net-rate">—</span>
+        <span class="insight-metric-unit">p/kWh</span>
+      </div>
     </div>
     <div id="u-sc-note" class="insight-footnote" style="display:none;"></div>
     <!-- only where the account holds credits; the same choice as Usage Stats' (insCreditSave) -->
@@ -952,7 +958,7 @@ function _mixChangeNarrative(mix, cmpMix) {
   }).join(' ');
 }
 
-function renderInsights(d, _cmp) {
+function renderInsights(d) {
   document.getElementById('insights-loading').style.display = 'none';
   document.getElementById('insights-body').style.display    = 'none';
   document.getElementById('no-carbon').style.display        = 'none';
@@ -1353,10 +1359,11 @@ function renderInsights(d, _cmp) {
     }
   })();
 
-  // Render comparison deltas if _cmp provided — must happen before renderTrend
+  // Against an earlier period, over the days both have (the server's `against`) — must happen before renderTrend
+  var ag = d.against || null, _cmp = ag && ag.then;
   try {
     if (_cmp && _cmp.has_carbon) {
-      renderComparison(d, _cmp);
+      renderComparison(ag.now || d, _cmp, ag);
     } else {
       document.querySelectorAll('.ins-delta').forEach(function(el) { el.remove(); });
       document.getElementById('cmp-panel').style.display = 'none';
@@ -1365,11 +1372,9 @@ function renderInsights(d, _cmp) {
   }
 
   // Mix bar
-  _renderInsightsMix(d, _cmp,
+  _renderInsightsMix(d, _cmp, !ag ? null : !ag.match.whole ? insDiffSpan(ag.match.then) :
     _insCompare === 'prev' ? 'last month' :
-    _insCompare === 'year' ? 'same month last year' :
-    _insCompare === 'lastyear' ? 'last year' : null
-  );
+    _insCompare === 'year' ? 'same month last year' : 'last year');
 
   renderTrend();
 }
@@ -1511,7 +1516,9 @@ function renderTrend() {
   }
 }
 
-function renderComparison(d, c) {
+// `d`, `c`: this period's figures and the earlier one's, over the days both have: a month so far is not set against a
+// whole one (1 Jan 2027, the user). `ag`: the server's `against`, its label and those days
+function renderComparison(d, c, ag) {
   // Remove previous delta badges
   document.querySelectorAll('.ins-delta').forEach(function(el) { el.remove(); });
 
@@ -1521,7 +1528,7 @@ function renderComparison(d, c) {
   }
 
   // ── Determine comparison label ────────────────────────────────────────────
-  var cmpLabel = c.period_label || 'previous period';
+  var cmpLabel = ag.label;
 
   // ── Narrative lines ───────────────────────────────────────────────────────
   var lines = [];
@@ -1724,6 +1731,7 @@ function renderComparison(d, c) {
   if (mixNarr) lines.push(mixNarr);
 
   document.getElementById('cmp-panel-title').textContent = 'Compared to ' + cmpLabel;
+  document.getElementById('cmp-panel-span').textContent = insDiffDays(ag.match);
   document.getElementById('cmp-panel-lines').innerHTML = lines.map(function(l) {
     return '<div>' + l + '</div>';
   }).join('');
@@ -2014,44 +2022,22 @@ async function loadPeriod() {
   updatePeriodNav();
 
   try {
-    var url, cmpUrl;
     var isUsage = (_activeInsightTab === 'usage');
     var facet = isUsage ? 'usage' : 'carbon';
-
-    if (_insMode === 'month') {
-      url = _insEnergyUrl(facet, 'month', _calYear, _calMonth);
-      if (compareMode === 'prev') {
-        var pm = _calMonth - 1, py = _calYear;
-        if (pm < 1) { pm = 12; py--; }
-        cmpUrl = _insEnergyUrl(facet, 'month', py, pm);
-      } else if (compareMode === 'year') {
-        cmpUrl = _insEnergyUrl(facet, 'month', _calYear - 1, _calMonth);
-      }
-    } else {
-      url = _insEnergyUrl(facet, 'year', _calYear);
-      if (compareMode === 'lastyear') {
-        cmpUrl = _insEnergyUrl(facet, 'year', _calYear - 1);
-      }
-    }
-
-    // Usage's comparison comes in the one answer, over the days both periods have (match_periods)
-    if (isUsage && cmpUrl) { url += '&against=' + (compareMode === 'prev' ? 'prev' : 'year'); cmpUrl = null; }
-
-    // The period and its comparison together — they were fetched one after the other.
-    // A comparison that fails is just not shown, as before.
-    var both = await Promise.all([
-      _insFetchPeriod(url, facet),
-      cmpUrl ? _insFetchPeriod(cmpUrl, facet).catch(function() { return null; }) : Promise.resolve(null)
-    ]);
+    var month = _insMode === 'month';
+    var url = _insEnergyUrl(facet, month ? 'month' : 'year', _calYear, _calMonth);
+    // the comparison comes in the one answer, over the days both periods have (match_periods)
+    if (month ? compareMode === 'prev' || compareMode === 'year' : compareMode === 'lastyear')
+      url += '&against=' + (compareMode === 'prev' ? 'prev' : 'year');
+    var d = await _insFetchPeriod(url, facet);
     if (seq !== _insLoadSeq) return;            // superseded by a newer navigation
-    var d = both[0], cmpData = both[1];
     _insBrAsked = {};
 
     document.getElementById('insights-loading').style.display = 'none';
     if (isUsage) {
       renderUsage(d);
     } else {
-      renderInsights(d, cmpData);
+      renderInsights(d);
     }
   } catch(e) {
     if (seq !== _insLoadSeq) return;
@@ -2409,6 +2395,10 @@ function insCreditSave() {
 var _insCredit = null, _insUsage = null;
 // 'all' | 'free' | '' as Usage Stats' barCreditMode; `c`: the period's credits from the server, absent where none are held
 function insCreditMode(c) { return !c || !_insCredit || !_insCredit.on ? '' : c.kinds && _insCredit.kind !== 'all' ? 'free' : 'all'; }
+// What a kWh imported cost all told, in pence: the net cost, less the credits included, over the import (1 Jan 2027, the
+// user: how much is being spent). Compare's Net p/kWh; null under its half a kWh (BAR_TRF_MIN_KWH). Pure.
+function insNetRate(d, credit) { return (d.imp_kwh || 0) >= 0.5 ? (d.net_cost - credit) * 100 / d.imp_kwh : null; }
+function insPence(v) { return v == null ? '—' : (Math.abs(v) < 0.005 ? 0 : v).toFixed(2); }
 function insCreditOf(d, mode) { return mode && d && d.credits ? d.credits[mode] || 0 : 0; }
 
 // ── Compared with an earlier period (1 Jan 2027, the user) ──────────────────
@@ -2422,6 +2412,10 @@ function insDiffSpan(s) {
 }
 // The brackets' days as Compare's day rows: the export from its own series; the standing charge and the credits, which
 // are only wanted whole, on the first. Pure.
+// Which days are compared, for both tabs; nothing where they are two whole periods
+function insDiffDays(m) {
+  return m.whole ? '' : 'Over the days both have: ' + insDiffSpan(m.now) + ', against ' + insDiffSpan(m.then) + '.';
+}
 function insDiffRows(br, d, credit) {
   var rows = (br.rows || []).map(function(r) {
     var e = (r.b || {})[br.export_series || 'export'] || {}, p = r.day.split('-');
@@ -2546,6 +2540,9 @@ function renderUsage(d) {
   document.getElementById('u-exp-cost').textContent = fmtCost(d.exp_cost);
   document.getElementById('u-standing').textContent = fmtCost(d.standing_charge);
   document.getElementById('u-avg-rate').textContent = fmtRate(d.weighted_rate);
+  var netRate = insNetRate(d, credit);
+  document.getElementById('u-net-rate').textContent = insPence(netRate);
+  document.getElementById('u-net-rate').style.color = netRate != null && netRate <= -0.005 ? 'var(--success)' : '';
 
   if (d.total_days > 0 && d.standing_charge > 0) {
     var scNote = document.getElementById('u-sc-note');
@@ -2674,6 +2671,13 @@ function renderUsage(d) {
     // none between a credit and a cost: a percentage across nothing says nothing, and the card above has the £
     var netNow = base.net_cost - insCreditOf(base, creditMode), netWas = cmpData.net_cost - insCreditOf(cmpData, creditMode);
     if (netNow * netWas > 0) uBadge('u-net-headline', netNow, netWas, true);
+    // its move in pence, which says something across zero too
+    var rNow = insNetRate(base, insCreditOf(base, creditMode)), rWas = insNetRate(cmpData, insCreditOf(cmpData, creditMode));
+    if (rNow != null && rWas != null) {
+      var rMove = insPence(rNow - rWas), up = rNow > rWas;
+      document.getElementById('u-net-rate').insertAdjacentHTML('beforeend', '<span class="ins-delta" style="font-size:11px;margin-left:6px;color:' +
+        (+rMove === 0 ? 'var(--muted)' : up ? '#ff6b6b' : '#00d4aa') + '">' + (+rMove > 0 ? '+' : '') + rMove + 'p</span>');
+    }
     uBadge('u-imp-cost',     base.imp_cost,        cmpData.imp_cost,        true);
     uBadge('u-exp-cost',     base.exp_cost,        cmpData.exp_cost,        false);
     uBadge('u-standing',     base.standing_charge, cmpData.standing_charge, null);
@@ -2698,8 +2702,7 @@ function renderUsage(d) {
     document.getElementById('u-narrative-title').textContent = 'Compared to ' + ag.label;
     document.getElementById('u-narrative-headline').textContent = Math.abs(diff) < 0.005 ? 'The same net cost as ' + ag.label + '.'
       : currency + Math.abs(diff).toFixed(2) + (diff > 0 ? ' more than ' : ' less than ') + ag.label + '.';
-    document.getElementById('u-diff-span').textContent = ag.match.whole ? ''
-      : 'Over the days both have: ' + insDiffSpan(ag.match.now) + ', against ' + insDiffSpan(ag.match.then) + '.';
+    document.getElementById('u-diff-span').textContent = insDiffDays(ag.match);
     document.getElementById('u-diff-uses').innerHTML = insDiffUsesHtml(insDiffUses(cmpData, base));
     document.getElementById('u-diff-link').href = BASE_PATH + '/charts?tab=bar&show=compare';
     document.getElementById('ucard-narrative').style.display = 'block';

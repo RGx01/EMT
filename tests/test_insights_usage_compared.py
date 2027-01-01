@@ -160,11 +160,58 @@ class TheRoute(unittest.TestCase):
         self.assertEqual(got, {"all": 3.5, "free": 1.5, "kinds": True})
 
 
+class TheCarbon(unittest.TestCase):
+    """The Carbon tab's comparison, which set a month so far against the whole of the earlier one (1 Jan 2027, the
+    user). Every test fails on the parent, which answers `against` for usage alone."""
+
+    @classmethod
+    def setUpClass(cls):
+        TheRoute.setUpClass.__func__(cls)
+        # 200 g/kWh from noon on 2 December: readings before it, as a history has before its carbon was fetched
+        cls.st._conn.execute("UPDATE blocks SET carbon_g = imp_kwh * 200 WHERE block_start >= '2026-12-02T12:00:00'")
+        cls.st._conn.commit()
+
+    ask = TheRoute.ask
+    URL = "/api/energy?resolution=period&include=carbon&kind=month&against=prev"
+
+    def test_the_same_days_where_there_is_carbon(self):
+        code, j = self.ask(self.URL + "&year=2027&month=1")
+        self.assertEqual(code, 200, j)
+        a = j["against"]
+        # carbon starts on the 2nd at noon: both from the 3rd, to noon; the readings alone would start on the 1st
+        self.assertEqual(a["match"]["then"], {"start": "2026-12-03", "end": "2026-12-03", "until": "12:00"})
+        self.assertEqual(a["match"]["now"], {"start": "2027-01-03", "end": "2027-01-03", "until": "12:00"})
+        self.assertAlmostEqual(a["then"]["carbon_g_net"], 24 * 200.0, places=3)        # not December's 29 days
+        self.assertAlmostEqual(a["now"]["carbon_g_net"], 48 * 200.0, places=3)
+        self.assertAlmostEqual(j["carbon"]["carbon_g_net"], 240 * 200.0, places=3)     # the cards' own: the month so far
+
+    def test_usage_is_still_by_the_readings(self):
+        """GUARD."""
+        _, j = self.ask(self.URL.replace("carbon", "usage") + "&year=2027&month=1")
+        self.assertEqual(j["against"]["match"]["then"]["start"], "2026-12-01")
+        self.assertIn("net_cost", j["against"]["then"])
+
+    def test_nothing_to_compare_with(self):
+        _, j = self.ask(self.URL + "&year=2026&month=12")
+        self.assertIn("against", j)
+        self.assertIsNone(j["against"])
+
+    def test_one_facet_at_a_time(self):
+        self.assertEqual(self.ask(self.URL.replace("include=carbon", "include=usage,carbon") + "&year=2027&month=1")[0], 400)
+
+    def test_the_page_uses_them_everywhere(self):
+        r = _fn(INS, "renderInsights")
+        self.assertIn("renderComparison(ag.now || d, _cmp, ag);", r)
+        self.assertIn("!ag.match.whole ? insDiffSpan(ag.match.then)", r)                # the second mix bar's label
+        self.assertIn("insDiffDays(ag.match)", _fn(INS, "renderComparison"))
+        self.assertIn("insDiffDays(ag.match)", _fn(INS, "renderUsage"))
+
+
 @unittest.skipUnless(shutil.which("node"), "node not available")
 class TheCard(unittest.TestCase):
 
     def js(self, expr, pre=""):
-        names = ["insCreditMode", "insCreditOf", "_insMoney", "insDiffSpan", "insDiffRows", "insDiffBrackets", "insDiffHtml",
+        names = ["insCreditMode", "insCreditOf", "insNetRate", "insPence", "_insMoney", "insDiffSpan", "insDiffDays", "insDiffRows", "insDiffBrackets", "insDiffHtml",
                  "insDiffUses", "insDiffUsesHtml", "uDeviceMeta", "escHtml", "insCreditChoice", "insCreditSave"]
         src = "\n".join([WF[WF.index("<script>") + len("<script>"):WF.index("</script>")]] + [_fn(INS, n) for n in names] +
                         [pre, "console.log(JSON.stringify(%s));" % expr])
@@ -192,6 +239,36 @@ class TheCard(unittest.TestCase):
             v = re.sub(r"<small>.*", "", amt).replace("−", "-").replace("£", "").replace("+", "")
             out.append((re.sub(r" <small>.*", "", what), float(v)))
         return out
+
+    def test_the_net_rate_is_compares_net_p_a_kwh(self):
+        """1 Jan 2027, the user: what a kWh cost all told, beside the average import rate. Compare's own sum, on the
+        same days, has to come to it."""
+        charts = _page("charts.html")
+        days = [{"imp_kwh": 10.0, "imp_cost": 1.004, "standing": 0.5, "exp_cost": 0.3, "net_cost": 1.2, "credit": c} for c in (0, 5.0)]
+        d = {"imp_kwh": 20.0, "net_cost": 2.4}
+        pre = ("var BAR_TRF_MIN_KWH = %s;" % re.search(r"var BAR_TRF_MIN_KWH = ([\d.]+);", charts).group(1) +
+               "\n".join(_fn(charts, n) for n in ("barCmpPkwh", "barCmpVal", "barCmpSum")))
+        for credit, rows in ((0, [dict(r, credit=0) for r in days]), (5.0, days)):
+            ours, compares = self.js("[insNetRate(%s, %s), barCmpSum(%s, 'pk', {}).v]" % (json.dumps(d), credit, json.dumps(rows)), pre)
+            self.assertAlmostEqual(ours, compares, places=9)
+            self.assertAlmostEqual(ours, (2.4 - credit) * 5, places=9)          # 12p, then -13p
+
+    def test_no_net_rate_on_next_to_nothing(self):
+        self.assertEqual(self.js("[insNetRate({imp_kwh: 0.1, net_cost: 1}, 0), insPence(null), insPence(-0.001), insPence(-0.226)]"),
+                         [None, "—", "0.00", "-0.23"])
+
+    def test_the_net_rate_is_on_the_card(self):
+        self.assertIn('id="u-net-rate"', INS)
+        r = _fn(INS, "renderUsage")
+        self.assertIn("var netRate = insNetRate(d, credit);", r)
+        self.assertIn("insNetRate(cmpData, insCreditOf(cmpData, creditMode))", r)
+
+    def test_the_days_compared_are_said_unless_both_are_whole(self):
+        m = {"now": {"start": "2027-01-01", "end": "2027-01-01", "until": "14:00"},
+             "then": {"start": "2026-01-01", "end": "2026-01-01", "until": "14:00"}, "cut": False, "whole": False}
+        self.assertEqual(self.js("insDiffDays(%s)" % json.dumps(m)),
+                         "Over the days both have: 1 Jan 2027 up to 14:00, against 1 Jan 2026 up to 14:00.")
+        self.assertEqual(self.js("insDiffDays(%s)" % json.dumps(dict(m, whole=True))), "")
 
     def test_the_steps_make_the_difference(self):
         a, b = self.side(2025, 100, 10, 5, (1, 2, 3), 45.0, 2.0), self.side(2026, 150, 4, 9, (1, 2, 3), 48.0, 7.0)

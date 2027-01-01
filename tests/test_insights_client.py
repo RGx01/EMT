@@ -11,8 +11,8 @@ Insights (insights.html) reads /api/periods and /api/energy — C step 2, part 2
     routes returned. In a browser on a production-like database the flattened payloads were
     key-for-key identical to the old routes' for months and years on both tabs, except the
     Usage `net_cost`, now the bill's per-day penny rounding (the Billing tab's).
-  * The period and its comparison are fetched together, and a superseded load cannot render
-    (they were sequential, with no guard against a slow, older response).
+  * The period and its comparison come in one answer (`against=`, 1 Jan 2027; they were two requests), and a
+    superseded load cannot render.
   * A restored Year view syncs its buttons and compare row; the unreachable 'bill' mode is gone.
 
 These fail on the parent tree.
@@ -57,7 +57,9 @@ class InsightsReadsTheOneEndpoint(unittest.TestCase):
 class TheLoadIsOrdered(unittest.TestCase):
 
     def test_main_and_compare_together(self):
-        self.assertIn("Promise.all([", _fn("loadPeriod"))
+        lp = _fn("loadPeriod")
+        self.assertIn("url += '&against=' + (compareMode === 'prev' ? 'prev' : 'year');", lp)
+        self.assertEqual(lp.count("_insFetchPeriod("), 1)
 
     def test_a_superseded_load_does_not_render(self):
         lp = _fn("loadPeriod")
