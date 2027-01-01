@@ -8038,6 +8038,56 @@ def _keep_current_tariff_prices(channel, tariff_code, kind, sched) -> None:
         logger.warning("tariff prices: %s %s current not kept (%s)", channel, kind, e)
 
 
+def _standing_by_agreement(sched, tariff_code):
+    """`sched`, the running import tariff's standing charge, from its agreement's start only, with each
+    earlier agreement's own before it — as the unit rates are stitched. A tariff is on sale before (and
+    since long before) an account joins it, so its published charge also covers the last days of the old
+    one: a half-hour settling a day or two after a switch had the new charge written over the right one
+    (1 Jan 2027, found beside EMT-Lite: a product on sale the day before the agreement began).
+
+    The earlier ones are the stored prices (`tariff_prices`, ex VAT, kept while each was running or
+    fetched once since) — no request is made. A day no stored price covers resolves None, and the
+    half-hour keeps what it has. With no agreement known for the running tariff, `sched` as it is.
+    The running one is not ended at its `valid_to`: after a switch, until discovery sees it, the old
+    charge is the best one known."""
+    from kraken_api_client import KrakenAPIClient
+    from kraken_ingester import normalise_to_naive_utc
+    from kraken_rates import RateSchedule, _clip_periods
+    try:
+        ags = _agreement_info("import").get("agreements") or []
+        cur = KrakenAPIClient._current_agreement(ags) if ags else None
+        if not cur or not cur.get("valid_from") or cur.get("tariff_code") != tariff_code:
+            return sched
+        since = normalise_to_naive_utc(cur["valid_from"])
+        src = getattr(sched, "raw", None) or sched
+        vat = _vat_context("import")
+        inc = _clip_periods(src._periods, since, None)
+        exc = _clip_periods(src.exc._periods, since, None) if src.exc is not None else []
+        if not inc:
+            return sched
+        windows = {}                          # (tariff, from) -> the agreement's end
+        for a in ags:
+            if a.get("tariff_code") and a.get("valid_from") and a.get("valid_to"):
+                vf = normalise_to_naive_utc(a["valid_from"])
+                if vf < since:
+                    windows[(a["tariff_code"], vf)] = min(normalise_to_naive_utc(a["valid_to"]), since)
+        before = []
+        for p in (_store.get_tariff_prices() if _store is not None else []):
+            end = windows.get((p["tariff_code"], p["agreement_from"]))
+            if p["kind"] == "standing" and end and p["value_exc"] is not None:
+                before += _clip_periods([(p["valid_from"], p["valid_to"], p["value_exc"])],
+                                        p["agreement_from"], end)
+        if before:
+            before = RateSchedule(before, before).with_vat(vat)
+            inc = before._periods + inc
+            exc = before.exc._periods + exc if exc else exc
+        return RateSchedule(inc, exc or None).with_vat(vat)
+    except Exception as e:
+        logger.warning("standing charge: not matched to the agreements (%s) — the running tariff's "
+                       "used throughout", e)
+        return sched
+
+
 # G2b (tariff prices design §4): the closed agreements' prices the refresh does not fetch — import's
 # standing charges and export's rates (and import's rates where the stitch did not keep them).
 _CLOSED_PRICES_PER_CYCLE = 4          # agreement-kinds fetched per poll cycle (each one request, or a few pages)
@@ -11014,9 +11064,9 @@ async def _refresh_kraken_rate_schedules() -> None:
                 _kraken_client, imp["product_code"], imp["tariff_code"],
                 vat=_vat_context("import"), period_from=_rate_history_from("import"))
             if not sc.is_empty():
-                _kraken_standing_schedule = sc
                 _rest_answered("standing", imp["tariff_code"])
                 _keep_current_tariff_prices("import", imp["tariff_code"], "standing", sc)
+                _kraken_standing_schedule = _standing_by_agreement(sc, imp["tariff_code"])
             else:
                 # Kept either way (an empty answer never replaced it); said when it had periods.
                 _rest_went_empty("standing", imp["tariff_code"], _kraken_standing_schedule,

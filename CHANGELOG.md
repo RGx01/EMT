@@ -63,6 +63,9 @@ internal name for everything before the first public release and never appears i
   **Tariffs** named those years too, though it shows everything held, and now says so.
 - **The Agile cards' power line stands out from the bars.** On Overview, the planned power's dashes were hard to see on
   yellow and green bars. The line now has an edge in the card's own colour, and the dashes are a little bolder.
+- **The standing charge of the day you change tariff.** A new tariff goes on sale before you join it. The last day or two on
+  your old tariff could be given the new one's standing charge when they settled, usually a few pence out. Each
+  day now takes the charge of the tariff you were on. Days already stored are not changed.
 
 ## [2027.1.0] — 2027-01-01
 

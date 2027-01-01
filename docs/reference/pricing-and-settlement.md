@@ -87,6 +87,11 @@ half-hour you corrected is skipped.
   tariff's unit rates only from the start of the newest period it holds and merges the answer in
   (`kraken_rates._unit_rates`), asking whole once a day and on a new client: a published period does
   not change, only the newest takes its end.
+- **The standing charge is matched to its agreement too** (`_standing_by_agreement`, 1 Jan 2027): the running
+  tariff's published charge counts from its agreement's start, and each earlier agreement's own, from the
+  stored prices (`tariff_prices`), before it. A tariff is on sale before an account joins it, so the published
+  charge alone also covered the old tariff's last days, and a half-hour settling just after a switch took the
+  new charge. No request is made for it. Where no price is stored the half-hour keeps the charge it has.
 - **Fetching an agreement's rates** (`kraken_rates.agreement_schedules`): a closed agreement is cached
   for the process once fetched, and so is one Octopus **refuses** with a 4xx (not 401/403 or 429) — an
   empty schedule, not asked again until a restart. The running agreement
