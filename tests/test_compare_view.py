@@ -393,8 +393,9 @@ class TheColours(unittest.TestCase):
 def _split(expr, tariffs, rows, br):
     src = "\n".join([_prelude(), "var BAR_TARIFF_MOVING_DAYS = 7;"] + [_js_fn(CHARTS, f) for f in (
         "barFlowYmd", "barAddDay", "barDayNo", "barTariffPriceStarts", "barTariffPricesMove", "barTariffPricesAt",
-        "barCmpRatesOn", "barCmpSplitSide", "barCmpSplit", "barCmpPriceMove", "barCmpMonthsOf", "barCmpBridge")] + [
+        "barCmpRatesOn", "barCmpSplitSide", "barCmpSplit", "barCmpPriceOn", "barCmpPricesBehind", "barCmpIsAverage", "barCmpPricesText", "barFmtDate", "barCmpPriceMove", "barCmpMonthsOf", "barCmpBridge")] + [
         "var BAR_ACC_MON = %s;" % json.dumps(["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"])] + [
+        "var MONTHS_SHORT = BAR_ACC_MON;",
         "var tariffs = %s, rows = %s, br = %s;" % tuple(json.dumps(x) for x in (tariffs, rows, br)),
         "function side(f) { return barCmpSplitSide(rows.filter(f), br, tariffs, 2.5); }",
         "console.log(JSON.stringify(%s));" % expr])
@@ -525,6 +526,34 @@ class WhereFrom(unittest.TestCase):
         same = _split("barCmpPriceMove({E: [10, 1.2, 20, 2.4]}, 'E', '')", [], [], {})
         self.assertEqual(same, "12.00p unchanged")
 
+    def test_a_price_that_changed_is_called_an_average(self):
+        """1 Jan 2027, the user, of a year whose cheap rate moved: "when did I pay 5.89p?\""""
+        rows = [{"year": 2025, "month": m, "day": d} for m in (2, 3) for d in (1, 28)]
+        got = _split("['C', 'S', 'P', 'E'].map(function(k) { var r = barCmpPricesBehind(tariffs, rows, k);"
+                     " return [barCmpIsAverage(r), barCmpPricesText(r)]; })", [IOG], rows, {})
+        self.assertEqual(got[0], [True, "7.00p 1 Feb 2025 – 28 Feb 2025; 6.00p 1 Mar 2025 – 28 Mar 2025"])
+        self.assertEqual(got[1], [True, "25.00p 1 Feb 2025 – 28 Feb 2025; 30.00p 1 Mar 2025 – 28 Mar 2025"])
+        self.assertEqual(got[2][1][:16], "7.00p and 25.00p")
+        self.assertEqual(got[3], [True, "no tariff held"])
+        self.assertEqual(_split("barCmpPriceMove({C: [10, 0.7, 10, 0.589]}, 'C', 'cheap ', true)", [], [], {}),
+                         "cheap on average 7.00p → 5.89p")
+
+    def test_a_price_that_did_not_is_not(self):
+        rows = [{"year": 2025, "month": 3, "day": d} for d in (1, 15, 31)]
+        out = dict(FLAT, direction="export", name="Out")
+        was = {"direction": "export", "name": "Old", "from": "2024-01-01", "to": None, "prices": [_price("unit", "", "2024-01-01", None, 15.0)]}
+        self.assertEqual(_split("(function(r) { return [barCmpIsAverage(r), barCmpPricesText(r)]; })(barCmpPricesBehind(tariffs, rows, 'C'))",
+                                [IOG], rows, {}), [False, "6.00p"])
+        june = [{"year": 2025, "month": 6, "day": d} for d in (1, 30)]
+        self.assertEqual(_split("barCmpPricesText(barCmpPricesBehind(tariffs, rows, 'P'))", [IOG, FLAT], june, {}), "24.00p")
+        # an export agreement left open beside the one that took its place: the later one's price
+        self.assertEqual(_split("barCmpPricesText(barCmpPricesBehind(tariffs, rows, 'E'))", [was, out], june, {}), "24.00p")
+
+    def test_agile_is_always_an_average(self):
+        june = [{"year": 2025, "month": 6, "day": d} for d in (1, 30)]
+        self.assertEqual(_split("(function(r) { return [barCmpIsAverage(r), barCmpPricesText(r)]; })(barCmpPricesBehind(tariffs, rows, 'P'))",
+                                [IOG, AGILE], june, {}), [True, "Agile, whose price keeps changing"])
+
     def test_the_bridge_steps_from_one_net_to_the_other(self):
         B = _split("barCmpBridge(100, [10, -30, 5])", [], [], {})
         self.assertEqual([(s["a"], s["b"]) for s in B["steps"]], [(100, 110), (110, 80), (80, 85)])
@@ -600,7 +629,7 @@ console.log(JSON.stringify(barPdfRules(/bar-cmp-(split|bridge)/)));
         f = _js_fn(CHARTS, "barCmpSplitHtml")
         self.assertIn("a = barCmpMonthsOf(prev, T.months), b = barCmpMonthsOf(c, T.months)", f)
         self.assertIn("came from</b>, ' + b +\n    ' against ' + a +", f)
-        self.assertIn("['The export rate changed', T.exr, barCmpPriceMove(T.at, 'E', '')", f)
+        self.assertIn("['The export rate changed', T.exr, PE[0]", f)
 
     def test_where_from_is_a_bridge_as_wide_as_the_table_shows(self):
         f = _js_fn(CHARTS, "barCmpSplitHtml")

@@ -7680,13 +7680,13 @@ function barCmpSplitSide(rows, br, tariffs, width) {
 // The parts, £ over the months (each at its length), from two lines' sides: {usage, when, price, paid, sc, exa, exr, cr,
 // net1, net2, months, mixed}. They add up to net2 − net1. Pure.
 function barCmpSplit(A, B, months) {
-  var T = {usage: 0, when: 0, price: 0, paid: 0, sc: 0, exa: 0, exr: 0, cr: 0, net1: 0, net2: 0, months: [], split: 0, one: 0,
+  var T = {usage: 0, when: 0, price: 0, paid: 0, sc: 0, exa: 0, exr: 0, cr: 0, net1: 0, net2: 0, months: [], split: 0, one: 0, by: {C: [], S: [], P: [], E: []},
            at: {C: [0, 0, 0, 0], S: [0, 0, 0, 0], P: [0, 0, 0, 0], E: [0, 0, 0, 0]}};   // kWh and £ each side, for the prices shown
   function add(k, q1, c1, q2, c2) { var a = T.at[k]; a[0] += q1; a[1] += c1; a[2] += q2; a[3] += c2; }
   months.forEach(function(i) {
     var x = A[i], y = B[i];
     if (!x || !y || !x.n || !y.n) return;
-    T.months.push(i);
+    T.months.push(i); T.by.E.push(i);
     var L = (x.of / x.n + y.of / y.n) / 2, k1 = L / x.n, k2 = L / y.n;
     var Q1 = (x.q.C + x.q.S) * k1, Q2 = (y.q.C + y.q.S) * k2, C1 = (x.c.C + x.c.S) * k1, C2 = (y.c.C + y.c.S) * k2;
     var p1 = Q1 > 1e-9 ? C1 / Q1 : null, p2 = Q2 > 1e-9 ? C2 / Q2 : null;
@@ -7695,7 +7695,7 @@ function barCmpSplit(A, B, months) {
     var Qm = (Q1 + Q2) / 2;
     T.usage += (Q2 - Q1) * (p1 + p2) / 2;
     if (!x.one && !y.one) {
-      T.split++;
+      T.split++; T.by.C.push(i); T.by.S.push(i);
       ['C', 'S'].forEach(function(at) {
         function rate(o) { return o.q[at] > 1e-9 ? o.c[at] / o.q[at] : (at === 'C' ? o.lo : o.hi) / o.split / 100; }
         var s1 = Q1 > 1e-9 ? x.q[at] * k1 / Q1 : null, s2 = Q2 > 1e-9 ? y.q[at] * k2 / Q2 : null, r1 = rate(x), r2 = rate(y);
@@ -7705,7 +7705,7 @@ function barCmpSplit(A, B, months) {
         T.price += Qm * (s1 + s2) / 2 * (r2 - r1);
         add(at, Qm * s1, Qm * s1 * r1, Qm * s2, Qm * s2 * r2);
       });
-    } else { T.one++; T.paid += Qm * (p2 - p1); add('P', Qm, Qm * p1, Qm, Qm * p2); }
+    } else { T.one++; T.by.P.push(i); T.paid += Qm * (p2 - p1); add('P', Qm, Qm * p1, Qm, Qm * p2); }
     T.sc += y.sc * k2 - x.sc * k1;
     T.cr -= y.cr * k2 - x.cr * k1;
     var E1 = x.ek * k1, E2 = y.ek * k2, e1 = E1 > 1e-9 ? x.ec / x.ek : null, e2 = E2 > 1e-9 ? y.ec / y.ek : null;
@@ -7759,11 +7759,47 @@ function barCmpMonthsOf(c, months) {
   runs.sort(function(a, b) { return a.y.first - b.y.first || a.from - b.from; });
   return runs.map(function(r) { return BAR_ACC_MON[r.from] + (r.to > r.from ? '–' + BAR_ACC_MON[r.to] : '') + ' ' + r.y.s; }).join(', ');
 }
-// A price each side, p/kWh over the months (£ over kWh), as "15.00p → 12.00p", or "12.00p unchanged"
-function barCmpPriceMove(at, k, what) {
+// The tariff's price on a day: {t: its words, one: whether it is a single price}. `k`: C the cheap rate, S the
+// standard, P what import cost, E export. Inc VAT, as the figures are. Pure.
+function barCmpPriceOn(tariffs, day, k) {
+  var a = (tariffs || []).filter(function(t) {
+    return (t.direction === 'export') === (k === 'E') && t.from && t.from <= day && !(t.to && t.to <= day);
+  }).sort(function(x, y) { return x.from < y.from ? -1 : x.from > y.from ? 1 : 0; }).pop();
+  if (!a) return {t: 'no tariff held', one: false};
+  if (!a.prices || barTariffPricesMove(a)) return {t: a.name + ', whose price keeps changing', one: false};
+  var inc = barTariffPricesAt(a, day).rows.filter(function(p) { return p.kind === 'unit' && p.band !== 'dynamic'; })
+    .map(function(p) { return p.inc != null ? p.inc : p.exc; }).filter(function(v) { return v != null; })
+    .sort(function(x, y) { return x - y; });
+  if (!inc.length) return {t: a.name, one: false};
+  if (k === 'C') inc = inc.slice(0, 1);
+  if (k === 'S') inc = inc.slice(-1);
+  var txt = inc.map(function(v) { return v.toFixed(2) + 'p'; }).filter(function(t, i, l) { return l.indexOf(t) === i; });
+  return {t: txt.join(' and '), one: txt.length === 1};
+}
+// The prices behind a side's figure, over its days: [{t, one, from, to}], a run while it stays the same. More than one,
+// or one that is not a single price, and the figure is an average nobody paid (1 Jan 2027, the user: "when did I pay
+// 5.89p?"). Pure.
+function barCmpPricesBehind(tariffs, rows, k) {
+  var out = [];
+  rows.map(barFlowYmd).sort().forEach(function(d) {
+    var p = barCmpPriceOn(tariffs, d, k), r = out[out.length - 1];
+    if (r && r.t === p.t) r.to = d; else out.push({t: p.t, one: p.one, from: d, to: d});
+  });
+  return out;
+}
+function barCmpIsAverage(runs) { return runs.length > 1 || runs.some(function(r) { return !r.one; }); }
+function barCmpPricesText(runs) {
+  if (runs.length === 1) return runs[0].t;
+  return runs.slice(0, 8).map(function(r) {
+    return r.t + ' ' + barFmtDate(r.from) + (r.to === r.from ? '' : ' – ' + barFmtDate(r.to));
+  }).join('; ') + (runs.length > 8 ? '; and ' + (runs.length - 8) + ' more' : '');
+}
+// A price each side, p/kWh over the months (£ over kWh), as "15.00p → 12.00p", or "12.00p unchanged"; `avg`, where
+// either is an average of several
+function barCmpPriceMove(at, k, what, avg) {
   var a = at[k], p1 = a[0] > 1e-9 ? a[1] / a[0] * 100 : null, p2 = a[2] > 1e-9 ? a[3] / a[2] * 100 : null;
   if (p1 === null || p2 === null) return what + 'no price';
-  return what + p1.toFixed(2) + 'p' + (Math.abs(p2 - p1) < 0.005 ? ' unchanged' : ' → ' + p2.toFixed(2) + 'p');
+  return what + (avg ? 'on average ' : '') + p1.toFixed(2) + 'p' + (Math.abs(p2 - p1) < 0.005 ? ' unchanged' : ' → ' + p2.toFixed(2) + 'p');
 }
 // A bridge from one net to the other: each part a step that starts where the one before ended, on a scale over the
 // steps and both ends (not from zero: the parts are small beside the net). [{a, b}] a step each, and lo..hi. Pure.
@@ -7782,15 +7818,26 @@ function barCmpSplitHtml(m, c) {
   var mo = c.vs.months, w = barBrWidth;
   var T = barCmpSplit(barCmpSplitSide(barCmpUsedRows(m.rows, prev, mo), barBrDays, barTariffs, w),
                       barCmpSplitSide(barCmpUsedRows(m.rows, c, mo), barBrDays, barTariffs, w), mo);
-  // [what, £, its prices, what it means]
+  var averaged = false;
+  function prices(k, what, name) {                       // [the prices each side, the hover's lines: what was behind them]
+    var runs = [prev, c].map(function(l) { return barCmpPricesBehind(barTariffs, barCmpUsedRows(m.rows, l, T.by[k]), k); });
+    var avg = runs.some(barCmpIsAverage);
+    averaged = averaged || avg;
+    return [barCmpPriceMove(T.at, k, what, avg), !avg ? '' : runs.map(function(r, i) {
+      return '\n' + (name ? name + ', ' : '') + [prev, c][i].name + ': ' + barCmpPricesText(r);
+    }).join('')];
+  }
+  var PC = T.split ? prices('C', 'cheap ', 'Cheap') : null, PS = T.split ? prices('S', 'standard ', 'Standard') : null,
+      PP = T.one ? prices('P', '', '') : null, PE = prices('E', '', '');
+  // [what, £, its prices, what it means, the prices behind them]
   var rows = [['Used more or less from the grid', T.usage, '', 'the kWh imported, more or less, at the average price of the two']];
   if (T.split) rows.push(['Bought at the cheap rate', T.when, '', 'more, or less, of the import at the cheap rate: a car charged by Octopus in the day counts here'],
-                         ['The rates changed', T.price, barCmpPriceMove(T.at, 'C', 'cheap ') + '; ' + barCmpPriceMove(T.at, 'S', 'standard '),
-                          'the same mix of cheap and standard cost more, or less']);
-  if (T.one) rows.push(['The price paid', T.paid, barCmpPriceMove(T.at, 'P', ''),
-                        (T.split ? 'months on a tariff with no cheap rate, such as Agile' : 'no cheap rate, such as Agile') + ': the rate and the mix together']);
+                         ['The rates changed', T.price, PC[0] + '; ' + PS[0],
+                          'the same mix of cheap and standard cost more, or less', PC[1] + PS[1]]);
+  if (T.one) rows.push(['The price paid', T.paid, PP[0],
+                        (T.split ? 'months on a tariff with no cheap rate, such as Agile' : 'no cheap rate, such as Agile') + ': the rate and the mix together', PP[1]]);
   rows.push(['Standing charge', T.sc, '', ''], ['Exported more or less', T.exa, '', 'the kWh exported, more or less, at the average export price of the two'],
-            ['The export rate changed', T.exr, barCmpPriceMove(T.at, 'E', ''), 'the same export paid more, or less'],
+            ['The export rate changed', T.exr, PE[0], 'the same export paid more, or less', PE[1]],
             ['Credits', T.cr, '', 'what your supplier credited to your account, more or less']);
   rows = rows.filter(function(r, i) { return !i || Math.abs(r[1]) >= 0.005; });      // a part that moved nothing is left out
   var B = barCmpBridge(T.net1, rows.map(function(r) { return r[1]; })), d = T.net2 - T.net1;
@@ -7814,12 +7861,13 @@ function barCmpSplitHtml(m, c) {
       var s = B.steps[i], l = Math.min(s.a, s.b), v = r[1];
       return line(r[0], r[2], money(v), '<i class="bar-cmp-bridge-join" style="left:' + x(s.a) + ';"></i>' +
         '<i class="bar-cmp-bridge-step" style="left:' + x(l) + ';width:max(2px, ' + x(B.lo + Math.abs(v)) + ');background:' + (v < 0 ? down : up) + ';"></i>',
-        r[3] + (Math.abs(v) < 0.005 ? '' : v < 0 ? ': saved ' : ': added ') + (Math.abs(v) < 0.005 ? '' : barTrfMoney(Math.abs(v))));
+        r[3] + (Math.abs(v) < 0.005 ? '' : (r[3] ? ': ' : '') + (v < 0 ? 'saved ' : 'added ')) + (Math.abs(v) < 0.005 ? '' : barTrfMoney(Math.abs(v))) + (r[4] || ''));
     }).join('') +
     line('Net, ' + who(c), '', barTrfMoney(T.net2) + ' <small>' + money(d) + '</small>',
          '<i class="bar-cmp-bridge-join" style="left:' + x(B.end) + ';"></i>' + end(T.net2), b + came, 'bar-cmp-bridge-total') +
     '</div><div>Orange added to the net cost, blue saved. It says what moved, not why: more from the grid could be the car, the battery ' +
-    'or a cold winter. Hover a line for what it means.</div></div>';
+    'or a cold winter. ' + (averaged ? '“On average” is where a price changed in those months: their £ over their kWh, so it may be one you never paid. ' : '') +
+    'Hover a line for what it means' + (averaged ? ', and for the prices behind an average' : '') + '.</div></div>';
 }
 
 function barAccSyncUI() {

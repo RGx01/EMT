@@ -180,7 +180,8 @@ cost £140 of it.
 table shows: the earlier net, a step a part (up for what added, down for what saved), the later net. Its scale is the
 steps' and the nets', not from zero, so the parts are not slivers beside the net. The heading names each side's months
 with their years, because a chapter and the one before are often a year apart (a rate can move inside the earlier
-chapter, so neither chapter's own tariff shows it); the rate lines give each side's price. Built first as a table 760
+chapter, so neither chapter's own tariff shows it); the rate lines give each side's price, marked "on average" where it changed in
+those months, with the prices and dates behind it in the hover (1 Jan 2027, the user: "when did I pay 5.89p?"). Built first as a table 760
 px wide, under each row (11 Dec); a bridge from 12 Dec, when the table read as the same months and wasted the width.
 Chapters and Years alike.
 
