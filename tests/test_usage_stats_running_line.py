@@ -70,11 +70,11 @@ class TheLine(unittest.TestCase):
                "\nconsole.log(JSON.stringify(barNetSeries(%s, false, true)));" % json.dumps(aggs))
         return _node(src)
 
-    def test_cost_sums_each_bars_bill_net(self):
-        # each day's bill net to the penny, then summed: the table's Total, not the unrounded pounds
+    def test_cost_sums_each_bars_net_in_full(self):
+        # the days in full, each point rounded once: the table's Total (1 Jan 2027: until then each day to the penny)
         aggs = [{"net_cost": 1.004, "standing": 0}, {"net_cost": 1.004, "standing": 0},
                 {"net_cost": 1.004, "standing": 0}]
-        self.assertEqual(self._series("cost", aggs), [1.0, 2.0, 3.0])
+        self.assertEqual(self._series("cost", aggs), [1.0, 2.01, 3.01])
 
     def test_kwh_runs_from_the_first_bar(self):
         aggs = [{"imp_kwh": 5, "exp_kwh": 1}, {"imp_kwh": 2, "exp_kwh": 4}, {"imp_kwh": 3, "exp_kwh": 0}]

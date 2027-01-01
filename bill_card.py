@@ -236,7 +236,7 @@ def _standing_groups(standing):
 def bill_total(summary):
     """The card's Total Bill (BL-78). With the bill method (ex-VAT figures held), the supplier's
     bill: import incl. VAT and standing rounded once, less each export credit as printed. Without
-    it, `total_cost` (each local day's net to the penny, summed). Overview's This Bill card shows
+    it, `total_cost` (compute_period_net). Overview's This Bill card shows
     this figure too, so the two cards agree (22 Nov 2026, the user: they were 2p apart)."""
     bm = summary.get("bill_method")
     if not bm:
@@ -353,8 +353,8 @@ def card(summary, currency="£", site_name=None):
     # BL-78 (10 Oct 2026): with Bill Rounding on, the card is the supplier's bill — its lines are
     # summed and rounded once, as Octopus builds one — so its total is those lines' total: the
     # bill method's import incl. VAT less each export credit as printed above. Off, Total Bill is
-    # compute_period_net (each local day's net to the penny, summed), which agrees with Usage
-    # Stats day by day. The two can differ by pennies; each matches its own lines.
+    # compute_period_net (each local day's net, summed and rounded once), which agrees with Usage
+    # Stats. The two can differ by a penny; each matches its own lines.
     total = money(bill_total(summary), currency)
     rows.append({"type": "line_block", "cls": "grand-total", "text": "Total Bill", "value": total})
     return {"site": site_name, "total": total, "rows": rows}
@@ -402,7 +402,7 @@ def live_rows(live, days, cfg, ev_meter_id):
       (#468) · Grid Export · Standing Charge.
 
     Costs to 2 dp, each row on its own — so, as before, the rows can sum a penny away
-    from the window's total (which is the bill's per-day rule, not their sum)."""
+    from the window's total (which is rounded once, not their sum)."""
     meters_cfg = cfg.get("meters") or {}
     main = {"grid_kwh": 0.0, "imp_cost": 0.0, "exp_kwh": 0.0, "exp_cost": 0.0, "standing": 0.0}
     subs, ev = {}, {"kwh": 0.0, "cost": 0.0}

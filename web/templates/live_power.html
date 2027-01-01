@@ -3453,7 +3453,7 @@ function msUntilNextBillingRefresh() {
 }
 
 // The three cards — Today / This Bill / This Year — in ONE request (C, 1 Oct 2026; was
-// /api/billing): each window's total (the bill's per-day rule, the Billing tab's), its label
+// /api/billing): each window's total (its days summed, rounded once), its label
 // and the card's rows, from one per-day pass on the server.
 var BILL_CURRENCY = {{ currency|tojson }};
 var BILL_CARDS = [['today', 'today'], ['month', 'bill'], ['year', 'year']];   // card id, window key

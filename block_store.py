@@ -5105,9 +5105,9 @@ class BlockStore:
         both Live Power (_fmt_total in server.py) and the billing chart
         (calculate_billing_summary_for_period in energy_charts.py).
 
-        net_cost per day = round(
-            round(main_imp, 4) + round(sc, 4) - round(exp, 4), 2)
-        Summed across all days in the period. The import term is the MAIN METER's
+        Each local day's main_imp + sc - exp (£ to 6 dp), summed, and the
+        period rounded to the penny ONCE, as a supplier's bill is (1 Jan 2027, the user: each day
+        rounded to the penny put a bill up to 3p off). The import term is the MAIN METER's
         cost; sub-meters attribute that supply and never add to it (see below).
         """
         from collections import defaultdict
@@ -5177,12 +5177,11 @@ class BlockStore:
             # displayed remainder -- see `_aggregate_block_rows` in web/server.py,
             # which keeps it for that purpose and now carries the metered total
             # alongside it for the row totals.
-            imp_4    = round(by_d[d]["main_imp"], 4)
-            sc_4     = round(by_d[d]["sc"], 4)
-            exp_4    = round(by_d[d]["exp"], 4)
-            daily_nets.append(round(imp_4 + sc_4 - exp_4, 2))
+            daily_nets.append(round(by_d[d]["main_imp"], 6) + round(by_d[d]["sc"], 6)
+                              - round(by_d[d]["exp"], 6))
 
-        return round(sum(daily_nets), 2)
+        # to 6 dp first: a sum on a half-penny rounds as bill_net_from_day_rollups rounds it
+        return round(round(sum(daily_nets), 6), 2)
 
     # ── 3.0.0 Kraken API integration — storage layer ─────────────────────────
     # All methods below operate only on the 3.0.0 columns/tables. They never
@@ -8964,9 +8963,9 @@ class BlockStore:
             "SELECT d.day AS day, d.s AS start_utc, d.e AS end_utc, b.meter_id, "
             "       COUNT(*) AS blocks, "
             "       ROUND(COALESCE(SUM(b.imp_kwh), 0), 4) AS imp_kwh, "
-            "       ROUND(COALESCE(SUM(b.imp_cost), 0), 4) AS imp_cost, "
+            "       ROUND(COALESCE(SUM(b.imp_cost), 0), 6) AS imp_cost, "
             "       ROUND(COALESCE(SUM(b.exp_kwh), 0), 4) AS exp_kwh, "
-            "       ROUND(COALESCE(SUM(b.exp_cost), 0), 4) AS exp_cost, "
+            "       ROUND(COALESCE(SUM(b.exp_cost), 0), 6) AS exp_cost, "
             "       ROUND(COALESCE(SUM(b.carbon_g), 0), 1) AS carbon_g, "
             # How many of the day's blocks carry carbon at all: SUM(carbon_g) is 0
             # both for "net zero" and for "no intensity data" (C step 2, 1 Oct 2026).
@@ -8976,11 +8975,13 @@ class BlockStore:
             # real 4.5.16 database), so SUM reported it 48x. The rule is v4's
             # compute_period_net: the EARLIEST block with a non-zero charge — the
             # start-of-day value (not MAX, which over-bills on a decrease).
+            # £ to 6 dp: to 4, a standing charge rounds the same way all year, most of a
+            # penny by its end (1 Jan 2027).
             "       ROUND(COALESCE((SELECT b2.standing_charge FROM blocks b2 "
             "                       WHERE b2.meter_id = b.meter_id "
             "                         AND b2.block_start >= d.s AND b2.block_start < d.e "
             "                         AND b2.standing_charge > 0 "
-            "                       ORDER BY b2.block_start LIMIT 1), 0), 4) AS standing_charge, "
+            "                       ORDER BY b2.block_start LIMIT 1), 0), 6) AS standing_charge, "
             "       SUM(b.interpolated) AS interpolated_blocks "
             "FROM d JOIN blocks b ON b.block_start >= d.s AND b.block_start < d.e "
             "GROUP BY d.day, b.meter_id ORDER BY d.day, b.meter_id",

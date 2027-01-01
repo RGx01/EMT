@@ -247,19 +247,20 @@ def _bucket_to_row_values(_dd):
     # value because that is what the chart draws; only the totals differ, and only
     # on days where the clamp would have fired.
     _metered_imp_cost = round(_m.get("imp_cost_metered", _main_imp_cost + sum(
-        m["imp_cost"] for mid, m in meters_out.items() if mid != "electricity_main")), 4)
+        m["imp_cost"] for mid, m in meters_out.items() if mid != "electricity_main")), 6)
     out = {
-        "standing":  round(_dd["standing"], 4),
+        # the day's £ to 6 dp, not to the penny: a client sums these, and a period is rounded once (1 Jan 2027)
+        "standing":  round(_dd["standing"], 6),
         "meters":    meters_out,
         "imp_kwh":  round(_main_imp_kwh  + sum(m["imp_kwh"]  for mid, m in meters_out.items() if mid != "electricity_main"), 4),
         "exp_kwh":  round(_main_exp_kwh,  4),
         "imp_cost": _metered_imp_cost,
-        "exp_cost": round(_main_exp_cost, 4),
+        "exp_cost": round(_m["exp_cost"], 6),
         "net_cost": round(
             _metered_imp_cost
-            + round(_dd["standing"], 4)
-            - round(_main_exp_cost, 4),
-            2),
+            + round(_dd["standing"], 6)
+            - round(_m["exp_cost"], 6),
+            6),
         "carbon_g_net":   round(_m["carbon_g"], 4) if _m["carbon_g"] is not None else None,
         "carbon_g_total": round(_m["carbon_g"], 4) if _m["carbon_g"] is not None else None,
         "avg_intensity":  _avg_intensity,

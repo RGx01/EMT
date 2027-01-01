@@ -4,23 +4,23 @@
   "status": 200
  },
  "Bill: October": {
-  "sha256": "06e64aec46786e024c547a858de2a79565e0625b81d2961658ab16afac0e99dd",
+  "sha256": "cff4ef7525776768a2932237c1f5ea66a4b100387fcd4cc2bc7380c771548023",
   "status": 200
  },
  "Bill: Q3": {
-  "sha256": "d207e7f1c49f3eeac446d57c1ac93ad4463d155080b4762961e1fcf7a0302d76",
+  "sha256": "1ee7e2317c4b42de85964475956f5102df8cab9a82910eea39229237200d01df",
   "status": 200
  },
  "Bill: Q4": {
-  "sha256": "a662b54711c3ca636621e5a692fcc1aa173090f91f1334e366302000e6d91921",
+  "sha256": "d439d41bb1858fa5de540843d16c2fa0bd46270537708f3fbb2d14d7e31de493",
   "status": 200
  },
  "Bill: September": {
-  "sha256": "598fef26fe3b45ee395472595d0b1f609f51fbac67ff59147b09a18b238454a4",
+  "sha256": "3aa12a20938f374efb88b17f1a54d85fad5c110a955c0f2f865f573c7b699969",
   "status": 200
  },
  "Bill: billing period over 1 Oct": {
-  "sha256": "0da5c2ba09bb0ead5e41ae4db4cc4c5c5a1f7b539c3f2068c90cc79a72ca3b1b",
+  "sha256": "1325e685d82e7a9d976f3ae43afd14e7a0e79d24b27a7c44d1e5b91c1d5d1904",
   "status": 200
  },
  "Day charts: October": {
@@ -40,11 +40,11 @@
   "status": 200
  },
  "Insights usage: October": {
-  "sha256": "40e4d66a54395ffd1254fa58a51776a5f5ce292a88c76e4baa2f411e7f50000d",
+  "sha256": "33d99dd544133ac8484a24364d6ac31ee125ee9acd4e351d559a383c993bde76",
   "status": 200
  },
  "Periods: picker totals": {
-  "sha256": "ea6a64ea2d813deb4e8c66f1351b726646826b970b1a8ce2b77ceac2478be0f0",
+  "sha256": "30a12ed91df098608c8a95542461fa985f2a4207eabd4988b53181bfc227ee90",
   "status": 200
  },
  "Periods: trend strip": {
@@ -52,19 +52,19 @@
   "status": 200
  },
  "Usage Stats: 1 Oct": {
-  "sha256": "1249b2e2184c92d6dc155f15d8f034afa627629e0d9c3bec0df81f84f0925856",
+  "sha256": "4f0d380b4a34e6b7000d1d793835a52ae3d6d427d203716c2e63cf3a7eb9f485",
   "status": 200
  },
  "Usage Stats: 30 Sep": {
-  "sha256": "2dc428bf823f110c7d7ef8ce18f50cd1293a7b1d430aceb64fb85f7efdb84754",
+  "sha256": "ad7c6b3558a2f46a07ca396e0f71b94524d81b619a2b9ccf706e22c4d19cf87c",
   "status": 200
  },
  "Usage Stats: all days": {
-  "sha256": "3a50799ccd408f934a5dc0af2fa5638d2defa0116d5b50fc7fad0a76f8e6eb84",
+  "sha256": "158788e0ad6e8fefc85391e36ab9afe27a0c0c8381d95cd56c5e09cef930a1c3",
   "status": 200
  },
  "Usage Stats: days over 1 Oct": {
-  "sha256": "cb09ed82abd8ef0479b7efa3748e214ad1fc315de46111a723fb5372128581bc",
+  "sha256": "6b4c5d61e5d5b3fc2c3342220a46f7732375d5c9f3f7939f56d4b043ced590c9",
   "status": 200
  }
 }

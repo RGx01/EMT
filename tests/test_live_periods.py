@@ -154,7 +154,7 @@ class TheLiveCards(unittest.TestCase):
 def _penny_store():
     """Two days of the bill (29 and 30 Sep, local) on the main meter alone: one block a day of
     0.1 kWh costing £0.004 (ex-VAT held, so the Billing card uses the bill method), standing
-    £0.48 a day. Each day's net rounds to £0.48 — the per-day rule says £0.96 — but the
+    £0.48 a day. Each day's net rounds to £0.48, £0.96 for the two, but a
     statement rounds once: £0.008 + £0.96 = £0.968 → £0.97."""
     st = BlockStore(os.path.join(tempfile.mkdtemp(), "blocks.db"))
     st._conn.execute("PRAGMA foreign_keys=OFF")
@@ -196,10 +196,9 @@ class ThisBillIsTheBillingCardsTotal(TheLiveCards):
         self.assertEqual((p["net_cost"], p["net_cost_text"]), (0.97, "£0.97"))
 
     def test_it_is_the_billing_cards_total_bill(self):
-        # A guard (passes on the parent tree too): the store does split the two rules, and the
-        # Billing card does show the statement figure the test above expects of This Bill.
-        r = self._get("kind=billing&include=net_cost")      # the period list keeps the day rule
-        self.assertEqual([x["net_cost"] for x in r.get_json()["periods"] if x["is_current"]], [0.96])
+        # The period list is rounded once too (1 Jan 2027; until then it read £0.96).
+        r = self._get("kind=billing&include=net_cost")
+        self.assertEqual([x["net_cost"] for x in r.get_json()["periods"] if x["is_current"]], [0.97])
         with mock.patch.dict(CFG, self.CFG1, clear=True):
             class _DT(datetime):
                 @classmethod

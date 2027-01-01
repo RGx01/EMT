@@ -2440,7 +2440,7 @@ function insDiffHtml(a, b, tariffs, byMonth, dark) {
   var net = [a, b].map(function(s) { return s.d.net_cost - s.credit; });             // the card's, which are the bill's
   var P = barCmpParts(T, tariffs, function(i, mo) {
     return rows[i].filter(function(r) { return !byMonth || mo.indexOf(r.month - 1) !== -1; });
-  }, [a.name, b.name], net);
+  }, [a.name, b.name]);
   return barCmpBridgeHtml(P.rows, {names: [escHtml(a.name), escHtml(b.name)], tips: [a.tip, b.tip], net: net,
                                    money: _insMoney, esc: escHtml, dark: dark}) +
     '<div class="insight-footnote">' + barCmpBridgeNote(P.averaged, 'those days') + '</div>';
