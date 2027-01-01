@@ -8081,7 +8081,9 @@ def _standing_by_agreement(sched, tariff_code):
             before = RateSchedule(before, before).with_vat(vat)
             inc = before._periods + inc
             exc = before.exc._periods + exc if exc else exc
-        return RateSchedule(inc, exc or None).with_vat(vat)
+        out = RateSchedule(inc, exc or None).with_vat(vat)
+        out.by_agreement = True                # each day's own: the re-fetch may compare with it
+        return out
     except Exception as e:
         logger.warning("standing charge: not matched to the agreements (%s) — the running tariff's "
                        "used throughout", e)
@@ -13488,6 +13490,7 @@ _REFETCH_TTL_S = 3600               # a preview older than this is stale
 _REFETCH_KWH_EPS = 0.0005
 _REFETCH_GBP_EPS = 0.00001          # a thousandth of a penny (settlement_state's tolerance)
 _REFETCH_PARTS = ("kwh", "bill")
+_REFETCH_STANDING_EPS = 0.0001      # £/day: below it is how the charge was rounded, not another charge
 _refetch_state: dict = {"status": "idle"}
 _refetch_preview: dict = {}         # the one preview held: {token, ...}
 
@@ -13684,6 +13687,36 @@ def _refetch_diff(facts: dict, octo: dict) -> list:
     return rows
 
 
+def _refetch_standing(store, utc_from: str, utc_to: str) -> list:
+    """[{day, from, to, stored, tariff}]: the range's local days whose standing charge is
+    not their own tariff's (1 Jan 2027: the old tariff's last day given the new one's charge, and days a
+    v4 import filed by the UTC date). A day is charged once, so it is compared and written whole: one whose
+    half-hours are all in the range, or that starts in a range of a day or more (a long selection comes
+    in 31-day pieces, which a clock change puts off local midnight). Part of a day is not enough. `stored` is the charge the bill reads — the day's first half-hour
+    that has one — so a day that bills right is left alone whatever its other half-hours hold.
+    Only against a schedule matched to the agreements (`_standing_by_agreement`): the running tariff's
+    alone says nothing of an earlier tariff's day."""
+    import block_store as _bs
+    if not getattr(_kraken_standing_schedule, "by_agreement", False):
+        return []
+    tz = _iog_site_tz()
+    # 23: a whole day, the clocks going forward
+    long = datetime.fromisoformat(utc_to) - datetime.fromisoformat(utc_from) >= timedelta(hours=23)
+    out, d = [], datetime.fromisoformat(_local_date_of_utc(utc_from, tz)).date()
+    while True:
+        a, b = (x[:19] for x in _bs.local_date_to_utc_bounds(d.isoformat(), tz))
+        if a >= utc_to[:19]:
+            return out
+        held = store.get_standing_charges(a, b)
+        if held and ((long and a >= utc_from[:19])
+                     or (held[0][0] >= utc_from[:19] and held[-1][0] < utc_to[:19])):
+            due = _kraken_standing_resolver(d.isoformat() + "T12:00:00")     # as `_standing_for`
+            stored = next((v for _s, v in held if v > 0), 0.0)
+            if due is not None and 0.0 <= due <= 2.0 and abs(stored - due) > _REFETCH_STANDING_EPS:
+                out.append({"day": d.isoformat(), "from": a, "to": b, "stored": stored, "tariff": due})
+        d += timedelta(days=1)
+
+
 @job("range_refetch")
 async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) -> dict:
     """Fetch the range from Octopus into memory and work out what differs. Writes nothing.
@@ -13705,10 +13738,11 @@ async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) 
         octo = await _refetch_octopus(_store, utc_from, utc_to, parts, facts)
         no_bill = (octo.pop("_meta", None) or {}).get("no_bill") or []
         rows = _refetch_diff(facts, octo)
+        standing = _refetch_standing(_store, utc_from, utc_to) if "bill" in parts else []
         token = _secrets.token_hex(8)
         _refetch_preview = {"token": token, "from": utc_from, "to": utc_to, "parts": list(parts),
                             "made": datetime.now(timezone.utc).timestamp(), "fp": fp,
-                            "rows": rows, "octo": {r["start"]: octo[r["start"]] for r in rows}}
+                            "standing": standing, "rows": rows, "octo": {r["start"]: octo[r["start"]] for r in rows}}
         summary = {"checked": len(facts), "differ": len(rows),
                    "kwh": sum("kwh" in r for r in rows), "export": sum("export" in r for r in rows),
                    "bill": sum("bill" in r for r in rows),
@@ -13716,9 +13750,9 @@ async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) 
                    "corrected": sum(bool(r.get("bill", {}).get("corrected"))
                                     and not r["bill"].get("held") for r in rows),
                    "devices": sum(bool(r.get("bill", {}).get("devices")) for r in rows),
-                   "no_bill": len(no_bill)}
+                   "no_bill": len(no_bill), "standing": len(standing)}
         st.update({"status": "done", "phase": "preview", "token": token, "summary": summary,
-                   "rows": rows[:500]})
+                   "rows": rows[:500], "standing": standing})
         logger.info("range re-fetch: preview %s..%s — %s", utc_from, utc_to, summary)
         return summary
     except Exception as e:
@@ -13742,6 +13776,9 @@ def refetch_apply_check(token: str, store=None) -> "str | None":
         return "that preview is over an hour old — preview again"
     if st is None or _refetch_fp(st, p["from"], p["to"]) != p["fp"]:
         return "the range has changed since the preview — preview again"
+    # its days can reach past the range's end, which the fingerprint does not cover
+    if p.get("standing") and _refetch_standing(st, p["from"], p["to"]) != p["standing"]:
+        return "the range has changed since the preview — preview again"
     return None
 
 
@@ -13760,7 +13797,7 @@ async def run_refetch_apply(token: str) -> dict:
     global _refetch_preview
     st, p = _refetch_state, _refetch_preview
     done = {"kwh": 0, "export": 0, "bill": 0, "held": 0, "not_settled": 0, "after_kwh": 0,
-            "corrections": 0}
+            "corrections": 0, "standing": 0}
     try:
         _jc.mark("range_refetch", status="running")
         st.update({"status": "running", "phase": "applying"})
@@ -13789,6 +13826,11 @@ def _refetch_write(p: dict, mpan: str, done: dict) -> None:
     wait = _bill_split_wait(store)
     bills, splits = _bill_ask(store, mpan), _split_ask(store)
     before = (_snapshot(wait), _snapshot(bills), _snapshot(splits))
+    for d in p.get("standing") or []:
+        store.set_standing_charge(d["from"], d["to"], d["tariff"])
+        done["standing"] += 1
+        logger.info("range re-fetch: %s — standing charge %.4f → %.4f £/day, its own tariff's",
+                    d["day"], d["stored"], d["tariff"])
     for r in p["rows"]:
         s, o = r["start"], p["octo"][r["start"]]
         # imported history keeps its own kWh: a difference there is reported, not written

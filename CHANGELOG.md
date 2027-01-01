@@ -65,7 +65,10 @@ internal name for everything before the first public release and never appears i
   yellow and green bars. The line now has an edge in the card's own colour, and the dashes are a little bolder.
 - **The standing charge of the day you change tariff.** A new tariff goes on sale before you join it. The last day or two on
   your old tariff could be given the new one's standing charge when they settled, usually a few pence out. Each
-  day now takes the charge of the tariff you were on. Days already stored are not changed.
+  day now takes the charge of the tariff you were on.
+- **Re-fetch checks the standing charge.** In Data Management, **Re-fetch from Octopus** on whole days now lists any day
+  whose standing charge is not its tariff's, and corrects it if you apply. To check days already stored,
+  re-fetch the days just before each change of tariff.
 
 ## [2027.1.0] — 2027-01-01
 

@@ -5891,6 +5891,24 @@ class BlockStore:
             "ORDER BY b.block_start", (meter_id, utc_start, utc_end)).fetchall()
         return [dict(r) for r in rows]
 
+    def get_standing_charges(self, utc_start: str, utc_end: str,
+                             meter_id: str = "electricity_main") -> list:
+        """[(block_start, £/day)] of the main meter's half-hours in [utc_start, utc_end), in order: what
+        the re-fetch compares with each day's own tariff (1 Jan 2027)."""
+        return [(r[0], float(r[1] or 0.0)) for r in self._conn.execute(
+            "SELECT block_start, standing_charge FROM blocks WHERE meter_id = ? AND block_start >= ? "
+            "AND block_start < ? ORDER BY block_start", (meter_id, utc_start, utc_end))]
+
+    def set_standing_charge(self, utc_start: str, utc_end: str, value: float,
+                            meter_id: str = "electricity_main") -> int:
+        """Give the main meter's half-hours in [utc_start, utc_end) one standing charge (£/day) — the
+        re-fetch's correction of a day. Returns the half-hours changed."""
+        with self._conn:
+            return self._conn.execute(
+                "UPDATE blocks SET standing_charge = ? WHERE meter_id = ? AND block_start >= ? "
+                "AND block_start < ? AND standing_charge IS NOT ?",
+                (value, meter_id, utc_start, utc_end, value)).rowcount
+
     def get_settle_inputs(self, utc_start: str, utc_end: str,
                           meter_id: str = "electricity_main") -> dict:
         """What the settle parity report (engine step 4a) reads for [utc_start, utc_end), in three

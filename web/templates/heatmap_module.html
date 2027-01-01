@@ -1265,10 +1265,19 @@ window.EMTHeatmap = (function () {
     return '<table class="hm-detail hm-diff">' + head + body + '</table>' +
            (rows.length > 50 ? '<div class="hm-note2">and ' + (rows.length - 50) + ' more</div>' : '');
   }
+  // a day's standing charge that is not its own tariff's: one line a day, not one a half-hour
+  function standingTable(days) {
+    if (!days.length) return '';
+    return '<table class="hm-detail hm-diff"><tr><th>day</th><th>standing charge</th></tr>' + days.map(function (d) {
+      return '<tr><td>' + esc(d.day.split('-').reverse().join('/')) + '</td><td>' + (d.stored ? '\u00a3' + (+d.stored).toFixed(4) : '\u2014') +
+        ' \u2192 \u00a3' + (+d.tariff).toFixed(4) + '</td></tr>';
+    }).join('') + '</table>';
+  }
+  function daysText(n) { return n + ' day' + (n === 1 ? '' : 's'); }
   function openRefetch(from, to, label) {
     state.dialogOpen = true; markSelection(from, to);
     var el = panelEl(), chunks = refetchChunks(from, to), i = 0,
-        totals = {kwh: 0, export: 0, bill: 0, held: 0, not_settled: 0, after_kwh: 0, corrections: 0}, noBill = 0;
+        totals = {kwh: 0, export: 0, bill: 0, held: 0, not_settled: 0, after_kwh: 0, corrections: 0, standing: 0}, noBill = 0;
     function box(inner, buttons) {
       el.innerHTML = '<div class="hm-panel-box" role="dialog" aria-label="Re-fetch from ' + SUP + '">' +
         '<div class="hm-panel-head"><b>Re-fetch from ' + SUP + ' \u2014 ' + esc(label) +
@@ -1281,12 +1290,13 @@ window.EMTHeatmap = (function () {
     function finish(msg) {
       box('<p>' + msg + '</p><p class="hm-note2">Applied: ' + totals.kwh + ' kWh, ' + totals.export + ' export, ' +
           totals.bill + ' bill(s); held ' + totals.held + '.' +
+          (totals.standing ? ' The standing charge of ' + daysText(totals.standing) + ' was corrected.' : '') +
           (totals.corrections ? ' ' + totals.corrections + ' of the bills replaced your correction.' : '') +
           (totals.after_kwh ? ' ' + totals.after_kwh + ' more settle in a few seconds, once their settled kWh ' +
            'is carried in \u2014 nothing to apply again.' : '') +
           (totals.not_settled ? ' <span class="hm-wait">' + totals.not_settled + ' bill(s) stored but not re-settled ' +
            '\u2014 see the log.</span>' : '') + '</p>', '<button class="hm-btn" data-close="1">Close</button>');
-      if (totals.kwh || totals.export || totals.bill || totals.not_settled) reloadRange(from, to);
+      if (totals.kwh || totals.export || totals.bill || totals.not_settled || totals.standing) reloadRange(from, to);
       // the half-hours waiting for their kWh settle at their re-run: draw them again once it has run
       if (totals.after_kwh) setTimeout(function () { reloadRange(from, to); }, 20000);
     }
@@ -1307,11 +1317,15 @@ window.EMTHeatmap = (function () {
       }).then(function (s) {
         var sm = s.summary || {};
         noBill += sm.no_bill || 0;
-        if (!sm.differ) { i++; next(); return; }                    // nothing different: move on
-        box('<p>' + sm.differ + ' of ' + sm.checked + ' half-hours differ from what EMT holds' + part() + '.' +
+        var days = s.standing || [];
+        if (!sm.differ && !days.length) { i++; next(); return; }     // nothing different: move on
+        box('<p>' + (sm.differ ? sm.differ + ' of ' + sm.checked + ' half-hours differ from what EMT holds' + part() + '.'
+                               : 'The half-hours match' + part() + '.') +
+            (days.length ? ' ' + daysText(days.length) + (days.length === 1 ? ' has' : ' have') +
+             ' a standing charge that is not ' + (days.length === 1 ? 'that' : 'each') + ' day\u2019s tariff\u2019s.' : '') +
             (sm.no_bill ? ' ' + SUP + ' returned no bill for ' + sm.no_bill + '.' : '') +
             (sm.held ? ' ' + sm.held + ' would be held: ' + SUP + '\u2019s bill has no EV where your car charged.' : '') +
-            '</p>' + diffTable(s.rows || []) +
+            '</p>' + standingTable(days) + (sm.differ ? diffTable(s.rows || []) : '') +
             '<p class="hm-note2">Apply writes only these, after a safety backup. ' +
             (sm.corrected ? '<b>' + sm.corrected + ' of them replace' + (sm.corrected === 1 ? 's' : '') +
              ' your own correction with ' + SUP + '\u2019s bill</b> \u2014 a correction cannot be put back. ' : '') +
@@ -1333,7 +1347,7 @@ window.EMTHeatmap = (function () {
         return pollRefetch(function (ph) { var x = el.querySelector('.hm-phase'); if (x) x.textContent = ph; });
       }).then(function (s) {
         var a = s.applied || {};
-        ['kwh', 'export', 'bill', 'held', 'not_settled', 'after_kwh', 'corrections'].forEach(function (k) { totals[k] += a[k] || 0; });
+        ['kwh', 'export', 'bill', 'held', 'not_settled', 'after_kwh', 'corrections', 'standing'].forEach(function (k) { totals[k] += a[k] || 0; });
         i++; next();
       }).catch(fail);
     }
