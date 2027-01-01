@@ -66,9 +66,12 @@ internal name for everything before the first public release and never appears i
 - **The standing charge of the day you change tariff.** A new tariff goes on sale before you join it. The last day or two on
   your old tariff could be given the new one's standing charge when they settled, usually a few pence out. Each
   day now takes the charge of the tariff you were on.
+- **Days with the wrong standing charge are put right.** EMT corrects the days it stored with another of your tariffs'
+  standing charge, by itself, soon after the update. Besides the days above, these are a few days from an early v4
+  import, at a change of price or of the clocks. A past bill or year can move, mostly by a few pence. No
+  other charge is touched, and the log lists each day with its old and new charge.
 - **Re-fetch checks the standing charge.** In Data Management, **Re-fetch from Octopus** on whole days now lists any day
-  whose standing charge is not its tariff's, and corrects it if you apply. To check days already stored,
-  re-fetch the days just before each change of tariff.
+  whose standing charge is not its tariff's, and corrects it if you apply.
 
 ## [2027.1.0] — 2027-01-01
 

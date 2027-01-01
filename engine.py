@@ -8083,6 +8083,9 @@ def _standing_by_agreement(sched, tariff_code):
             exc = before.exc._periods + exc if exc else exc
         out = RateSchedule(inc, exc or None).with_vat(vat)
         out.by_agreement = True                # each day's own: the re-fetch may compare with it
+        # every charge these tariffs have had, ex VAT, the running one's from before its agreement
+        # too: what a day given the wrong one can hold (`_standing_mistaken`)
+        out.charges = {round(float(v), 6) for _a, _b, v in exc + (src.exc._periods if src.exc else [])}
         return out
     except Exception as e:
         logger.warning("standing charge: not matched to the agreements (%s) — the running tariff's "
@@ -13717,6 +13720,81 @@ def _refetch_standing(store, utc_from: str, utc_to: str) -> list:
         d += timedelta(days=1)
 
 
+_STANDING_CHECKED_KEY = "standing_checked"        # the schedule the stored days were last checked against
+_STANDING_CORRECTED_KEY = "standing_corrected"    # [{day, stored, tariff, at}]: what was put right
+
+
+def _standing_mistaken(day: str, stored: float) -> bool:
+    """Whether `stored` is a charge the day can only have been given by mistake: another of the
+    account's own tariffs' (at any VAT rate there has been), or its own and a neighbour's added
+    together (v4's import put the spring clock change's two days on one date). Any other figure — a
+    deal, a payment method, a user's own correction — is not EMT's to change, nor is a day with none."""
+    import vat_calendar as _vc
+    near = lambda v: abs(stored - v) <= _REFETCH_STANDING_EPS
+    vats = {r for _d, r in _vc._merged(_vat_context("import"))} | {_vc.DEFAULT_RATE}
+    if stored <= 0:
+        return False
+    if any(near(c * (1.0 + r) / 100.0) for c in _kraken_standing_schedule.charges for r in vats):
+        return True
+    d = datetime.fromisoformat(day).date()
+    a, own, b = (_kraken_standing_resolver((d + timedelta(days=n)).isoformat() + "T12:00:00") or 0.0
+                 for n in (-1, 0, 1))
+    return near(a + own) or near(own + b)
+
+
+async def _put_standing_days_right() -> int:
+    """Correct the stored days whose standing charge is another tariff's (1 Jan 2027, decided by the
+    user: by itself, told in the changelog): the old tariff's last days, settled before the charge was
+    matched to the agreements, and days an early v4 import filed by the UTC date. The whole history is
+    read, a month at a time, once for each schedule — again only when the prices known change, as when
+    an earlier agreement's are fetched — with no request made. Each day's old and new charge is kept
+    (`standing_corrected`). Returns the days corrected."""
+    import hashlib
+    import json
+    sched, store = _kraken_standing_schedule, _store
+    if store is None or not getattr(sched, "by_agreement", False):
+        return 0
+    try:
+        sig = hashlib.sha256(json.dumps([sched._periods, sorted(sched.charges)]).encode()).hexdigest()[:16]
+        first, last = store.block_span("electricity_main")
+        if not first or store.get_kraken_state(_STANDING_CHECKED_KEY) == sig:
+            return 0
+        import block_store as _bs
+        tz = _iog_site_tz()
+        d = datetime.fromisoformat(_local_date_of_utc(first, tz)).date()
+        end = datetime.fromisoformat(_local_date_of_utc(last, tz)).date() + timedelta(days=1)
+        midnight = lambda x: _bs.local_date_to_utc_bounds(x.isoformat(), tz)[0][:19]
+        found = []
+        while d < end:
+            e = min(d + timedelta(days=28), end)
+            found += [x for x in _refetch_standing(store, midnight(d), midnight(e))
+                      if _standing_mistaken(x["day"], x["stored"])]
+            d = e
+            await asyncio.sleep(0)                   # the loop breathes between months
+        if _kraken_standing_schedule is not sched or _store is not store:
+            return 0                                 # replaced meanwhile: the next cycle checks
+        at = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0).isoformat()
+        done = []
+        with store.batch():
+            for x in found:
+                # as it is now: an import or a re-fetch may have written the day since it was read
+                if x in _refetch_standing(store, x["from"], x["to"]):
+                    store.set_standing_charge(x["from"], x["to"], x["tariff"])
+                    done.append({"day": x["day"], "stored": x["stored"], "tariff": x["tariff"], "at": at})
+            if done:
+                kept = json.loads(store.get_kraken_state(_STANDING_CORRECTED_KEY) or "[]")
+                store.set_kraken_state(_STANDING_CORRECTED_KEY, json.dumps(kept + done))
+            store.set_kraken_state(_STANDING_CHECKED_KEY, sig)
+        for x in done:
+            logger.info("standing charge: %s held another tariff's — %.4f → %.4f £/day",
+                        x["day"], x["stored"], x["tariff"])
+        logger.info("standing charge: %s to %s checked, %d day(s) corrected", first[:10], last[:10], len(done))
+        return len(done)
+    except Exception as e:
+        logger.warning("standing charge: the stored days were not checked: %s", e, exc_info=e)
+        return 0
+
+
 @job("range_refetch")
 async def run_refetch_preview(utc_from: str, utc_to: str, parts=_REFETCH_PARTS) -> dict:
     """Fetch the range from Octopus into memory and work out what differs. Writes nothing.
@@ -14666,6 +14744,8 @@ async def kraken_poll_task(ha: HAClient):
             _maybe_settle_history()
             # G2b: a closed agreement's prices not kept yet, a few a cycle, once ever
             await _fetch_closed_agreement_prices()
+            # the stored days whose standing charge is another tariff's (once per schedule)
+            await _put_standing_days_right()
             # a history recorded with another supplier, read from this one once (8 Dec 2026)
             await _maybe_reread_since_agreement(ingester)
             summary = await ingester.poll()
