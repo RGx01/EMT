@@ -8591,11 +8591,13 @@ def _aggregate_insights(store, cfg, utc_start: str, utc_end: str) -> dict:
         sub_totals[mid]["data_start"] = row["first_block"][:10] if row and row["first_block"] else data_start
 
     # Generation mix — imp_kwh-weighted average for this period
-    generation_mix = []
+    generation_mix, mix_coverage_pct = [], None
     try:
-        generation_mix = store.get_generation_mix_for_range(utc_start, utc_end)
+        _with_mix, _all = store.get_generation_mix_coverage(utc_start, utc_end)
+        generation_mix = store.get_generation_mix_for_range(utc_start, utc_end, covered=_with_mix)
+        mix_coverage_pct = round(100.0 * _with_mix / _all, 1) if _all else None
     except Exception:
-        pass
+        logger.debug("insights: generation mix unavailable", exc_info=True)
 
 
     return {
@@ -8603,6 +8605,7 @@ def _aggregate_insights(store, cfg, utc_start: str, utc_end: str) -> dict:
         "carbon_coverage_pct":  coverage_pct,
         "data_start":           data_start,
         "generation_mix":       generation_mix,
+        "mix_coverage_pct":     mix_coverage_pct,     # the import, by kWh, in half-hours that have a mix
         "ev_carbon":            ev_carbon_block,
         "imp_kwh":              round(main_imp_kwh, 3),
         "exp_kwh":              round(main_exp_kwh, 3),

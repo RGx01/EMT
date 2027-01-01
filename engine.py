@@ -5124,7 +5124,9 @@ def finalise_block(ha: HAClient, block_data: dict | None = None, interpolated: b
                                    datetime.fromisoformat(k).timestamp() -
                                    datetime.fromisoformat(start_iso).timestamp()
                                )) if start_iso else None
-            if nearest_key:
+            # no nearer than an hour (the source was down): left without, for _backfill_generation_mix
+            if nearest_key and abs(datetime.fromisoformat(nearest_key).timestamp() -
+                                   datetime.fromisoformat(start_iso).timestamp()) <= 3600:
                 mix = _current_slot_mix[nearest_key]
                 # Store mix against main meter block only — mix is a grid property,
                 # not per-meter. Storing against all meters wastes ~3x space.
@@ -5424,13 +5426,9 @@ def poll_in_progress() -> bool:
     return _poll_active
 
 
-def _fetch_carbon_intensity_range(postcode: str, from_iso: str, to_iso: str) -> dict:
-    """Fetch settled historical regional intensity for [from_iso, to_iso] and
-    return {slot_from -> intensity_gco2}. The Carbon Intensity API serves at most
-    a 14-day window per request, so callers must page. 'actual' is preferred over
-    'forecast' (actuals settle ~24h after each slot; every backfill target is far
-    older than that, so a real actual is always returned). Raises on HTTP/network
-    error so the caller can persist a resume cursor and stop."""
+def _fetch_carbon_range_entries(postcode: str, from_iso: str, to_iso: str) -> list:
+    """The Carbon Intensity API's own entries for a region over [from_iso, to_iso]: the intensity
+    and the generation mix of each half-hour. At most 14 days a request. Raises on HTTP/network error."""
     import urllib.request
     import json as _json
 
@@ -5446,14 +5444,33 @@ def _fetch_carbon_intensity_range(postcode: str, from_iso: str, to_iso: str) -> 
 
     raw = data.get("data", [])
     if isinstance(raw, dict):
-        entries = raw.get("data", [])
-    elif isinstance(raw, list) and raw:
-        entries = raw[0].get("data", []) if "data" in raw[0] else raw
-    else:
-        entries = []
+        return raw.get("data", [])
+    if isinstance(raw, list) and raw:
+        return raw[0].get("data", []) if "data" in raw[0] else raw
+    return []
 
+
+def _fetch_generation_mix_range(postcode: str, from_iso: str, to_iso: str) -> dict:
+    """{slot_from: generation mix} for a region over [from_iso, to_iso], without the regional model's
+    glitches (_ci_slot_plausible)."""
+    out = {}
+    for slot in _fetch_carbon_range_entries(postcode, from_iso, to_iso):
+        mix, sf, io = slot.get("generationmix"), slot.get("from"), slot.get("intensity") or {}
+        if sf and mix and sum(float(f.get("perc") or 0) for f in mix) > 0 \
+                and _ci_slot_plausible(mix, io.get("forecast"), io.get("index")):
+            out[sf.replace("Z", "").replace("+00:00", "")] = mix
+    return out
+
+
+def _fetch_carbon_intensity_range(postcode: str, from_iso: str, to_iso: str) -> dict:
+    """Fetch settled historical regional intensity for [from_iso, to_iso] and
+    return {slot_from -> intensity_gco2}. The Carbon Intensity API serves at most
+    a 14-day window per request, so callers must page. 'actual' is preferred over
+    'forecast' (actuals settle ~24h after each slot; every backfill target is far
+    older than that, so a real actual is always returned). Raises on HTTP/network
+    error so the caller can persist a resume cursor and stop."""
     out: dict = {}
-    for slot in entries:
+    for slot in _fetch_carbon_range_entries(postcode, from_iso, to_iso):
         io = slot.get("intensity", {}) or {}
         val = io.get("actual")
         if val is None:
@@ -5880,6 +5897,88 @@ def _maybe_backfill_historical_carbon() -> None:
         _carbon_backfill_running = False
 
 
+# ── The generation mix of past half-hours ──────────────────────────────────────
+# Insights' "Grid generation mix" weighs each half-hour's mix by what was imported in it. Until 1 Jan 2027 a
+# half-hour lost its mix when it settled (_insert_block_rows_replace), so no history held one. The same API
+# gives the past: this asks for the half-hours with import and no mix, newest first, a few requests a carbon
+# tick, so it never holds the loop or the card for long. What the API has no mix for is left: `left` counts
+# it, and the history is gone over again only when a day's check finds another number.
+_MIX_BACKFILL_KEY = "mix_backfill_state"             # store_meta: {"from", "before"} sweeping, {"left", "checked"} done
+_MIX_WINDOW_DAYS = 13                                # the API's limit is 14, exclusive (the carbon backfill)
+_MIX_WINDOWS_A_TICK = 4
+_mix_backfill_running = False
+
+
+@job("carbon_backfill")
+async def _backfill_generation_mix(now=None) -> int:
+    """One tick's worth of the above. Returns the half-hours filled. Database work on the loop thread, the
+    fetch off it, as _run_historical_carbon_backfill."""
+    now = now or datetime.now(timezone.utc).replace(tzinfo=None)
+    horizon = (now - timedelta(hours=1)).isoformat(timespec="seconds")   # the one just ended is finalise's
+    store = _store                                                       # a restore swaps it: see below
+    state = store.get_meta(_MIX_BACKFILL_KEY, {}) or {}
+    before, top = state.get("before"), state.get("from") or horizon      # `top`: where this sweep began
+    if not before:
+        if state.get("checked") and now - datetime.fromisoformat(state["checked"]) < timedelta(hours=24):
+            return 0
+        if state.get("checked") and store.count_blocks_missing_mix(horizon) == state.get("left"):
+            store.set_meta(_MIX_BACKFILL_KEY, dict(state, checked=now.isoformat()))
+            return 0
+        before = horizon
+    filled, loop = 0, asyncio.get_running_loop()
+    for _ in range(_MIX_WINDOWS_A_TICK):
+        last = store.get_latest_block_missing_mix(before)
+        if last is None:
+            left = store.count_blocks_missing_mix(top)      # not one that came since: a day's check finds it
+            store.set_meta(_MIX_BACKFILL_KEY, {"left": left, "checked": now.isoformat()})
+            logger.info("_backfill_generation_mix: history done, %d half-hour(s) have no mix at the source", left)
+            break
+        end = datetime.fromisoformat(last) + timedelta(minutes=30)
+        start = end - timedelta(days=_MIX_WINDOW_DAYS)
+        by_region: dict = {}
+        for bs in store.get_blocks_missing_mix(start.isoformat(), end.isoformat()):
+            by_region.setdefault(store.get_postcode_prefix_at(bs)[0] or _get_postcode(), []).append(bs)
+        for oc, starts in by_region.items():
+            try:
+                got = await loop.run_in_executor(None, _fetch_generation_mix_range, oc,
+                                                 start.strftime("%Y-%m-%dT%H:%MZ"), end.strftime("%Y-%m-%dT%H:%MZ"))
+            except Exception as e:
+                logger.warning("_backfill_generation_mix: fetch failed for the 13 days to %s: %s — will try again",
+                               end.date(), e)
+                store.set_meta(_MIX_BACKFILL_KEY, {"from": top, "before": before})
+                return filled
+            if store is not _store:                         # restored while it was asked: the next tick starts there
+                return filled
+            # each in the slot that contains it: 30 minutes from the hour or the half
+            slot = {bs: bs[:14] + ("00" if bs[14:16] < "30" else "30") for bs in starts}
+            filled += store.fill_generation_mix({bs: got[k] for bs, k in slot.items() if k in got})
+        before = start.isoformat()
+        store.set_meta(_MIX_BACKFILL_KEY, {"from": top, "before": before})
+        logger.info("_backfill_generation_mix: back to %s, %d half-hour(s) filled so far this tick",
+                    start.date(), filled)
+    return filled
+
+
+def _maybe_backfill_generation_mix() -> None:
+    """Schedule the above as a task on the loop: after the carbon backfill, never beside it or what it waits for."""
+    global _mix_backfill_running
+    if (_store is None or not _get_postcode() or _mix_backfill_running or _carbon_backfill_running
+            or _store.get_meta("carbon_paused", None) or _coord.admission("carbon_backfill")[0] != ADMIT):
+        return
+
+    async def _task():
+        global _mix_backfill_running
+        try:
+            await _backfill_generation_mix()
+        except Exception as e:
+            logger.warning("_backfill_generation_mix failed: %s", e)
+        finally:
+            _mix_backfill_running = False
+
+    _mix_backfill_running = True
+    asyncio.get_running_loop().create_task(_task())
+
+
 def _ci_slot_plausible(mix, intensity, ci_index) -> bool:
     """BL-38: reject a physically-impossible regional generation-mix / intensity slot.
 
@@ -5967,6 +6066,10 @@ async def _tick_carbon_intensity() -> float | None:
         except Exception as e:
             logger.warning("_tick_carbon_intensity: historical backfill "
                            "schedule failed: %s", e)
+        try:
+            _maybe_backfill_generation_mix()
+        except Exception as e:
+            logger.warning("_tick_carbon_intensity: generation mix backfill schedule failed: %s", e)
     except urllib.error.HTTPError as e:
         logger.warning("_tick_carbon_intensity: HTTP %s for postcode %s", e.code, postcode)
     except urllib.error.URLError as e:

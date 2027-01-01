@@ -21,7 +21,7 @@ __all__ = ["ReadStore"]
 
 
 class ReadStore:
-    """158 read-only methods of BlockStore, and nothing else.
+    """162 read-only methods of BlockStore, and nothing else.
 
     No `__getattr__`: a catch-all would restore every attribute this type exists
     to remove. No fallback to a writable store either — see the generator's
@@ -76,6 +76,7 @@ class ReadStore:
     _EPOCH_KEY = _BS._EPOCH_KEY
     _EXPORT_PRESENT = _BS._EXPORT_PRESENT
     _LATEST_BILL_SQL = _BS._LATEST_BILL_SQL
+    _MIX_MISSING = _BS._MIX_MISSING
     _SETTLEABLE_SQL = _BS._SETTLEABLE_SQL
     _UNSETTLED_WHERE = _BS._UNSETTLED_WHERE
     _UNSETTLED_WHERE_IMPORT_ONLY = _BS._UNSETTLED_WHERE_IMPORT_ONLY
@@ -122,6 +123,7 @@ class ReadStore:
     count_backfilled_blocks = _BS.count_backfilled_blocks
     count_blocks = _BS.count_blocks
     count_blocks_for_date_range = _BS.count_blocks_for_date_range
+    count_blocks_missing_mix = _BS.count_blocks_missing_mix
     count_imported_export = _BS.count_imported_export
     count_imported_history = _BS.count_imported_history
     count_meter_rows = _BS.count_meter_rows
@@ -161,6 +163,7 @@ class ReadStore:
     get_blocks_for_range = _BS.get_blocks_for_range
     get_blocks_for_utc_range = _BS.get_blocks_for_utc_range
     get_blocks_lightweight = _BS.get_blocks_lightweight
+    get_blocks_missing_mix = _BS.get_blocks_missing_mix
     get_blocks_needing_pass2_rerun = _BS.get_blocks_needing_pass2_rerun
     get_blocks_off_dispatch_split = _BS.get_blocks_off_dispatch_split
     get_completed_dispatch_slots = _BS.get_completed_dispatch_slots
@@ -181,6 +184,7 @@ class ReadStore:
     get_ev_meter_dispatched_kwh = _BS.get_ev_meter_dispatched_kwh
     get_ev_split_kwh = _BS.get_ev_split_kwh
     get_generation_mix = _BS.get_generation_mix
+    get_generation_mix_coverage = _BS.get_generation_mix_coverage
     get_generation_mix_for_range = _BS.get_generation_mix_for_range
     get_generation_mix_since = _BS.get_generation_mix_since
     get_half_hour_kwh = _BS.get_half_hour_kwh
@@ -188,6 +192,7 @@ class ReadStore:
     get_kraken_state = _BS.get_kraken_state
     get_last_block = _BS.get_last_block
     get_last_block_before = _BS.get_last_block_before
+    get_latest_block_missing_mix = _BS.get_latest_block_missing_mix
     get_measured_breakdown = _BS.get_measured_breakdown
     get_measured_cost = _BS.get_measured_cost
     get_measured_costs_to_apply = _BS.get_measured_costs_to_apply
