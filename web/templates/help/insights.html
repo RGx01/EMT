@@ -46,7 +46,7 @@
       to it. They are using more or less from the grid, buying more or less of it at the cheap rate, the rates
       changing, the standing charge, exporting more or less, the export rate changing, and credits where they are
       included. Orange added to the cost, blue saved; hover a line for what it means. Under it, <strong>what used
-      more or less from the grid</strong>: each device and the house, which add up to all your import. Both cover the
+      more or less from the grid</strong>: each device and the house's direct import, which add up to all your import. Both cover the
       days the two periods share, so a month or year still running is set against the same days of the earlier one, up
       to the same time; where that isn't the whole of both, the card says which days.
       <a href="{{ url_for('help_section', section='charts') }}">Compare</a>, on Usage Stats, works the same way for several tariffs, home
@@ -64,6 +64,8 @@
     <li><strong>Grid Position</strong> — import, export and the house's direct import in kWh, and how
       many days you exported more than you imported.</li>
     <li><strong>Peak Demand Window</strong> — the 2-hour window with the house's highest grid import.</li>
+    <li><strong>Direct Import</strong> — where you have devices, the house's own kWh and cost: your grid import
+      without them. With the device cards it adds up to all your grid import.</li>
     <li><strong>A card for each device</strong> — its kWh and cost for the period.</li>
   </ul>
 </div>

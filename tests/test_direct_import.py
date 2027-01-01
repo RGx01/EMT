@@ -309,6 +309,54 @@ class EverySurfaceAgrees(unittest.TestCase):
                     self.assertAlmostEqual(s["excess"][0], 0.0, places=6)
 
 
+class InsightsHasDirectImport(unittest.TestCase):
+    """Insights' Usage tab has a Direct import card beside the devices' (1 Jan 2027, the user): the bill's Direct import,
+    which with the devices makes the grid import, and the rates it was charged. The kWh and cost are GUARDs, the server
+    sent them already; the rates DISCRIMINATE (none on the parent)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.seen = {}
+        for tariff, devices in (("iog", "ev"), ("iog", "dispatch"), ("iog", "smb"), ("e7", "over"), ("agile", "many")):
+            fx = _Fixture(tariff, devices)
+            try:
+                for label, query, days in WINDOWS:
+                    cls.seen["%s_%s, %s" % (tariff, devices, label)] = (fx.insights(days), fx.bill(query)[0])
+            finally:
+                fx.close()
+
+    def test_it_is_the_bills_and_the_cards_make_the_import(self):
+        for name, (d, bill) in self.seen.items():
+            with self.subTest(name):
+                self.assertAlmostEqual(d["house_imp_kwh"], bill[0], delta=0.01)
+                self.assertAlmostEqual(d["house_imp_cost"], bill[1], delta=PENNY)
+                subs = d["sub_meters"].values()
+                self.assertTrue(subs)
+                self.assertAlmostEqual(d["house_imp_kwh"] + sum(x["imp_kwh"] for x in subs), d["imp_kwh"], delta=0.01)
+                self.assertAlmostEqual(d["house_imp_cost"] + sum(x["imp_cost"] for x in subs), d["imp_cost"], delta=0.01)
+
+    def test_its_rates_make_its_cost(self):
+        for name, (d, _b) in self.seen.items():
+            with self.subTest(name):
+                tiers = d["house_rate_tiers"]
+                # a half-hour at exactly 0p has no rate, in the meter's own breakdown too (#371): Agile has some
+                unpriced = d["imp_kwh"] - sum(t["kwh"] for t in d["rate_tiers"])
+                self.assertLessEqual(sum(t["kwh"] for t in tiers), d["house_imp_kwh"] + 0.05)
+                self.assertGreaterEqual(sum(t["kwh"] for t in tiers), d["house_imp_kwh"] - unpriced - 0.05)
+                self.assertAlmostEqual(sum(t["cost"] for t in tiers), d["house_imp_cost"], delta=0.02)
+
+    def test_a_two_rate_tariff_has_its_own_rates_not_an_average_of_many(self):
+        for name, (d, _b) in self.seen.items():
+            if name.startswith("agile"):
+                continue
+            with self.subTest(name):
+                meter = [t["rate"] for t in d["rate_tiers"]]
+                self.assertLessEqual(len(d["house_rate_tiers"]), len(meter))
+                for t in d["house_rate_tiers"]:
+                    self.assertFalse(t.get("collapsed"))
+                    self.assertTrue(any(abs(t["rate"] - m) < 0.0016 for m in meter), (t, meter))
+
+
 class TheCarBesideADevice(unittest.TestCase):
     """Intelligent, no EV sensor, a battery (21 Nov 2026): the car is its own line on every surface,
     Flow's brackets included. Before, the Bill card and Usage Stats showed it only where there were
