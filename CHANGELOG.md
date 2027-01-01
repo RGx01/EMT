@@ -5,6 +5,13 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [2027.1.2] — 2027-01-01
+
+- **Direct import on Insights' Usage tab.** Each device had a card with its kWh and cost, but the house's own use
+  had only its kWh, as "Direct to House". It now has a card like theirs, with its kWh, cost and the rates it
+  was charged at, and its change when you compare. With the device cards it adds up to all your grid import. It is called
+  Direct import there now, as in the rest of EMT.
+
 ## [2027.1.1] — 2027-01-01
 
 - **Insights says where a difference in cost came from.** On the Usage tab, comparing a month or year now shows the

@@ -302,10 +302,16 @@ class TheCard(unittest.TestCase):
         now = {"imp_kwh": 130, "imp_cost": 12, "sub_meters": {"ev": {"imp_kwh": 50, "imp_cost": 3.5, "label": "Car", "meter_type": "ev"},
                                                              "hp": {"imp_kwh": 45, "imp_cost": 5, "label": "Heat", "meter_type": "heat_pump"}}}
         u = self.js("insDiffUses(%s, %s)" % (json.dumps(then), json.dumps(now)))
-        self.assertEqual([o["name"].split(" ", 1)[1] for o in u], ["Heat", "Direct to house", "Car", "grid import"])
+        self.assertEqual([o["name"].split(" ", 1)[1] for o in u], ["Heat", "Direct import", "Car", "grid import"])
         for i, d in enumerate((then, now)):
             self.assertAlmostEqual(sum(o["k"][i] for o in u[:-1]), d["imp_kwh"])
             self.assertAlmostEqual(sum(o["c"][i] for o in u[:-1]), d["imp_cost"])
+
+    def test_the_house_has_a_card_before_the_devices(self):
+        r = _fn(INS, "renderUsage")
+        self.assertIn("if (cards.length) cards.unshift({mid: U_HOUSE, sm: uHouse(d), info: U_HOUSE_META});", r)
+        self.assertIn("mid === U_HOUSE ? uHouse(cmpData) : cmpSubs[mid]", r)      # and its change, when comparing
+        self.assertNotIn("Direct to", INS)
 
     def test_a_device_named_as_markup_is_text(self):
         u = [{"name": "<img src=x>", "k": [1, 2], "c": [1, 2]}]
