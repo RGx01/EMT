@@ -1869,6 +1869,87 @@ def read_sensor(ha: HAClient, entity_id: str, use_cache: bool = True) -> float |
 # Block rollover
 # ─────────────────────────────────────────────────────────────────────────────
 
+def _meter_still_to_read(pre_reads: dict, post_reads: dict, config: dict, now: datetime) -> bool:
+    """True while a gap should wait for the meter's own sensor: it has one, it read before the outage and not since,
+    within GAP_FILL_LIMIT_HOURS. A device back first would fill the meter's gap with nothing (1 Jan 2027)."""
+    main = _main_meter_id()
+    channel = (((config.get("meters") or {}).get(main) or {}).get("channels") or {}).get("import") or {}
+    pre = (pre_reads.get(main) or {}).get("import")
+    return bool(channel.get("read") and pre and not (post_reads.get(main) or {}).get("import")
+                and now - datetime.fromisoformat(pre["ts"]).replace(tzinfo=None) <= timedelta(hours=GAP_FILL_LIMIT_HOURS))
+
+
+_held_said: "tuple | None" = None      # the half-hour held and the one under way, as last logged
+
+
+def _held_for_the_meter(block: dict, now: datetime) -> bool:
+    """True while a half-hour that is over waits for the meter's own sensor, which has read nothing since it ended
+    (1 Jan 2027). Closed without a read, it ended on the register of before the outage while the next opened on a later
+    one, and the use between was in neither; each after it was stored as 0 kWh. Held, the next read shares the register's
+    move over the half-hours it spans, and the devices', read all the while, keep their own.
+
+    Not without a local import sensor, a read to start from, or past GAP_FILL_LIMIT_HOURS: those close as they are, for
+    the supplier's figures to fill. A gap marker has its own wait."""
+    global _held_said
+    if has_gap_marker(block) or not block.get("end"):
+        return False
+    main = _main_meter_id()
+    channel = (((load_config().get("meters") or {}).get(main) or {}).get("channels") or {}).get("import") or {}
+    reads = (((block.get("meters") or {}).get(main) or {}).get("channels") or {}).get("import", {}).get("reads") or []
+    if not channel.get("read") or not reads or reads[-1]["ts"] >= block["end"]:
+        return False
+    if now - datetime.fromisoformat(reads[-1]["ts"]) > timedelta(hours=GAP_FILL_LIMIT_HOURS):
+        return False
+    bm = int(get_block_minutes())
+    _thin_held_reads(block, floor_to_block(now, bm), bm)
+    said = (block["start"], iso(floor_to_block(now, bm)))
+    if said != _held_said:
+        _held_said = said
+        logger.warning("ensure_correct_block: %s waits for the meter's sensor, last read %s", block["start"], reads[-1]["ts"])
+    return True
+
+
+def _thin_held_reads(block: dict, upto: datetime, block_minutes: int) -> None:
+    """Of a held block's half-hours before `upto`, keep each one's first and last read, and any beside a step a register
+    takes down or a rate takes: all that closing them uses. Saved every minute, a long outage's would grow otherwise."""
+    def half_hour(x):
+        return floor_to_block(datetime.fromisoformat(x["ts"]), block_minutes)
+    for meter in (block.get("meters") or {}).values():
+        for channel in (meter.get("channels") or {}).values():
+            for name in ("reads", "rates"):
+                xs = channel.get(name) or []
+                if len(xs) < 3:
+                    continue
+                at = [half_hour(x) for x in xs]
+
+                def step(i):
+                    return xs[i]["value"] != xs[i + 1]["value"] if name == "rates" else xs[i]["value"] > xs[i + 1]["value"]
+                channel[name] = [x for i, x in enumerate(xs) if i in (0, len(xs) - 1) or at[i] >= upto
+                                 or at[i - 1] != at[i] or at[i + 1] != at[i] or step(i - 1) or step(i)]
+
+
+def _open_after_gap(gap_block: dict, pre_reads: dict, post_reads: dict, now: datetime) -> dict:
+    """The half-hour under way after a gap was filled, each channel opening on the register `gap_block`, the last one
+    filled, ended on: nothing between the boundary and the first read after the outage is left out or counted twice."""
+    bm = int(get_block_minutes())
+    start, end = get_block_window(now, block_minutes=bm)
+    block = create_block(start, end, block_minutes=bm)
+    if gap_block.get("end") != block["start"]:
+        return block
+    for meter, data in (gap_block.get("meters") or {}).items():
+        for channel, ch in (data.get("channels") or {}).items():
+            pre, post = ((x.get(meter) or {}).get(channel) for x in (pre_reads, post_reads))
+            value = ch.get("read_end")
+            if not pre or not post or not value or not pre["value"] <= value <= post["value"]:
+                continue                    # no line was drawn: no reading, or the register fell
+            reads = [{"ts": block["start"], "value": value}]
+            if post["ts"] > block["start"]:
+                reads.append({"ts": post["ts"], "value": post["value"]})
+            block["meters"].setdefault(meter, {"meta": data.get("meta") or {}, "channels": {}, "interpolated": False})[
+                "channels"][channel] = {"reads": reads, "rates": []}
+    return block
+
+
 def ensure_correct_block(ha: HAClient, current_block: dict, now: datetime,
                          last_known_rates: dict | None = None) -> dict:
     start, end = get_block_window(now, block_minutes=int(get_block_minutes()))
@@ -1929,6 +2010,9 @@ def ensure_correct_block(ha: HAClient, current_block: dict, now: datetime,
 
     existing_start = datetime.fromisoformat(current_block["start"])
     if existing_start == start:
+        return current_block
+
+    if _held_for_the_meter(current_block, now):
         return current_block
 
     logger.info("Block rollover: %s → %s", current_block["start"], iso(start))
@@ -2474,15 +2558,11 @@ def build_gap_blocks(
                     continue
 
                 opener = interpolate_value(pre_read, post_read, window_start)
-                # For the last gap window, anchor read_end to the actual post_read
-                # value rather than an interpolated value. An interpolated closer can
-                # exceed the next real block's read_start, causing the same register
-                # space to be counted in both the gap block and the real block.
-                _is_last_window = ((window_start, window_end) == missing_windows[-1])
-                if _is_last_window:
-                    closer = {"value": post_read["value"], "ts": post_read["ts"]}
-                else:
-                    closer = interpolate_value(pre_read, post_read, window_end)
+                # The last one too ends AT its boundary, and the half-hour under way opens on
+                # the same register (_open_after_gap), so the two meet. Until 1 Jan 2027 it ended
+                # on the read after the outage: the use since the boundary went into it, and a
+                # device's, which ended on the boundary, into neither.
+                closer = interpolate_value(pre_read, post_read, window_end)
                 kwh    = max(round(closer["value"] - opener["value"], 6), 0.0)
                 rate   = _rate_value(last_known_rates.get(meter_name, {}).get(channel_name, 0.0))
                 cost   = round(kwh * rate, 6)
@@ -6219,19 +6299,22 @@ async def _engine_tick(ha: HAClient):
             await _mini_post_outage_read(current_block, now)
         except Exception as _mpo_e:
             logger.warning("gap fill: Mini latest read failed (non-fatal): %s", _mpo_e)
-        has_real_read = False
         post_reads    = {}
+        _pre = current_block["_gap_marker"].get("pre_reads") or {}
 
         for meter_name, meter_data in current_block.get("meters", {}).items():
             post_reads[meter_name] = {}
             for channel_name, channel in meter_data.get("channels", {}).items():
                 reads = channel.get("reads", [])
-                if reads:
-                    # Use the LAST (most recent) read as post-gap anchor, not the first.
-                    # If the sensor updated multiple times before gap fill triggered,
-                    # reads[-1] gives the best interpolation endpoint.
+                # Use the LAST (most recent) read as post-gap anchor, not the first.
+                # If the sensor updated multiple times before gap fill triggered,
+                # reads[-1] gives the best interpolation endpoint. Not the one carried over from
+                # before the outage, which filled the gap with nothing (1 Jan 2027).
+                _was = (_pre.get(meter_name) or {}).get(channel_name)
+                if reads and not (_was and reads[-1]["ts"] <= _was["ts"]):
                     post_reads[meter_name][channel_name] = reads[-1]
-                    has_real_read = True
+
+        has_real_read = any(post_reads.values()) and not _meter_still_to_read(_pre, post_reads, load_config(), now)
 
         if not has_real_read:
             logger.info("gap fill: waiting for first post-outage read")
@@ -6267,6 +6350,7 @@ async def _engine_tick(ha: HAClient):
 
             # GAP_FILL_LIMIT_HOURS defined at module level
             gap_hours = len(missing_windows) * block_minutes / 60.0 if missing_windows else 0.0
+            gap_blocks = []
 
             if missing_windows and gap_hours > GAP_FILL_LIMIT_HOURS:
                 # Gap exceeds 12-hour limit — skip gap-fill entirely.
@@ -6326,7 +6410,8 @@ async def _engine_tick(ha: HAClient):
             # doesn't try to catch up through blocks already written by gap fill.
             block_minutes_now = int(get_block_minutes())
             gap_start, gap_end = get_block_window(now, block_minutes=block_minutes_now)
-            current_block = create_block(gap_start, gap_end, block_minutes=block_minutes_now)
+            current_block = (_open_after_gap(gap_blocks[-1], pre_reads, post_reads, now) if gap_blocks
+                             else create_block(gap_start, gap_end, block_minutes=block_minutes_now))
             _store.save_current_block(current_block)
 
     # ── Carbon intensity — fetch BEFORE block lifecycle so catch-up blocks ──
@@ -15811,7 +15896,8 @@ async def _engine_startup_impl(ha: HAClient):
                     )
                     _store.save_current_block(create_block(_cb_start2, _cb_end2, block_minutes=_cb_bm))
 
-                elif _has_preload_read:
+                elif _has_preload_read and not _meter_still_to_read(
+                        pre_reads, _preload_post_reads, config, datetime.now(timezone.utc).replace(tzinfo=None)):
                     # We have sensor data and gap is within limit — fill immediately
                     logger.info("engine_startup: filling gap immediately using preloaded sensor states")
                     _startup_sc = 0.0
@@ -15826,6 +15912,7 @@ async def _engine_startup_impl(ha: HAClient):
                     )
                     # (build_gap_blocks has attributed their carbon — within 60 minutes — or left
                     # it for the recovery sweep; the unbounded copy here went in engine step 5b)
+                    _last_written = None
                     for _gb in _startup_gap_blocks:
                         # Skip if an interpolated block already exists for this
                         # window — prevents a double gap-fill when engine_startup
@@ -15842,6 +15929,11 @@ async def _engine_startup_impl(ha: HAClient):
                                 )
                                 continue
                         append_block_replace(_gb)
+                        _last_written = _gb
+                    if _last_written is not None and _last_written is _startup_gap_blocks[-1]:
+                        _store.save_current_block(_open_after_gap(
+                            _last_written, pre_reads, _preload_post_reads,
+                            datetime.now(timezone.utc).replace(tzinfo=None)))
                     logger.info("engine_startup: %d gap blocks filled at startup", len(_startup_gap_blocks))
                     # No gap marker needed — gap already filled
                 else:

@@ -8,9 +8,9 @@ Here: the real `engine_startup`, database and tick, every ten seconds of a clock
 whose registers are known exactly at every second (`House`). So each half-hour is compared with what was really used,
 and the whole with what the registers moved. Nothing reaches the network: a request fails the test.
 
-Every test is a GUARD: the loop was not changed with them. `TheseTestsCanFail` breaks the loop on purpose and checks
-that the comparison notices. Those marked expectedFailure are faults they found in it, each said where it is: energy the
-registers moved and no half-hour has. Whoever mends one takes its mark off (the suite fails until they do).
+`AnOrdinaryDay` and the tests so labelled are GUARDs. Those of an outage found the loop losing energy the registers
+moved, and hold its mending (1 Jan 2027). `TheseTestsCanFail` breaks the loop on purpose and checks that the comparison
+notices.
 """
 import asyncio
 import os
@@ -288,6 +288,11 @@ class AnOrdinaryDay(LoopCase):
         self.assertWhole(at(10, 30), at(12))
 
 
+METER = ("sensor.imp", "sensor.exp")
+EVERY_METER = METER + ("sensor.car", "sensor.batt")
+TWO_HOURS = (at(11), at(11, 30), at(12), at(12, 30), at(13))
+
+
 class ASensorAway(LoopCase):
 
     def setUp(self):
@@ -295,8 +300,8 @@ class ASensorAway(LoopCase):
         self.start(at(10, 0, 3))
         self.run_to(at(11, 20))
 
-    def away(self, until, then):
-        self.ha.down = {"sensor.imp", "sensor.exp", "sensor.car", "sensor.batt"}
+    def away(self, until, then, which=EVERY_METER):
+        self.ha.down = set(which)
         self.run_to(until)
         self.ha.down = set()
         self.run_to(then)
@@ -305,23 +310,53 @@ class ASensorAway(LoopCase):
         self.away(at(11, 28), at(13, 3))
         self.assertWhole(at(10, 30), at(13))
 
-    def test_over_a_boundary_no_device_loses_any(self):
+    def test_over_a_boundary_nothing_is_lost(self):
+        """The half-hour closed on the last read before the outage and the next opened where a straight line across the
+        outage puts the boundary: what the meter took between the two was in neither."""
         self.away(at(11, 40), at(13, 3))
-        self.assertWhole(at(10, 30), at(13), each=self.gap(at(11), at(11, 30)), meters=(CAR, BATTERY))
+        self.assertWhole(at(10, 30), at(13), each=self.gap(at(11), at(11, 30)))
 
-    @unittest.expectedFailure
-    def test_over_a_boundary_the_meter_loses_none(self):
-        """FAULT: the half-hour closes on the last read before the outage, and the next opens where a straight line
-        across the outage puts the boundary. What was used between the two is in neither."""
-        self.away(at(11, 40), at(13, 3))
-        self.assertWhole(at(10, 30), at(13), each=self.gap(at(11), at(11, 30)), meters=(MAIN,))
-
-    @unittest.expectedFailure
     def test_for_two_hours_nothing_is_lost(self):
-        """FAULT: the gap filler takes the read carried over from before the outage for the first one after it, fills
-        with nothing and clears its marker. The half-hours that follow are stored as 0 kWh, and the use is lost."""
+        """The gap filler took the read carried over from before the outage for the first one after it, filled with
+        nothing and cleared its marker; the half-hours that followed were stored as 0 kWh."""
         self.away(at(13, 20), at(15, 3))
-        self.assertWhole(at(10, 30), at(15), each=self.gap(at(11), at(11, 30), at(12), at(12, 30), at(13)), total=0.05)
+        self.assertWhole(at(10, 30), at(15), each=self.gap(*TWO_HOURS))
+        for r in self.rows():
+            self.assertAlmostEqual(r["imp_rate"], House.rate(datetime.fromisoformat(r["block_start"])), msg=r["block_start"])
+
+    def test_the_meter_alone_away_leaves_the_devices_their_own(self):
+        self.away(at(13, 20), at(15, 3), METER)
+        self.assertWhole(at(10, 30), at(15), each=self.gap(*TWO_HOURS), meters=(MAIN,))
+        self.assertWhole(at(10, 30), at(15), meters=(CAR, BATTERY))         # read all the while: each half-hour its own
+
+    def test_a_restart_while_the_meter_is_away(self):
+        """A device Home Assistant has at the start must not fill the meter's gap with nothing."""
+        self.ha.down = set(METER)
+        self.run_to(at(12, 10))
+        self.start(at(12, 12, 3))
+        self.away(at(13, 20), at(15, 3), METER)
+        self.assertWhole(at(10, 30), at(15), each=self.gap(*TWO_HOURS))
+
+    def test_the_wait_ends_after_twelve_hours(self):
+        """The half-hours then close without the meter, and the devices keep theirs."""
+        self.ha.down = set(METER)
+        self.run_to(at(22, 40))
+        self.assertEqual(self.rows()[-1]["block_start"], at(10, 30).isoformat())
+        self.run_to(at(0, 3, day=1))
+        self.assertGreaterEqual(self.rows()[-1]["block_start"], at(23).isoformat())
+        self.assertWhole(at(10, 30), at(0, day=1), meters=(CAR, BATTERY))
+
+    def test_what_is_kept_while_it_waits_stays_small(self):
+        self.away(at(17), at(17, 0, 10), METER)
+        reads = engine._store.load_current_block()["meters"][CAR]["channels"]["import"]["reads"]
+        self.assertLess(len(reads), 70)                                      # of some 340: the last half-hour's are whole
+
+    def test_a_meter_changed_while_away_is_not_booked(self):
+        """GUARD: the register fell, so no line is drawn across the outage."""
+        self.ha.replaced = (at(12), 5.0)
+        self.away(at(13, 20), at(15, 3))
+        for r in self.rows():
+            self.assertTrue(0 <= r["imp_kwh"] < 4, (r["block_start"], r["imp_kwh"]))
 
     def test_one_device_away_leaves_the_meter_alone(self):
         self.ha.down = {"sensor.car"}
@@ -348,18 +383,17 @@ class ARestart(LoopCase):
         self.run_to(at(13, 3))
         self.assertWhole(at(10, 30), at(13))
 
-    # The meter alone, to 0.05 kWh: the few seconds from the start's read to the loop's first are in no half-hour.
     def test_over_a_boundary(self):
         self.run_to(at(11, 27))
         self.start(at(11, 34, 3))
         self.run_to(at(13, 3))
-        self.assertWhole(at(10, 30), at(13), each=self.gap(at(11), at(11, 30)), total=0.05, meters=(MAIN,))
+        self.assertWhole(at(10, 30), at(13), each=self.gap(at(11), at(11, 30)))
 
     def test_in_the_seconds_after_a_boundary(self):
         self.run_to(at(11, 30, 5))
         self.start(at(11, 30, 40))
         self.run_to(at(13, 3))
-        self.assertWhole(at(10, 30), at(13), total=0.05)
+        self.assertWhole(at(10, 30), at(13))
 
     MISSED = (at(11), at(11, 30), at(12), at(12, 30), at(13))
 
@@ -367,20 +401,10 @@ class ARestart(LoopCase):
         self.run_to(at(11, 10))
         self.start(at(13, 40, 3))
         self.run_to(at(15, 3))
-        self.assertWhole(at(10, 30), at(15), each=self.gap(at(13, 30), *self.MISSED), total=0.05, meters=(MAIN,))
+        self.assertWhole(at(10, 30), at(15), each=self.gap(at(13, 30), *self.MISSED))
         for meter in (MAIN, CAR, BATTERY):
             self.assertEqual([r["block_start"] for r in self.rows(meter) if r["interpolated"]],
                              [t.isoformat() for t in self.MISSED])
-
-    @unittest.expectedFailure
-    def test_after_missed_half_hours_no_device_loses_any(self):
-        """FAULT: a device's last filled half-hour ends at the boundary, and the next opens on the first read after the
-        restart. What it used from the boundary to the restart is in neither (up to half an hour of a car's charge).
-        The meter's ends on that read, so the meter has it."""
-        self.run_to(at(11, 10))
-        self.start(at(13, 40, 3))
-        self.run_to(at(15, 3))
-        self.assertWhole(at(10, 30), at(15), each=self.gap(at(13, 30), *self.MISSED), total=0.05, meters=(CAR, BATTERY))
 
     def test_twice_running_does_not_fill_twice(self):
         self.run_to(at(11, 10))
@@ -392,13 +416,12 @@ class ARestart(LoopCase):
 
     def test_before_home_assistant_has_the_sensors(self):
         self.run_to(at(11, 10))
-        self.ha.down = {"sensor.imp", "sensor.exp", "sensor.car", "sensor.batt"}
+        self.ha.down = set(EVERY_METER)
         self.start(at(12, 40, 3))
         self.run_to(at(12, 45))
         self.ha.down = set()
         self.run_to(at(14, 3))
-        self.assertWhole(at(10, 30), at(14), each=self.gap(at(11), at(11, 30), at(12), at(12, 30)), total=0.05,
-                         meters=(MAIN,))
+        self.assertWhole(at(10, 30), at(14), each=self.gap(at(11), at(11, 30), at(12), at(12, 30)))
 
     def test_after_more_than_twelve_hours_the_gap_is_left_empty(self):
         self.run_to(at(11, 10))
@@ -468,6 +491,26 @@ class TheseTestsCanFail(LoopCase):
                                lambda ha, b, now: None if 25 <= now.minute < 59 else real(ha, b, now)):
             self._a_day()
         self.assertRaises(AssertionError, self._whole)
+
+
+class WhoWaitsForTheMeter(unittest.TestCase):
+    PRE = {MAIN: {"import": {"ts": at(11).isoformat(), "value": 1003.0}}}
+
+    def ask(self, read="sensor.imp", pre=None, post=None, now=at(12)):
+        config = {"meters": {MAIN: {"meta": {}, "channels": {"import": {"read": read} if read else {}}}}}
+        with mock.patch.object(engine, "load_config", lambda: config):
+            return engine._meter_still_to_read(self.PRE if pre is None else pre, post or {}, config, now)
+
+    def test_a_home_whose_sensor_has_not_read_since(self):
+        self.assertTrue(self.ask())
+
+    def test_not_one_without_a_sensor(self):
+        self.assertFalse(self.ask(read=None))                       # the supplier's figures or the Mini are its meter
+
+    def test_not_once_it_has_read_nor_with_nothing_to_start_from_nor_after_twelve_hours(self):
+        self.assertFalse(self.ask(post={MAIN: {"import": {"ts": at(12).isoformat(), "value": 1004.0}}}))
+        self.assertFalse(self.ask(pre={MAIN: {}}))
+        self.assertFalse(self.ask(now=at(23, 1)))
 
 
 if __name__ == "__main__":
