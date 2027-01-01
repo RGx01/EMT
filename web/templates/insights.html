@@ -358,6 +358,7 @@
         <div id="mix-bar-cmp-wrap" style="display:none;margin-top:10px;">
           <div style="font-size:11px;color:var(--muted);margin-bottom:4px;" id="mix-bar-cmp-label"></div>
           <div id="mix-bar-cmp" style="display:flex;height:10px;border-radius:5px;overflow:hidden;width:100%;gap:1px;"></div>
+          <div id="mix-bar-cmp-legend" style="display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:8px;font-size:11px;"></div>
         </div>
       </div>
 
@@ -869,7 +870,7 @@ function _renderInsightsMix(d, cmpData, cmpLabel) {
   // Comparison bar
   var cmpWrap = document.getElementById('mix-bar-cmp-wrap');
   if (cmpData && cmpData.generation_mix && cmpData.generation_mix.length && cmpLabel) {
-    _renderMixBar(cmpData.generation_mix, 'mix-bar-cmp', null);
+    _renderMixBar(cmpData.generation_mix, 'mix-bar-cmp', 'mix-bar-cmp-legend');
     var lbl = document.getElementById('mix-bar-cmp-label');
     if (lbl) lbl.textContent = 'Compared to ' + cmpLabel +
       (cmpData.mix_coverage_pct < 99 ? ' (' + Math.max(1, Math.round(cmpData.mix_coverage_pct)) + '% of its import)' : '') + ':';
