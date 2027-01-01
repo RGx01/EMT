@@ -13,6 +13,8 @@ import unittest
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 with open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8") as _f:
     PAGE = _f.read()
+with open(os.path.join(_ROOT, "web", "templates", "_where_from.html"), encoding="utf-8") as _f:      # Compare's working, shared with Insights
+    PAGE += _f.read()
 
 
 def _fn(name):

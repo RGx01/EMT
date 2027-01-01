@@ -31,7 +31,7 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 sys.path.insert(0, os.path.dirname(__file__))
 
-PAGE = open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8").read()
+PAGE = open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8").read() + open(os.path.join(_ROOT, "web", "templates", "_where_from.html"), encoding="utf-8").read()
 VAT = [("1997-09-01", 0.05), ("2026-10-01", 0.0)]
 GO = "E-1R-INTELLI-VAR-22-10-14-A"
 

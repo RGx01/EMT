@@ -7,6 +7,16 @@ internal name for everything before the first public release and never appears i
 
 ## [Unreleased]
 
+- **Insights says where a difference in cost came from.** On the Usage tab, comparing a month or year now shows the
+  steps from the earlier net cost to this one, as Compare does in Usage Stats: using more or less from the grid, the
+  cheap rate's share, the rates, the standing charge, your export and its price. They add up to the difference. Below
+  them, each device and the house show what they used more or less. The old list could count the same pounds twice.
+- **A month or year still running is compared fairly.** The Usage tab set it against the whole of the earlier one. It now uses
+  the same days of each, up to the same time, and the card says which days they are.
+- **Export on Insights' Rate Brackets.** The card shows your export by the price you were paid, under your import by
+  the price you were charged.
+- **Credits on Insights' Usage tab.** Tick **Inc. credits** to take your supplier's credits off the net cost. It is the
+  same setting as on Usage Stats.
 - **Carbon figures for very windy regions.** EMT took a half-hour at 0 gCO₂, or with 95% of one fuel, for a mistake in
   National Grid's data and ignored it. In North Scotland that is most of the time, so a home there had no carbon
   reading or generation mix of its own. South Scotland, North East England, South Wales and South West England lost some

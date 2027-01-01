@@ -19,6 +19,8 @@ import unittest
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 with open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8") as _f:
     CHARTS = _f.read()
+with open(os.path.join(_ROOT, "web", "templates", "_where_from.html"), encoding="utf-8") as _f:      # Compare's working, shared with Insights
+    CHARTS += _f.read()
 
 
 def _js_fn(src, name):

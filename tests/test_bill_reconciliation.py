@@ -100,9 +100,9 @@ class TheRouteUsesTheDayRule(unittest.TestCase):
         """REGRESSION: /api/energy?resolution=period returned _aggregate_usage's
         once-rounded net_cost (up to 3p from v4 in 49 of 80 real periods)."""
         tree = ast.parse(open(os.path.join(_ROOT, "web", "server.py"), encoding="utf-8").read())
-        fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "api_energy")
+        fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_usage_facet")
         src = ast.unparse(fn)
-        self.assertIn('out[\'usage\'][\'net_cost\'] = bill_net_from_day_rollups(', src)
+        self.assertIn("out['net_cost'] = bill_net_from_day_rollups(", src)
         self.assertIn("store.get_day_rollups(utc_start, utc_end, tz_name)", src)
 
 

@@ -7771,6 +7771,14 @@ def _resolve_period(kind, store, cfg, tz, args):
         if d1 < d0:
             return None, None, {"error": "kind=range: end is before start"}
         us, ue = _lrb(d0.isoformat(), d1.isoformat(), tz.key)
+        until = (args.get("until") or "").strip()      # HH:MM: where the last day stops (match_periods)
+        if until:
+            try:
+                ue = _utc(_dt.combine(d1, _dt.strptime(until, "%H:%M").time()))
+            except ValueError:
+                return None, None, {"error": "until must be HH:MM"}
+            if ue <= us:
+                return None, None, {"error": "kind=range: until is before start"}
         return us, ue, {"kind": "range", "period_start": d0.isoformat(),
                         "period_end": d1.isoformat(),
                         "period_label": "%s → %s" % (d0.isoformat(), d1.isoformat()),
@@ -7828,6 +7836,63 @@ def _energy_range_refusal(resolution, utc_start, utc_end, fields=""):
             % (resolution, cap, days))
 
 
+def _usage_facet(store, cfg, utc_start, utc_end, tz_name, first_day, last_day) -> dict:
+    """`include=usage`: the aggregate, the bill's net, and, where the account has any, its `credits` over the local
+    days first_day..last_day, {all, free} in £ (usage_view.credits_between)."""
+    import usage_view
+    from billing import bill_net_from_day_rollups
+    out = _aggregate_usage(store, cfg, utc_start, utc_end, tz_name)
+    # The period's bill total is the SAME derivation a client makes from
+    # resolution=day — per local day, penny-rounded — not
+    # _aggregate_usage's once-over-the-period rounding, which was up to 3p
+    # from v4's Billing card in 49 of 80 real periods (C acceptance 7).
+    out["net_cost"] = bill_net_from_day_rollups(store.get_day_rollups(utc_start, utc_end, tz_name))
+    credits = usage_view.credits_between(store, tz_name, first_day, last_day)
+    if credits is not None:
+        out["credits"] = credits
+    return out
+
+
+def _usage_against(store, cfg, tz, kind, args):
+    """`against=prev|year` (Insights' Usage tab): the usage of the month or year before, or of the same month a year
+    before, over the days both periods have (match_periods.matched). {match, label, then, now?} or None: `now` only
+    where the period asked for is itself cut, as its own figures are then not the ones to compare."""
+    import match_periods
+    from datetime import date as _d, datetime as _dt, timedelta as _td, timezone as _tzu
+    how = args.get("against")
+    if how not in ("prev", "year") or kind not in ("month", "year"):
+        return None
+    _, _, now = _resolve_period(kind, store, cfg, tz, args)
+    d0 = _d.fromisoformat(now["period_start"])
+    b = (d0 - _td(days=1)) if how == "prev" else d0.replace(year=d0.year - 1)
+    _, _, then = _resolve_period(kind, store, cfg, tz, {"year": b.year, "month": b.month})
+    bounds = store.get_block_bounds()
+    if not bounds.get("earliest"):
+        return None
+
+    def local(iso, minutes=0):
+        t = _dt.fromisoformat(iso) + _td(minutes=minutes)
+        return t.replace(tzinfo=_tzu.utc).astimezone(tz).replace(tzinfo=None)
+
+    def span(m):
+        return _d.fromisoformat(m["period_start"]), _d.fromisoformat(m["period_end"]) + _td(days=1)
+    import usage_view
+    m = match_periods.matched(span(now), span(then), local(bounds["earliest"]),
+                              local(bounds["latest"], usage_view.page_meta(cfg)["block_minutes"]), kind == "year")
+    if m is None:
+        return None
+
+    def usage(r):
+        us, ue, _ = _resolve_period("range", store, cfg, tz, r)
+        return _usage_facet(store, cfg, us, ue, tz.key, r["start"], r["end"])
+    out = {"match": m, "label": then["period_label"], "then": usage(m["then"])}
+    if not out["then"].get("total_days"):
+        return None                                     # no half-hour in those days
+    if m["cut"]:
+        out["now"] = usage(m["now"])
+    return out
+
+
 @app.route("/api/energy")
 def api_energy():
     """The consolidated read surface — C §3: `resolution=period|day|block`.
@@ -7855,6 +7920,9 @@ def api_energy():
     **`include=billing`** is the Billing tab's data (billing_view.py): at `period` the
     bill summary its card is formatted from, at `day` each local day's chart series
     (charged-rate lines) and side panel. Not at `block`.
+
+    **`against=prev|year`**, with `include=usage` at `period` and kind=month|year: an earlier period's
+    usage beside it, over the days both have (`_usage_against`).
 
     **`fields=`** asks for one part and nothing else: `fingerprint` (the change poll's
     global token), `days` (per-day fingerprints, with `since=` a `history` token for
@@ -8006,14 +8074,13 @@ def api_energy():
                 out["settle"] = _settlement_states(store, utc_start, utc_end)
 
         if "usage" in include:
-            out["usage"] = _aggregate_usage(store, cfg, utc_start, utc_end, tz_name)
-            # The period's bill total is the SAME derivation a client makes from
-            # resolution=day — per local day, penny-rounded — not
-            # _aggregate_usage's once-over-the-period rounding, which was up to 3p
-            # from v4's Billing card in 49 of 80 real periods (C acceptance 7).
-            from billing import bill_net_from_day_rollups
-            out["usage"]["net_cost"] = bill_net_from_day_rollups(
-                store.get_day_rollups(utc_start, utc_end, tz_name))
+            # a billing period's `period_end` is the next one's start; the others' is their last day
+            _last = meta["period_end"] if kind != "billing" else (
+                __import__("datetime").date.fromisoformat(meta["period_end"])
+                - __import__("datetime").timedelta(days=1)).isoformat()
+            out["usage"] = _usage_facet(store, cfg, utc_start, utc_end, tz_name, meta["period_start"], _last)
+            if resolution == "period" and request.args.get("against"):
+                out["against"] = _usage_against(store, cfg, tz, kind, request.args)
         if "carbon" in include:
             # NB `_aggregate_insights` takes no tz — it aggregates over a UTC
             # range and emits nothing clock-local. `_aggregate_usage` does, for

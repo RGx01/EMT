@@ -29,7 +29,7 @@ import tempfile
 import unittest
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PAGE = open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8").read()
+PAGE = open(os.path.join(_ROOT, "web", "templates", "charts.html"), encoding="utf-8").read() + open(os.path.join(_ROOT, "web", "templates", "_where_from.html"), encoding="utf-8").read()
 
 
 def _fn(name):

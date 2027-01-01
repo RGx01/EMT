@@ -121,6 +121,14 @@ and `HA_PUBLIC_URL` says where the browser reaches Home Assistant. The design:
   `{day, free, title, gbp}` (`account_credits.usage_credits`), beside the rows and in none of their figures,
   and `credits_color`, what they are drawn in (Bar colours: `/api/chart-styles`' `credits` row, a colour with no rate line).
   `fields=days`' fingerprint carries their token as `credits`, so a credit fetched reaches the kept rows.
+- `include=usage`'s `usage` carries `credits` where the account holds any (1 Jan 2027): `{all, free, kinds}`, £ on the
+  period's local days as Usage Stats places them (`usage_view.credits_between`); `net_cost` is before them.
+- `against=prev|year`, with `include=usage` at `period` and `kind=month|year` (1 Jan 2027, Insights' Usage tab): the period
+  before, or the same one a year before, over the days both have (`match_periods.matched`): `against` is
+  `{match, label, then}`, `then` a `usage` of its own, or null where they share no day. Where the history starts inside
+  the earlier one, `now` is this period's usage over the same days. `match` gives each side's `start`, `end` and `until`,
+  which `kind=range` takes back (`until=HH:MM`: where the last day stops). The page's steps between the two are
+  Compare's (`web/templates/_where_from.html`, included by both pages).
 - Capped: 31 days at `block`, 366 at `period` (`_ENERGY_MAX_DAYS`).
 - `include=billing` at `period`: the card's rows end, after the Total Bill, with the credits on each statement
   that charges for it (and, in the period holding today, those on no statement yet), their total and the
