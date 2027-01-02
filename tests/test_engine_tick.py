@@ -329,6 +329,20 @@ class ASensorAway(LoopCase):
         self.assertWhole(at(10, 30), at(15), each=self.gap(*TWO_HOURS), meters=(MAIN,))
         self.assertWhole(at(10, 30), at(15), meters=(CAR, BATTERY))         # read all the while: each half-hour its own
 
+    def test_the_log_says_so_once_a_half_hour_and_not_before_two_minutes(self):
+        """An ordinary half-hour, waiting a few seconds for its next read, logged the same warning (b2, 2 Jan 2027)."""
+        with self.assertLogs("engine", "WARNING") as got:
+            engine.logger.warning("assertLogs needs one")
+            self.run_to(at(13, 10))
+            waits = lambda: [m for m in got.output if "waits for the meter's sensor" in m]      # noqa: E731
+            self.assertEqual(waits(), [])
+            self.ha.down = set(METER)
+            self.run_to(at(13, 31, 50))
+            self.assertEqual(waits(), [])
+            self.run_to(at(14, 20))
+            self.assertEqual(len(waits()), 2)
+            self.assertIn(at(13).isoformat(), waits()[0])
+
     def test_a_restart_while_the_meter_is_away(self):
         """A device Home Assistant has at the start must not fill the meter's gap with nothing."""
         self.ha.down = set(METER)

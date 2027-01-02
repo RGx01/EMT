@@ -1903,7 +1903,8 @@ def _held_for_the_meter(block: dict, now: datetime) -> bool:
     bm = int(get_block_minutes())
     _thin_held_reads(block, floor_to_block(now, bm), bm)
     said = (block["start"], iso(floor_to_block(now, bm)))
-    if said != _held_said:
+    # not in the first two minutes: every half-hour waits a few seconds for its next read
+    if said != _held_said and now - datetime.fromisoformat(block["end"]) >= timedelta(seconds=120):
         _held_said = said
         logger.warning("ensure_correct_block: %s waits for the meter's sensor, last read %s", block["start"], reads[-1]["ts"])
     return True
