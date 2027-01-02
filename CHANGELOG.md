@@ -5,6 +5,15 @@ All notable changes to EMT are recorded here.
 Versions are CalVer — `YYYY.M.PATCH` — matching Home Assistant's own convention. `v5` is the
 internal name for everything before the first public release and never appears in a version string.
 
+## [Unreleased]
+
+- **No energy is lost when a sensor drops out.** When Home Assistant lost your meter's sensor for more than half an hour,
+  EMT could store those half-hours as 0 kWh and lose what was used; a shorter drop over the half-hour lost a little.
+  After a restart that missed a half-hour, a device could lose what it used just before EMT came back. EMT now waits for
+  the meter's sensor, up to 12 hours, and shares what the meter moved over the half-hours it missed. They appear once the
+  sensor is back. Half-hours already stored are not changed. With a supplier account, settled figures correct your
+  import as before.
+
 ## [2027.1.2] — 2027-01-01
 
 - **Direct import on Insights' Usage tab.** Each device had a card with its kWh and cost, but the house's own use

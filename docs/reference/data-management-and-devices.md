@@ -210,6 +210,11 @@ are never in it: they live in their own files, which it does not read. A size es
   more than the meter (beyond a thousandth of a penny) is flagged red; a re-fetch prices them again.
 - **`ha_reads`** keeps what Home Assistant reported: each live half-hour (written at finalise), and
   recorder hours as hours. Deleting half-hours keeps it; only removing a device removes its rows.
+- **An outage's half-hours wait for the meter's sensor** (`_held_for_the_meter`, `_meter_still_to_read`; 1 Jan
+  2027): while the meter's own sensor has read nothing since the half-hour ended, it stays open, up to
+  `GAP_FILL_LIMIT_HOURS`, and a restart's gap waits the same. The next read shares the register's move over the
+  half-hours it spans; the last one filled ends at its boundary and the one under way opens on that register
+  (`_open_after_gap`). A device read all the while keeps its own. Without a local import sensor nothing waits.
 - **A gap fill settles its own half-hours** (`_gap_fill_spans`, `_queue_settle_spans`): an Octopus or
   a CSV import walks the whole history afterwards, a gap fill queues only what it filled, and again
   if its device rebuild wrote anything, since PASS 2 writes those rows at the main's single rate. The
